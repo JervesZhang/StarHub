@@ -1,0 +1,18 @@
+[build-system]
+requires = ["setuptools>=69", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "dbt-overseas-cdc-candidate"
+version = "0.1.43"
+description = "UNWIRED read-only CDC adapter bridge candidate; not a production writer"
+requires-python = ">=3.10"
+dependencies = ["dbt-core==1.10.15", "dbt-databricks==1.10.15"]
+
+[tool.setuptools.packages.find]
+where = [".", ".."]
+include = ["dbt.adapters.overseas_cdc_candidate*", "dbt.include.overseas_cdc_candidate*", "overseas_cdc*", "job_workflow_candidate*"]
+namespaces = true
+
+[tool.setuptools.package-data]
+"dbt.include.overseas_cdc_candidate" = ["dbt_project.yml", "macros/*.sql", "example_project/dbt_project.yml", "example_project/models/*.sql", "example_project/macros/*.sql", "example_project/tests/*.sql"]

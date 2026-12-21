@@ -1,0 +1,11 @@
+databricks_cdc:
+  target: overseas
+  outputs:
+    overseas:
+      type: databricks
+      catalog: "{{ env_var('CDC_DBT_CATALOG') }}"
+      schema: "{{ env_var('CDC_DBT_SCHEMA') }}"
+      host: "{{ env_var('DATABRICKS_SERVER_HOSTNAME') }}"
+      http_path: "{{ env_var('DATABRICKS_HTTP_PATH') }}"
+      token: "{{ env_var('DATABRICKS_TOKEN') }}"
+      threads: 1

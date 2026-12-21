@@ -1,0 +1,4 @@
+-- GENERATED example. Replace identifiers/columns from verified metadata; never replay MySQL DDL.
+-- Worker reorders SELECT to actual target physical order before dbt execution.
+INSERT INTO `lute_edw`.`ods_binlog`.`ods_sales__orders_mysql_a_hi` REPLACE WHERE `__landing_hour`='2026121409'
+SELECT CAST(NULL AS BIGINT) AS `id`,CAST(NULL AS STRING) AS `value`,CAST(NULL AS STRING) AS `__landing_hour`,CAST(NULL AS BIGINT) AS `__landing_revision`,CAST(NULL AS BIGINT) AS `__source_epoch`,CAST(NULL AS BIGINT) AS `__source_file_number`,CAST(NULL AS BIGINT) AS `__source_pos`,CAST(NULL AS BIGINT) AS `__source_row`,CAST(NULL AS STRING) AS `__cdc_op`,CAST(NULL AS BIGINT) AS `__cdc_ts_ms`,CAST(NULL AS STRING) AS `__payload_hash`,CAST(NULL AS STRING) AS `__input_file`,CAST(NULL AS ARRAY<STRING>) AS `__present_columns` WHERE false;

@@ -1,0 +1,51 @@
+{
+  "dag_id": "overseas_cdc_mysql_a_sales",
+  "instance": "mysql_a",
+  "database": "sales",
+  "bucket": "CHANGE_ME",
+  "s3_region": "us-east-1",
+  "business_prefix": "workspace/data_integration/cdc/mysql_a/sales",
+  "schema_prefix": "workspace/data_integration/cdc/schema_changes/cdc.mysql_a",
+  "timezone": "UTC",
+  "start_date": "2026-12-14T00:00:00Z",
+  "catchup": true,
+  "aws_conn_id": "aws_default",
+  "pool": "overseas_cdc_serial",
+  "producer_freeze_confirmed": false,
+  "schema_hour_alignment_confirmed": false,
+  "databricks_sql_p0_confirmed": false,
+  "databricks_runtime": "P0_APPROVED_DBR_13.3_LTS_OR_NEWER",
+  "runtime_versions": {
+    "apache-airflow": "",
+    "apache-airflow-providers-amazon": "",
+    "dbt-core": "",
+    "dbt-databricks": "",
+    "databricks-sql-connector": "",
+    "PyMySQL": "",
+    "boto3": "",
+    "pyarrow": "",
+    "apache-airflow-providers-standard": ""
+  },
+  "dbt_project_dir": "/opt/airflow/cdc/dbt/databricks_cdc",
+  "dbt_profiles_dir": "/opt/airflow/cdc/dbt_profiles",
+  "tables": [
+    {
+      "source_table": "orders",
+      "ods_table": "lute_edw.ods_binlog.ods_sales__orders_mysql_a_hi",
+      "dwd_table": "lute_edw.ods_warehouse.ods_cdc_orders_cur",
+      "source_epoch": 1,
+      "source_binlog_prefix": "mysql-bin.",
+      "full_history_confirmed": false,
+      "homogeneous_event_schema_confirmed": false,
+      "type_overrides": {},
+      "column_expressions": {},
+      "max_files": 200,
+      "max_input_bytes": 1073741824,
+      "warehouse_mode": "cur",
+      "warehouse_business_db": "ods_warehouse"
+    }
+  ],
+  "deployment_environment": "cloud",
+  "allow_local_worker_prototype": false,
+  "dbt_artifact_dir": "/var/lib/cdc/private-dbt-artifacts"
+}

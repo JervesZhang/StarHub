@@ -1,0 +1,4 @@
+name: dbt_overseas_cdc_candidate
+version: "0.1.0"
+config-version: 2
+macro-paths: [macros]

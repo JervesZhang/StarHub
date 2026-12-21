@@ -1,0 +1,16 @@
+# LOCAL INTERFACE/WORKER PROTOTYPE + CI CANDIDATES ONLY. NOT a tested deployment lock.
+# Target: Airflow 3 + planned managed Cloud; recommended dbt execution is a remote Databricks Job.
+# NEVER pip-upgrade the managed Cloud Airflow core using this file.
+# For local CI only, select the vendor-mapped upstream Airflow/Python and official constraints.
+# Cloud orchestration and remote Job must have separate vendor-approved pinned environments.
+apache-airflow>=3,<4
+apache-airflow-providers-standard
+apache-airflow-providers-amazon
+boto3
+# Strict TLS authentication hook is reviewed only on this exact candidate pin.
+PyMySQL==1.1.2
+# The current Worker prototype still needs these; they are NOT mandatory Cloud dependencies.
+databricks-sql-connector>=3,<5
+dbt-core>=1.9,<2
+dbt-databricks>=1.9,<2
+pyarrow>=16

@@ -1,0 +1,6 @@
+name: databricks_cdc
+version: "0.1.0"
+config-version: 2
+profile: databricks_cdc
+model-paths: [models]
+macro-paths: [macros]

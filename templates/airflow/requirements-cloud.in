@@ -1,0 +1,17 @@
+# PROCUREMENT/P0 ORCHESTRATION CANDIDATES, NOT an installable/approved Cloud BOM.
+# The vendor supplies Airflow 3 core, Python and supported Provider constraints.
+# Do not install/upgrade apache-airflow core via customer extra dependencies.
+# Pin these to vendor-approved exact versions; preinstalled providers may not be replaceable.
+apache-airflow-providers-standard
+apache-airflow-providers-amazon
+apache-airflow-providers-databricks
+boto3
+# mysql_tls uses reviewed protected authentication hook; fixed candidate only.
+# Vendor acceptance and real TLS remain pending; repin requires rereview.
+PyMySQL==1.1.2
+# This target list DOES NOT run the present Worker-local dbt/parquet prototype by itself.
+# dbt + adapter belong to the remote Databricks Job; package/compute versions need a separate lock.
+
+# Optional candidate for overseas_cdc.databricks_rest OAuth-M2M factory; pin approved exact SDK in P0.
+# No actual SDK installation or Cloud integration has been certified.
+databricks-sdk

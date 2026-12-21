@@ -1,0 +1,385 @@
+{
+  "accessed_at": "2026-12-14",
+  "method": "Direct HTTPS GET of official documentation; not cloud integration testing",
+  "items": [
+    {
+      "product": "Confluent S3 Sink",
+      "url": "https://docs.confluent.io/kafka-connectors/s3-sink/current/overview.html",
+      "confirmed": "Official current overview documents ParquetFormat as a supported output; converter still requires compatible Connect schemas.",
+      "pending": "10.5.25 live compatibility, Debezium envelope/logical fields and mixed-event schema preservation."
+    },
+    {
+      "product": "Confluent S3 configuration",
+      "url": "https://docs.confluent.io/kafka-connectors/s3-sink/current/configuration_options.html",
+      "confirmed": "Current configuration reference lists NONE/BACKWARD/FORWARD/FULL and ParquetFormat.",
+      "pending": "BACKWARD is not proof of end-to-end missing-column versus explicit-NULL preservation."
+    },
+    {
+      "product": "Databricks read_files",
+      "url": "https://docs.databricks.com/aws/en/sql/language-manual/functions/read_files",
+      "confirmed": "Databricks SQL and DBR 13.3 LTS+ support Parquet, path globs and a supplied schema.",
+      "pending": "Exact deployment, mixed logical encodings, schema DDL, external locations and credentials. Template avoids glob discovery."
+    },
+    {
+      "product": "Databricks INSERT",
+      "url": "https://docs.databricks.com/aws/en/sql/language-manual/sql-ref-syntax-dml-insert-into",
+      "confirmed": "Delta REPLACE WHERE is documented on DBR 12.2 LTS+; column-list support requires DBR 19+.",
+      "pending": "Templates omit column lists and reorder to actual target physical order; execute actual SQL in P0."
+    },
+    {
+      "product": "Databricks selective overwrite",
+      "url": "https://docs.databricks.com/aws/en/delta/selective-overwrite",
+      "confirmed": "REPLACE WHERE is an atomic predicate overwrite; official docs warn empty queries can remove matching rows.",
+      "pending": "Prove zero-file-hour cleanup and full-table empty-input behavior on the actual warehouse."
+    },
+    {
+      "product": "Airflow Amazon provider S3 sensors",
+      "url": "https://airflow.apache.org/docs/apache-airflow-providers-amazon/stable/_api/airflow/providers/amazon/aws/sensors/s3/index.html",
+      "confirmed": "S3KeySensor exposes key existence, wildcard, metadata/check_fn and deferrable options.",
+      "pending": "Validate vendor-approved Airflow 3 Cloud/Amazon/Databricks/Standard BOM and real hourly DataInterval/readiness. Fake DAG tests are not Cloud acceptance; remote Job path is still unimplemented."
+    },
+    {
+      "product": "dbt Databricks adapter",
+      "url": "https://docs.getdbt.com/reference/resource-configs/databricks-configs",
+      "confirmed": "Adapter documents replace_where plus incremental_predicates; insertion behavior is version/runtime dependent.",
+      "pending": "Template uses explicit custom cdc_replace materialization instead; verify relation resolution and generated SQL."
+    },
+    {
+      "product": "Databricks last_value",
+      "url": "https://docs.databricks.com/aws/en/sql/language-manual/functions/last_value",
+      "confirmed": "Window last_value supports ignoreNull. The template wraps present NULLs in a non-null struct.",
+      "pending": "Execute ordered per-key reconstruction, source coordinate conflict rejection, reset generations and NULL updates."
+    },
+    {
+      "product": "PyMySQL1.1.2 fixed source review",
+      "url": "https://raw.githubusercontent.com/PyMySQL/PyMySQL/v1.1.2/pymysql/connections.py",
+      "confirmed": "Reviewed source equals installed1.1.2; upstream SSL parameter alone may send auth response without server SSL capability. Candidate protected hook rejects before auth; actual-client offline synthetic capabilities5 cases passed.",
+      "pending": "Vendor exact pin/protected-hook compatibility and actual TLS handshake/identity/rotation/MySQL8 migration+concurrency/Cloud Secret Backend; no real integration acceptance."
+    },
+    {
+      "product": "Python ssl / OpenSSL MemoryBIO",
+      "url": "https://docs.python.org/3/library/ssl.html",
+      "confirmed": "S11 official HTTP200; wrap_bio/MemoryBIO with strict candidate context used for9 offline real handshakes and real parent auth ordering via mock socket bridge.",
+      "pending": "Actual SSLSocket/deployed CA/hostname/rotation, MySQL authentication and Cloud integration still pending."
+    },
+    {
+      "product": "Databricks Job dbt Task current documentation",
+      "url": "https://docs.databricks.com/aws/en/jobs/tasks/dbt",
+      "confirmed": "Round47 approved read-only HTTP200; CLI compute separate from SQL Warehouse, service-principal RunAs privileges, project/Git, command options and pinned adapter recommendation documented.",
+      "pending": "Actual Cloud BOM/source/compute/version/runtime parameters/RunAs/UC; trusted hydration, multi-stage CDC, per-write guard and authenticated publication remain unimplemented/unverified."
+    }
+  ],
+  "rereview": {
+    "date": "2026-12-14",
+    "report": "docs/海外CDC-Airflow3-Databricks-官方文档复核-20261214.md",
+    "status": "Airflow 3 interface/hourly timetable prototype updated; planned managed Cloud; remote Job architecture and cloud acceptance incomplete",
+    "evidence": "docs/review_evidence_20261214/http_sources.json",
+    "scope": "official documentation capability review + isolated candidate offline parse/compile/Parquet/SDK interface contracts; no cloud or actual provider/dbt SQL integration acceptance",
+    "deployment_baseline": {
+      "airflow_major": 3,
+      "delivery": "planned managed Cloud procurement",
+      "vendor": null,
+      "executor": null,
+      "regions_verified": false,
+      "procurement_baseline": "docs/海外CDC-Airflow3-Cloud采购与实施基线.md",
+      "local_worker_prototype": true,
+      "remote_job_implemented": false
+    },
+    "template_round_review": {
+      "report": "docs/海外CDC-方案与模板多轮审核验收.md",
+      "registry": "docs/review_evidence_20261214/template_review_registry.json",
+      "status": "NOT_ACCEPTED",
+      "local_tests": 298,
+      "rounds": 30,
+      "cloud_prototype_disabled": true,
+      "new_official_compatibility_claim": false,
+      "closed_local_findings": 51,
+      "open_implementation_or_integration": 7,
+      "remote_contract_candidate": true,
+      "mysql_store_candidate": true,
+      "dbt_content_validator_candidate": true,
+      "cur_progress_worker_wired": true,
+      "real_cloud_gates_passed": 0,
+      "rest_oauth_adapter_candidate": true,
+      "actual_offline_dbt_parse_compile_cases": 4,
+      "actual_offline_parquet_cases": 3,
+      "actual_sdk_mocked_discovery_token_cases": 4,
+      "local_saved_evidence_freshness_checked": true,
+      "real_oauth_authentication_passed": false,
+      "actual_delta_sql_executed": false,
+      "cloud_remote_schedule_candidate": true,
+      "cloud_runtime_wired": false,
+      "authenticated_publication_verifier": false,
+      "additional_dependency_cases": 19,
+      "actual_pymysql_synthetic_server_cases": 5,
+      "cloud_assembly_candidate": true,
+      "real_mysql_tls_handshake_passed": false,
+      "acceptance_checker_skip_expected_failure_rejected": true
+    },
+    "round21": {
+      "rounds": 21,
+      "default_tests": 242,
+      "closed_local": 41,
+      "status": "NOT_ACCEPTED",
+      "additional_dependency_cases": 14,
+      "implementation": "Immutable single guarded Python writer release/cooperative prewrite candidate; no deployed entry or Cloud operator; no external-writer fence or authenticated completion",
+      "evidence": "docs/review_evidence_20261214/release_offline/release_offline_result.json",
+      "official_sources": [
+        "D19",
+        "D20",
+        "S6",
+        "A16"
+      ],
+      "all_real_gates": "PENDING"
+    },
+    "round23": {
+      "rounds": 23,
+      "default_tests": 267,
+      "closed_local": 44,
+      "status": "NOT_ACCEPTED",
+      "additional_dependency_cases": 14,
+      "cloud_runtime_wired": false,
+      "all_real_gates": "PENDING",
+      "official_sources": [
+        "S7",
+        "S8",
+        "S9"
+      ],
+      "scope": "Fixed schedule slot/reschedule candidate only; no real Cloud import/auth/SQL/publish"
+    },
+    "round24": {
+      "rounds": 24,
+      "default_tests": 268,
+      "closed_local": 45,
+      "status": "NOT_ACCEPTED",
+      "all_real_gates": "PENDING",
+      "cloud_runtime_wired": false,
+      "scope": "Physical binding validation before authority side effects; synthetic only"
+    },
+    "round30": {
+      "rounds": 30,
+      "default_tests": 298,
+      "closed_local": 51,
+      "status": "NOT_ACCEPTED",
+      "additional_dependency_cases": 19,
+      "cloud_runtime_wired": false,
+      "all_real_gates": "PENDING",
+      "official_sources": [
+        "S10"
+      ],
+      "scope": "Assembly/TLS/Worker resource and acceptance integrity local candidates; no authenticated Cloud registry/authority/publication or real integration"
+    },
+    "round32": {
+      "rounds": 32,
+      "default_tests": 305,
+      "closed_local": 53,
+      "additional_dependency_cases": 28,
+      "status": "NOT_ACCEPTED",
+      "scope": "Complete additional regression/actual outcomes and source inventory checks;9 real MemoryBIO cases NO sockets/MySQL/Cloud; I01-I07 open and G1-G10 pending"
+    },
+    "round33": {
+      "rounds": 33,
+      "default_tests": 310,
+      "closed_local": 54,
+      "additional_dependency_cases": 28,
+      "status": "NOT_ACCEPTED",
+      "scope": "DB-API rollback cleanup preserves primary error/interruption; Parquet/release evidence actually rerun. All real gates pending; no new Airflow/Databricks compatibility claim"
+    },
+    "round34": {
+      "rounds": 34,
+      "default_tests": 316,
+      "closed_local": 55,
+      "additional_dependency_cases": 28,
+      "status": "NOT_ACCEPTED",
+      "scope": "Local source_lock session cleanup/exact return values and interruption preservation; real gates all pending, no new official compatibility claim"
+    },
+    "round35": {
+      "rounds": 35,
+      "default_tests": 318,
+      "closed_local": 56,
+      "additional_dependency_cases": 28,
+      "status": "NOT_ACCEPTED",
+      "scope": "Fixed source coverage for all6 offline evidence kinds. All real gates pending; no new official Airflow/Databricks compatibility claim"
+    }
+  },
+  "round37": {
+    "rounds": 37,
+    "default_tests": 334,
+    "closed_local": 58,
+    "additional_dependency_cases": 28,
+    "status": "NOT_ACCEPTED",
+    "scope": "Frozen-plan runtime/request checks and read-only remote startup INTENT handshake synthetic candidates. Actual release SDK shape report rerun; no new official compatibility claim, no Cloud deployment, all real gates pending"
+  },
+  "round40": {
+    "scope": "LOCAL_ENGINEERING_REVIEW_NOT_NEW_OFFICIAL_COMPATIBILITY_CONFIRMATION",
+    "default_tests": 357,
+    "closed_local": 61,
+    "additional_local_cases": 28,
+    "new_findings": [
+      "R59",
+      "R60",
+      "R61"
+    ],
+    "new_official_result": "No usable web output in this turn; no new official compatibility assertion",
+    "evidence": "docs/review_evidence_20261214/round38_40_evidence_notes.md",
+    "overall_status": "NOT_ACCEPTED",
+    "required_real_gates": "G1-G10 ALL PENDING"
+  },
+  "round43": {
+    "scope": "LOCAL_CLOUD_INPUT_CONTENT_ONLY_NOT_COMPLETE_INPUT_AUTHORITY_OR_NEW_OFFICIAL_COMPATIBILITY",
+    "default_tests": 378,
+    "closed_local": 64,
+    "additional_local_cases": 28,
+    "new_findings": [
+      "R62",
+      "R63",
+      "R64"
+    ],
+    "new_official_result": "web returned no usable output, no new compatibility assertion",
+    "evidence": "docs/review_evidence_20261214/round41_43_evidence_notes.md",
+    "overall_status": "NOT_ACCEPTED",
+    "required_real_gates": "G1-G10 ALL PENDING"
+  },
+  "round46": {
+    "scope": "LOCAL_READINESS_CONTENT_AND_LITERAL_PATH_NOT_NEW_OFFICIAL_COMPATIBILITY",
+    "default_tests": 398,
+    "closed_local": 67,
+    "additional_local_cases": 28,
+    "new_findings": [
+      "R65",
+      "R66",
+      "R67"
+    ],
+    "new_official_result": "web returned no usable output; no new official compatibility assertion",
+    "evidence": "docs/review_evidence_20261214/round44_46_evidence_notes.md",
+    "overall_status": "NOT_ACCEPTED",
+    "required_real_gates": "G1-G10 ALL PENDING"
+  },
+  "round47": {
+    "scope": "SCOPED_DBT_TASK_RELEASE_CONTENT_AND_REAL_SDK_OFFLINE_SHAPES_NOT_COMPLETE_CDC",
+    "default_tests": 414,
+    "closed_local": 68,
+    "additional_local_cases": 31,
+    "new_findings": [
+      "R68"
+    ],
+    "official_http_evidence": "docs/review_evidence_20261214/dbt_round47_http_result.json",
+    "official_document": "docs/review_evidence_20261214/databricks_dbt_round47.html",
+    "official_confirmation": "HTTP200 current dbt Task docs: distinct CLI compute/SQL Warehouse, RunAs privileges, project/Git, sequential commands and pinned adapter recommendation;notversioncompatibility",
+    "evidence": "docs/review_evidence_20261214/round47_evidence_notes.md",
+    "overall_status": "NOT_ACCEPTED",
+    "required_real_gates": "G1-G10 ALL PENDING"
+  },
+  "round48": {
+    "scope": "TWO_STAGE_DBT_SQL_VARS_CONTENT_WITH_REAL_OFFLINE_COMPILE_NOT_AUTHORIZED_EXECUTION",
+    "default_tests": 429,
+    "closed_local": 69,
+    "additional_local_cases": 37,
+    "new_findings": [
+      "R69"
+    ],
+    "new_official_result": "web returned no usable output; no new official version compatibility assertion",
+    "real_dependency_evidence": "docs/review_evidence_20261214/dbt_load_plan_offline/dbt_load_plan_offline_result.json",
+    "evidence": "docs/review_evidence_20261214/round48_evidence_notes.md",
+    "overall_status": "NOT_ACCEPTED",
+    "required_real_gates": "G1-G10 ALL PENDING"
+  },
+  "round49": {
+    "scope": "FULL_PREWRITE_CONTENT_VALIDATION_WITH_SDK_MODELS_NOT_AUTHORIZED_REMOTE_EXECUTION",
+    "default_tests": 443,
+    "closed_local": 70,
+    "additional_local_cases": 39,
+    "new_findings": [
+      "R70"
+    ],
+    "new_official_result": "web open returned no usable output; no new official version compatibility assertion",
+    "evidence": "docs/review_evidence_20261214/round49_evidence_notes.md",
+    "overall_status": "NOT_ACCEPTED",
+    "required_real_gates": "G1-G10 ALL PENDING"
+  },
+  "round50": {
+    "scope": "REAL_DBT_MACRO_NEGATIVE_BOUNDARY_AND_LOCAL_FIXES_NOT_TRUSTED_GUARD_INTEGRATION",
+    "default_tests": 447,
+    "closed_local": 72,
+    "additional_local_cases": 48,
+    "new_findings": [
+      "R71",
+      "R72"
+    ],
+    "new_official_result": "web open/search returned no usable output; no new official version compatibility assertion",
+    "evidence": "docs/review_evidence_20261214/round50_evidence_notes.md",
+    "overall_status": "NOT_ACCEPTED",
+    "required_real_gates": "G1-G10 ALL PENDING"
+  },
+  "round51": {
+    "scope": "LOCAL_CONTENT_BRIDGE_NOT_OFFICIAL_COMPATIBILITY_OR_CLOUD_ACCEPTANCE",
+    "change": "Exact full compiled model instead of suffix; independently rebuilt scoped vars/target and RemoteWriteGuard content bridge",
+    "not_proven": [
+      "Installed adapter/materialization hook and CLI hydration",
+      "Authenticated inputs/observations/baseline",
+      "Cloud controller/assembly/wiring and G1-G10"
+    ],
+    "web_result": "Official dbt task URL open returned no usable text; no new compatibility claims"
+  },
+  "round52": {
+    "scope": "INSTALLED_LOCAL_INDEPENDENT_ADAPTER_NOT_CLOUD_COMPATIBILITY",
+    "change": "Real wheel/factory/available wrapper/example model hydration and negative materialization checks",
+    "not_proven": [
+      "Cloud Job dbt Task custom adapter profile support",
+      "Trusted runtime/authentication/physical writes",
+      "Full primary CDC pipeline and G1-G10"
+    ],
+    "web_result": "No usable official search output; no new compatibility assertion"
+  },
+  "round53": {
+    "date": "2026-12-15",
+    "scope": "LOCAL_BLOCKING_TEST_PACKAGE_AND_REAL_COMPILE_ONLY",
+    "change": "Independent adapter 0.1.1 packages four hydrated blocking singular tests; exact selection/dependency/error severity and compiled content verified",
+    "not_proven": [
+      "Real SQL Warehouse quality execution",
+      "Custom adapter Job dbt Task compatibility",
+      "Trusted runtime/full ODS barrier/publication and G1-G10"
+    ],
+    "web_result": "Official search and direct dbt Task URL open returned no usable text; no new compatibility assertion"
+  },
+  "round54": {
+    "date": "2026-12-15",
+    "scope": "LOCAL_SDK_WORKFLOW_CONTENT_NOT_OFFICIAL_EXECUTION_COMPATIBILITY",
+    "change": "Multi-source all-ODS dependency graph, separate manual SQL Warehouse profile, exact scoped task artifacts",
+    "web_result": "Official search and run-if URL open returned no usable text. Historical round47 dbt Task HTTP document mentions RunAs DBT_ACCESS_TOKEN but does not certify custom profile/plugin.",
+    "not_proven": [
+      "Job custom profiles and adapter/wheel installation",
+      "Live task identity/evolution/runtime/global tests",
+      "Cloud wiring and G1-G10"
+    ]
+  },
+  "round55": {
+    "date": "2026-12-15",
+    "scope": "LOCAL_SDK_COMPLETED_WORKFLOW_CONTENT_NOT_OFFICIAL_EXECUTION_COMPATIBILITY",
+    "change": "Nested release document isolation and complete original Run/task/dependency/CLI/all-artifact verification",
+    "web_result": "Official search and direct dbt Task URL open returned no usable text; no new official custom profile or Cloud compatibility assertion.",
+    "not_proven": [
+      "Real authenticated GetRun/history/task artifacts",
+      "Cloud runtime and schema entry deployment",
+      "Physical commits/full-history baseline/quality SQL/global execution barriers/publish/G1-G10"
+    ]
+  },
+  "round56": {
+    "date": "2026-12-15",
+    "scope": "Multi-source installed adapter content bridge and version consistency only",
+    "online_lookup": "web search returned no usable official document body; no new compatibility conclusion",
+    "not_proven": "Real Cloud BOM/authentication/Job dbt Task custom profile/runtime/SQL write and G1-G10 remain pending"
+  },
+  "round57": {
+    "date": "2026-12-15",
+    "scope": "Read-only running task lookup candidate, local actual SDK serialization, explicit adapter pin in release digest",
+    "online_lookup": "web open official GetRun returned no usable body; no new official live-compatibility conclusion",
+    "not_proven": "Cloud BOM/original live task shapes, independent trusted bootstrap/input capture, RunAs/OAuth/physicalfencing/quality/baseline/G1-G10"
+  },
+  "round58": {
+    "date": "2026-12-15",
+    "scope": "Full paged GetRun parent envelope preservation; actual SDK synthetic pages; independent adapter0.1.4",
+    "online_lookup": "Official Airflow S3KeySensor/Databricks dbt Task/GetRun web search returned no usable body; no new official compatibility assertion",
+    "not_proven": "Actual paged GetRun envelope/volatile metric consistency, original live task shapes, stock custom-profile compatibility and all real G1-G10"
+  }
+}
