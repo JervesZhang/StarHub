@@ -1,0 +1,49 @@
+# ALTERNATIVE ONLY: an AWS Load Balancer Controller-managed internal ALB.
+# Do NOT import this to attach an ALB created directly in AWS; use the TGB example instead.
+# load-balancer-name names a NEW controller-owned ALB; it does not adopt an existing ALB.
+# Replace EVERY REPLACE_* value after platform approval. Keep the existing ClusterIP Services.
+# Optional examples are NOT included by render.py or prepare-kite.py.
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: cdc-internal-alb
+  namespace: rootdata-prod
+  annotations:
+    alb.ingress.kubernetes.io/scheme: internal
+    alb.ingress.kubernetes.io/target-type: ip
+    alb.ingress.kubernetes.io/load-balancer-name: "REPLACE_NEW_CONTROLLER_OWNED_ALB_NAME"
+    alb.ingress.kubernetes.io/subnets: "REPLACE_ALB_SUBNET_A,REPLACE_ALB_SUBNET_B"
+    alb.ingress.kubernetes.io/listen-ports: '[{"HTTP":80},{"HTTPS":443}]'
+    alb.ingress.kubernetes.io/ssl-redirect: '443'
+    alb.ingress.kubernetes.io/certificate-arn: "REPLACE_REGIONAL_ACM_CERTIFICATE_ARN"
+    alb.ingress.kubernetes.io/inbound-cidrs: "REPLACE_APPROVED_CORPORATE_CIDRS"
+    alb.ingress.kubernetes.io/backend-protocol: HTTP
+    alb.ingress.kubernetes.io/healthcheck-protocol: HTTP
+    alb.ingress.kubernetes.io/healthcheck-port: traffic-port
+    # Both Services implement /health; the frontend proxies it to the manager.
+    alb.ingress.kubernetes.io/healthcheck-path: /health
+    alb.ingress.kubernetes.io/success-codes: '200'
+spec:
+  ingressClassName: "REPLACE_ACTUAL_ALB_INGRESS_CLASS"
+  rules:
+    - host: "REPLACE_FRONT_HOST"
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: cdc-manager-front
+                port:
+                  number: 80
+    - host: "REPLACE_API_HOST"
+      http:
+        paths:
+          # Preserve /api; do not add a rewrite or expose /docs by default.
+          - path: /api
+            pathType: Prefix
+            backend:
+              service:
+                name: cdc-manager
+                port:
+                  number: 8080

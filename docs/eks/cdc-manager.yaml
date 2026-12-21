@@ -1,0 +1,124 @@
+# Service and Deployment only. Provision cdc-manager-config and cdc-manager-secrets separately.
+apiVersion: v1
+kind: Service
+metadata:
+  name: cdc-manager
+  namespace: "__CDC_NAMESPACE__"
+spec:
+  selector:
+    app: cdc-manager
+  ports:
+    - name: http
+      port: 8080
+      targetPort: http
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: cdc-manager
+  namespace: "__CDC_NAMESPACE__"
+spec:
+  replicas: 1
+  # Seven background loops run in each process. Recreate is not fencing.
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: cdc-manager
+  template:
+    metadata:
+      labels:
+        app: cdc-manager
+    spec:
+      serviceAccountName: cdc-manager
+      tolerations:
+        - key: role
+          operator: Equal
+          value: rootdata
+          effect: NoSchedule
+      topologySpreadConstraints:
+        - maxSkew: 1
+          topologyKey: topology.kubernetes.io/zone
+          whenUnsatisfiable: ScheduleAnyway
+          labelSelector:
+            matchLabels:
+              app: cdc-manager
+      terminationGracePeriodSeconds: 150
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        fsGroup: 10001
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: cdc-manager
+          image: "__CDC_MANAGER_IMAGE__"
+          imagePullPolicy: IfNotPresent
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+          command: [python, run.py]
+          ports:
+            - name: http
+              containerPort: 8080
+          envFrom:
+            - configMapRef:
+                name: cdc-manager-config
+            - secretRef:
+                name: cdc-manager-secrets
+          env:
+            - name: KAFKA_BOOTSTRAP
+              valueFrom:
+                configMapKeyRef:
+                  name: kafka-common
+                  key: KAFKA_BOOTSTRAP
+            - name: CONNECT_OFFSETS_TOPIC
+              valueFrom:
+                configMapKeyRef:
+                  name: kafka-common
+                  key: CONNECT_OFFSETS_TOPIC
+          resources:
+            requests:
+              cpu: "500m"
+              memory: 1Gi
+              ephemeral-storage: 1Gi
+            limits:
+              cpu: "2"
+              memory: 2Gi
+              ephemeral-storage: 4Gi
+          startupProbe:
+            httpGet:
+              path: /health
+              port: http
+            periodSeconds: 10
+            timeoutSeconds: 5
+            failureThreshold: 60
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: http
+            periodSeconds: 10
+            timeoutSeconds: 5
+            failureThreshold: 6
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: http
+            periodSeconds: 30
+            timeoutSeconds: 5
+            failureThreshold: 6
+          volumeMounts:
+            - name: logs
+              mountPath: /app/logs
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: logs
+          emptyDir:
+            sizeLimit: 2Gi
+        - name: tmp
+          emptyDir:
+            sizeLimit: 512Mi

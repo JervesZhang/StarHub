@@ -1,0 +1,221 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: kafka-connect-config
+  namespace: "__CDC_NAMESPACE__"
+data:
+  # This first deployment uses an approved, unauthenticated PLAINTEXT listener.
+  CONNECT_SECURITY_PROTOCOL: "PLAINTEXT"
+  CONNECT_PRODUCER_SECURITY_PROTOCOL: "PLAINTEXT"
+  CONNECT_CONSUMER_SECURITY_PROTOCOL: "PLAINTEXT"
+  CONNECT_ADMIN_SECURITY_PROTOCOL: "PLAINTEXT"
+  CONNECT_CONFIG_STORAGE_REPLICATION_FACTOR: "3"
+  CONNECT_OFFSET_STORAGE_REPLICATION_FACTOR: "3"
+  CONNECT_STATUS_STORAGE_REPLICATION_FACTOR: "3"
+  CONNECT_OFFSET_STORAGE_PARTITIONS: "25"
+  CONNECT_STATUS_STORAGE_PARTITIONS: "5"
+  CONNECT_LISTENERS: "http://0.0.0.0:8083"
+  CONNECT_REST_ADVERTISED_LISTENER: "http"
+  CONNECT_REST_ADVERTISED_PORT: "8083"
+  CONNECT_KEY_CONVERTER: "io.confluent.connect.avro.AvroConverter"
+  CONNECT_VALUE_CONVERTER: "io.confluent.connect.avro.AvroConverter"
+  CONNECT_KEY_CONVERTER_SCHEMA_REGISTRY_URL: "http://schema-registry.__CDC_NAMESPACE__.svc.cluster.local:8081"
+  CONNECT_VALUE_CONVERTER_SCHEMA_REGISTRY_URL: "http://schema-registry.__CDC_NAMESPACE__.svc.cluster.local:8081"
+  CONNECT_PLUGIN_PATH: "/usr/share/java,/usr/share/confluent-hub-components"
+  CONNECT_CONFIG_PROVIDERS: "file"
+  CONNECT_CONFIG_PROVIDERS_FILE_CLASS: "org.apache.kafka.common.config.provider.FileConfigProvider"
+  CONNECT_PRODUCER_MAX_REQUEST_SIZE: "5242880"
+  CONNECT_PRODUCER_COMPRESSION_TYPE: "lz4"
+  CONNECT_CONSUMER_FETCH_MAX_BYTES: "6291456"
+  CONNECT_CONSUMER_MAX_PARTITION_FETCH_BYTES: "6291456"
+  CONNECT_TOPIC_CREATION_ENABLE: "true"
+  CONNECT_OFFSET_FLUSH_INTERVAL_MS: "10000"
+  CONNECT_TASK_SHUTDOWN_GRACEFUL_TIMEOUT_MS: "120000"
+  KAFKA_HEAP_OPTS: "-Xms6g -Xmx6g"
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: kafka-connect-headless
+  namespace: "__CDC_NAMESPACE__"
+spec:
+  clusterIP: None
+  publishNotReadyAddresses: true
+  selector:
+    app: kafka-connect
+  ports:
+    - name: rest
+      port: 8083
+      targetPort: rest
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: kafka-connect
+  namespace: "__CDC_NAMESPACE__"
+spec:
+  selector:
+    app: kafka-connect
+  ports:
+    - name: rest
+      port: 8083
+      targetPort: rest
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: kafka-connect
+  namespace: "__CDC_NAMESPACE__"
+spec:
+  serviceName: kafka-connect-headless
+  replicas: 2
+  podManagementPolicy: OrderedReady
+  updateStrategy:
+    type: RollingUpdate
+    rollingUpdate:
+      partition: 0
+  selector:
+    matchLabels:
+      app: kafka-connect
+  template:
+    metadata:
+      labels:
+        app: kafka-connect
+    spec:
+      # Same name as the Connect ServiceAccount in base.yaml; IAM binding is managed by the platform.
+      serviceAccountName: "__CONNECT_SERVICE_ACCOUNT__"
+      tolerations:
+        - key: role
+          operator: Equal
+          value: rootdata
+          effect: NoSchedule
+      terminationGracePeriodSeconds: 180
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        fsGroup: 1000
+        seccompProfile:
+          type: RuntimeDefault
+      affinity:
+        podAntiAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:
+            - labelSelector:
+                matchLabels:
+                  app: kafka-connect
+              topologyKey: kubernetes.io/hostname
+      topologySpreadConstraints:
+        - maxSkew: 1
+          topologyKey: topology.kubernetes.io/zone
+          # Prefer AZ balance, but allow same-AZ placement in the current single-AZ cluster.
+          whenUnsatisfiable: ScheduleAnyway
+          labelSelector:
+            matchLabels:
+              app: kafka-connect
+      containers:
+        - name: kafka-connect
+          image: "__CONNECT_IMAGE__"
+          imagePullPolicy: IfNotPresent
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: [ALL]
+          ports:
+            - name: rest
+              containerPort: 8083
+          envFrom:
+            - configMapRef:
+                name: kafka-connect-config
+            - secretRef:
+                name: connect-storage-credentials
+                optional: true
+          env:
+            - name: POD_NAME
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.name
+            - name: POD_NAMESPACE
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.namespace
+            - name: CONNECT_REST_ADVERTISED_HOST_NAME
+              value: "$(POD_NAME).kafka-connect-headless.$(POD_NAMESPACE).svc.cluster.local"
+            - name: CONNECT_BOOTSTRAP_SERVERS
+              valueFrom:
+                configMapKeyRef:
+                  name: kafka-common
+                  key: KAFKA_BOOTSTRAP
+            - name: CONNECT_GROUP_ID
+              valueFrom:
+                configMapKeyRef:
+                  name: kafka-common
+                  key: CONNECT_GROUP_ID
+            - name: CONNECT_CONFIG_STORAGE_TOPIC
+              valueFrom:
+                configMapKeyRef:
+                  name: kafka-common
+                  key: CONNECT_CONFIG_TOPIC
+            - name: CONNECT_OFFSET_STORAGE_TOPIC
+              valueFrom:
+                configMapKeyRef:
+                  name: kafka-common
+                  key: CONNECT_OFFSETS_TOPIC
+            - name: CONNECT_STATUS_STORAGE_TOPIC
+              valueFrom:
+                configMapKeyRef:
+                  name: kafka-common
+                  key: CONNECT_STATUS_TOPIC
+          resources:
+            requests:
+              cpu: "2"
+              memory: 10Gi
+              ephemeral-storage: 4Gi
+            limits:
+              cpu: "4"
+              memory: 16Gi
+              ephemeral-storage: 12Gi
+          startupProbe:
+            httpGet:
+              path: /
+              port: rest
+            periodSeconds: 10
+            timeoutSeconds: 5
+            failureThreshold: 60
+          readinessProbe:
+            httpGet:
+              path: /
+              port: rest
+            periodSeconds: 10
+            timeoutSeconds: 5
+            failureThreshold: 6
+          livenessProbe:
+            tcpSocket:
+              port: rest
+            periodSeconds: 30
+            timeoutSeconds: 5
+            failureThreshold: 6
+          volumeMounts:
+            - name: kafka-client-files
+              mountPath: /etc/kafka-connect/secrets
+              readOnly: true
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: kafka-client-files
+          configMap:
+            name: connect-kafka-client-files
+            defaultMode: 0440
+        - name: tmp
+          emptyDir:
+            sizeLimit: 4Gi
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: kafka-connect
+  namespace: "__CDC_NAMESPACE__"
+spec:
+  maxUnavailable: 1
+  selector:
+    matchLabels:
+      app: kafka-connect

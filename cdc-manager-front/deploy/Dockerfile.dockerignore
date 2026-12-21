@@ -1,0 +1,10 @@
+.git
+.idea
+.vscode
+node_modules
+dist
+coverage
+*.log
+*.local
+*.tsbuildinfo
+deploy/k8s/generated

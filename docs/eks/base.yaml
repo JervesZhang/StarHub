@@ -1,0 +1,70 @@
+# Render __CDC_NAMESPACE__ and __KAFKA_BOOTSTRAP__ before applying. Do not apply the entire directory.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: "__CDC_NAMESPACE__"
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: "__CONNECT_SERVICE_ACCOUNT__"
+  namespace: "__CDC_NAMESPACE__"
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: schema-registry
+  namespace: "__CDC_NAMESPACE__"
+automountServiceAccountToken: false
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: cdc-manager
+  namespace: "__CDC_NAMESPACE__"
+automountServiceAccountToken: false
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: kafka-admin
+  namespace: "__CDC_NAMESPACE__"
+automountServiceAccountToken: false
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: cdc-manager-front
+  namespace: "__CDC_NAMESPACE__"
+automountServiceAccountToken: false
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: kafka-common
+  namespace: "__CDC_NAMESPACE__"
+data:
+  KAFKA_BOOTSTRAP: "__KAFKA_BOOTSTRAP__"
+  CONNECT_GROUP_ID: "connect-cluster-prod"
+  CONNECT_CONFIG_TOPIC: "connect-configs"
+  CONNECT_OFFSETS_TOPIC: "connect-offsets"
+  CONNECT_STATUS_TOPIC: "connect-status"
+---
+# Non-sensitive Kafka protocol only. Never put passwords or private keys here.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: connect-kafka-client-files
+  namespace: "__CDC_NAMESPACE__"
+data:
+  kafka.properties: |
+    security.protocol=PLAINTEXT
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: kafka-admin-client
+  namespace: "__CDC_NAMESPACE__"
+data:
+  client.properties: |
+    security.protocol=PLAINTEXT

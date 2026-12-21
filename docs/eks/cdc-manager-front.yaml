@@ -1,0 +1,135 @@
+# Service/Deployment/PDB only; independently provision cdc-manager-front-config.
+# Use a root-path image with VITE_API_BASE empty, not the /cdc/ ACK image.
+apiVersion: v1
+kind: Service
+metadata:
+  name: cdc-manager-front
+  namespace: "__CDC_NAMESPACE__"
+spec:
+  selector:
+    app: cdc-manager-front
+  ports:
+    - name: http
+      port: 80
+      targetPort: http
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: cdc-manager-front
+  namespace: "__CDC_NAMESPACE__"
+spec:
+  replicas: 2
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxSurge: 1
+      maxUnavailable: 0
+  selector:
+    matchLabels:
+      app: cdc-manager-front
+  template:
+    metadata:
+      labels:
+        app: cdc-manager-front
+    spec:
+      serviceAccountName: cdc-manager-front
+      tolerations:
+        - key: role
+          operator: Equal
+          value: rootdata
+          effect: NoSchedule
+      topologySpreadConstraints:
+        - maxSkew: 1
+          topologyKey: topology.kubernetes.io/zone
+          whenUnsatisfiable: ScheduleAnyway
+          labelSelector:
+            matchLabels:
+              app: cdc-manager-front
+      affinity:
+        podAntiAffinity:
+          preferredDuringSchedulingIgnoredDuringExecution:
+            - weight: 100
+              podAffinityTerm:
+                labelSelector:
+                  matchLabels:
+                    app: cdc-manager-front
+                topologyKey: kubernetes.io/hostname
+      terminationGracePeriodSeconds: 30
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 101
+        runAsGroup: 101
+        fsGroup: 101
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: cdc-manager-front
+          image: "__CDC_MANAGER_FRONT_IMAGE__"
+          imagePullPolicy: IfNotPresent
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+          # Bypass image entrypoint: use the complete ConfigMap config without envsubst.
+          command: [nginx]
+          args: [-c, /etc/cdc-manager-front/nginx.conf, -g, "daemon off;"]
+          ports:
+            - name: http
+              containerPort: 8080
+          resources:
+            requests:
+              cpu: "100m"
+              memory: 128Mi
+              ephemeral-storage: 128Mi
+            limits:
+              cpu: "500m"
+              memory: 256Mi
+              ephemeral-storage: 512Mi
+          startupProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            periodSeconds: 5
+            timeoutSeconds: 3
+            failureThreshold: 30
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            periodSeconds: 10
+            timeoutSeconds: 3
+            failureThreshold: 3
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            periodSeconds: 30
+            timeoutSeconds: 3
+            failureThreshold: 3
+          volumeMounts:
+            - name: config
+              mountPath: /etc/cdc-manager-front
+              readOnly: true
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: config
+          configMap:
+            name: cdc-manager-front-config
+            defaultMode: 0444
+        - name: tmp
+          emptyDir:
+            sizeLimit: 256Mi
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: cdc-manager-front
+  namespace: "__CDC_NAMESPACE__"
+spec:
+  maxUnavailable: 1
+  selector:
+    matchLabels:
+      app: cdc-manager-front

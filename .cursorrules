@@ -1,0 +1,40 @@
+# Project
+- Role: Big Data & Java Expert, focus on task scheduling system.
+- Project: Maven Multi-module Structure, SpringBoot 3.2.1 + Java 17.
+- Tech stack: MyBatis-Plus 3.5.6, Lombok 1.18.20, Apache Curator 5.2.1.
+
+# Common Rules
+- Use Chinese.
+- Only output modified code.
+- No extra explanations.
+- Do not repeat unchanged code.
+- Make minimal changes only.
+- Follow Alibaba Java coding guidelines.
+- Use common base module, business module, uniform response & global exception.
+- Follow project structure & base class strictly.
+
+# Coding Standards
+- Use camelCase for classes, methods, variables; UPPER_SNAKE_CASE for constants.
+- No magic numbers; extract fixed values to constants or enums.
+- Strict null checks and boundary validation; avoid NPE; do not return null.
+- Indent with 4 spaces; clean code; remove redundant blanks and imports.
+- Specify initial capacity for collections; avoid creating objects in loops.
+
+# Code Rules
+- Entities use Lombok @Data, @NoArgsConstructor, @AllArgsConstructor.
+- Clear DO/DTO/VO layering; DTO with Jakarta Validation annotations.
+- All APIs return unified Result; use custom business exception enums.
+- Controller contains no business logic; transactions defined in ServiceImpl.
+- MyBatis-Plus prefers LambdaQueryWrapper.
+- Single responsibility; extract long methods; no hardcode.
+
+# Comments
+- Mandatory JavaDoc for classes and core methods.
+- Inline comments for key logic and special processes.
+- Enums must have explanatory comments.
+
+# AI Output
+- Generate production-ready code.
+- Auto imports, auto formatting, auto complete annotations.
+- Simplify nested if-else.
+- No demo or pseudo code.

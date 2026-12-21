@@ -1,0 +1,170 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>国内 MySQL CDC 平台建设 · 项目汇报</title>
+<style>
+:root{--navy:#102a43;--blue:#1769aa;--green:#14825b;--green2:#0c9b6b;--amber:#bf6b00;--red:#b42318;--ink:#172b3a;--muted:#617487;--line:#d7e0e8;--paper:#f3f7fa;--white:#fff;--shadow:0 8px 28px rgba(16,42,67,.08)}
+*{box-sizing:border-box;margin:0;padding:0}html{scroll-behavior:smooth}body{font-family:"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;background:var(--paper);color:var(--ink);font-size:15px;line-height:1.8}.cover{position:relative;overflow:hidden;color:#fff;background:linear-gradient(135deg,#081c2c 0%,#124466 60%,#0b8061 135%);padding:58px max(28px,calc((100vw - 1040px)/2)) 48px}.cover:before{content:"";position:absolute;right:-110px;top:-220px;width:430px;height:430px;border-radius:50%;border:60px solid rgba(255,255,255,.06)}.cover:after{content:"";position:absolute;left:0;right:0;bottom:0;height:5px;background:linear-gradient(90deg,#18aa76,#62c8b1,#f0b64d)}.eyebrow{display:inline-block;padding:6px 14px;border-radius:99px;border:1px solid rgba(255,255,255,.25);background:rgba(255,255,255,.1);font-size:11px;font-weight:800;letter-spacing:1.2px}.cover h1{font-size:33px;line-height:1.22;margin:20px 0 9px}.subtitle{font-size:17px;opacity:.78}.cover-meta{display:grid;grid-template-columns:repeat(4,1fr);gap:18px;margin-top:32px;padding-top:22px;border-top:1px solid rgba(255,255,255,.18)}.cover-meta label{display:block;font-size:10px;opacity:.55;letter-spacing:1px}.cover-meta strong{font-size:14px}.toolbar{position:sticky;top:0;z-index:20;background:rgba(255,255,255,.94);backdrop-filter:blur(10px);border-bottom:1px solid var(--line)}.toolbar-inner{max-width:1040px;margin:auto;padding:10px 22px;display:flex;align-items:center;gap:8px;overflow:auto}.toolbar a{text-decoration:none;white-space:nowrap;color:var(--muted);font-size:12px;font-weight:700;padding:6px 10px;border-radius:7px}.toolbar a:hover{background:#e8f5f0;color:var(--green)}.print-btn{margin-left:auto;border:1px solid var(--line);background:#fff;color:var(--navy);border-radius:7px;padding:6px 11px;font-weight:700;cursor:pointer}.container{max-width:1040px;margin:auto;padding:38px 24px 72px}.section{margin-bottom:48px;scroll-margin-top:64px}.section-head{display:flex;align-items:center;gap:12px;border-bottom:2px solid var(--line);padding-bottom:11px;margin-bottom:19px}.num{width:33px;height:33px;border-radius:8px;background:var(--navy);color:#fff;display:grid;place-items:center;font-weight:900}.section-head h2{font-size:20px;color:var(--navy)}.kicker{margin-left:auto;font-size:12px;color:var(--muted)}.card{background:#fff;border:1px solid var(--line);border-radius:13px;padding:23px 25px;margin-bottom:15px;box-shadow:0 2px 10px rgba(16,42,67,.035)}.card h3{color:var(--navy);font-size:16px;margin-bottom:10px}.callout{border-left:5px solid var(--green);background:linear-gradient(90deg,#edf9f4,#fff);border-radius:0 11px 11px 0;padding:18px 21px;margin-bottom:16px;font-weight:600}.callout.info{border-left-color:var(--blue);background:linear-gradient(90deg,#eef6ff,#fff)}.analogy{background:#fff8e8;border:1px solid #f3d38e;color:#815009;border-radius:11px;padding:17px 20px;margin-bottom:15px}.metrics{display:grid;grid-template-columns:repeat(5,1fr);gap:12px;margin-bottom:16px}.metric{background:#fff;border:1px solid var(--line);border-top:4px solid var(--green);border-radius:11px;padding:16px;min-height:110px}.metric .value{font-size:25px;font-weight:900;color:var(--green);line-height:1.2}.metric .label{font-size:13px;font-weight:800;color:var(--navy);margin-top:5px}.metric .note{font-size:11px;color:var(--muted)}.grid2{display:grid;grid-template-columns:repeat(2,1fr);gap:14px}.grid3{display:grid;grid-template-columns:repeat(3,1fr);gap:14px}.pain{background:#fff;border:1px solid #efd2cf;border-radius:11px;padding:18px;border-top:3px solid var(--red)}.pain h4{font-size:14px;color:#8f2119;margin-bottom:6px}.pain p{font-size:13px;color:var(--muted)}.value{background:#fff;border:1px solid var(--line);border-radius:11px;padding:18px;border-top:3px solid var(--green)}.value h4{font-size:14px;color:var(--navy);margin-bottom:6px}.value p{font-size:13px;color:var(--muted)}.arch{background:#fff;border:1px solid var(--line);border-radius:13px;padding:22px;overflow:auto;margin-bottom:15px}.arch-row{min-width:830px;display:grid;grid-template-columns:repeat(6,1fr);gap:22px;align-items:center}.arch-node{position:relative;text-align:center;border:1px solid #bfd0dc;background:#f9fbfc;border-radius:10px;padding:15px 9px;font-weight:800;color:var(--navy);min-height:82px;display:grid;place-items:center}.arch-node:not(:last-child):after{content:"→";position:absolute;right:-20px;font-size:21px;color:var(--green)}.arch-node small{display:block;color:var(--muted);font-weight:500;font-size:10.5px}.control{margin-top:14px;background:#eaf8f2;border:1px dashed #76b89e;color:#096d4a;text-align:center;border-radius:9px;padding:11px;font-weight:800}.table-wrap{overflow:auto}.data-table{border-collapse:collapse;width:100%;min-width:730px;font-size:13px}.data-table th{background:var(--navy);color:#fff;padding:10px 12px;text-align:left;font-size:11px}.data-table td{padding:10px 12px;border-bottom:1px solid var(--line);vertical-align:top}.data-table tr:nth-child(even) td{background:#fafcfd}.pill{display:inline-flex;padding:3px 9px;border-radius:99px;font-size:10px;font-weight:800}.ok{background:#dff6e9;color:#087443}.done{background:#e1efff;color:#175ca2}.next{background:#fff0cf;color:#895000}.timeline{display:grid;grid-template-columns:repeat(4,1fr);gap:12px}.phase{position:relative;background:#fff;border:1px solid var(--line);border-radius:11px;padding:17px}.phase:after{content:"→";position:absolute;right:-11px;top:34px;color:var(--green);font-size:19px;font-weight:900}.phase:last-child:after{display:none}.phase .date{font-size:10px;color:var(--muted);text-transform:uppercase;letter-spacing:.6px}.phase h4{font-size:14px;color:var(--navy);margin:4px 0}.phase p{font-size:12px;color:var(--muted)}.benefits{display:grid;grid-template-columns:repeat(2,1fr);gap:12px}.benefit{display:flex;gap:12px;background:#fff;border:1px solid var(--line);border-radius:10px;padding:16px}.icon{width:34px;height:34px;flex:0 0 34px;border-radius:9px;background:#e6f7ef;color:var(--green);display:grid;place-items:center;font-weight:900}.benefit h4{font-size:14px;color:var(--navy)}.benefit p{font-size:12.5px;color:var(--muted)}.decision{background:linear-gradient(135deg,#102a43,#155a68);color:#fff;border-radius:14px;padding:26px;margin-top:15px}.decision h3{font-size:18px;margin-bottom:10px}.decision ul{padding-left:20px}.decision li{margin:5px 0}.footer{text-align:center;background:#fff;border-top:1px solid var(--line);padding:28px;color:var(--muted);font-size:12px}.footer strong{color:var(--navy)}
+.business-hero{background:linear-gradient(135deg,#0f3149,#116b62);color:#fff;border-radius:14px;padding:24px 26px;margin-bottom:16px}.business-hero h3{font-size:20px;margin-bottom:7px}.business-hero p{opacity:.84}.business-grid,.tech-bridge,.reserve-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:14px}.business-value,.tech-link,.reserve{background:#fff;border:1px solid var(--line);border-radius:11px;padding:18px}.business-value{border-top:3px solid var(--green)}.business-value h4,.tech-link h4,.reserve h4{font-size:14px;color:var(--navy);margin-bottom:6px}.business-value p,.tech-link p,.reserve p{font-size:13px;color:var(--muted)}.business-value .tag,.tech-link .tag,.reserve .tag{display:inline-block;font-size:10px;font-weight:900;letter-spacing:.6px;color:var(--green);background:#e8f6f0;border-radius:99px;padding:3px 8px;margin-bottom:7px}.tech-link{border-left:4px solid var(--blue)}.tech-link .tag{color:var(--blue);background:#eaf3fb}.reserve{border-top:3px solid var(--blue)}.reserve .tag{color:var(--blue);background:#eaf3fb}.guardrail{border:1px solid #f0d49b;background:#fff8e8;color:#74500f;border-radius:11px;padding:16px 19px;margin:15px 0}.outcome{display:flex;gap:12px;align-items:flex-start}.outcome .mark{flex:0 0 32px;height:32px;border-radius:8px;background:#e8f6f0;color:var(--green);display:grid;place-items:center;font-weight:900}.outcome h4{font-size:14px;color:var(--navy)}.outcome p{font-size:12.5px;color:var(--muted)}@media(max-width:880px){.cover-meta,.metrics,.grid3,.timeline,.business-grid,.tech-bridge,.reserve-grid{grid-template-columns:repeat(2,1fr)}.grid2,.benefits{grid-template-columns:1fr}.kicker{display:none}}@media(max-width:560px){.cover{padding:39px 22px}.cover h1{font-size:27px}.cover-meta,.metrics,.grid3,.timeline,.business-grid,.tech-bridge,.reserve-grid{grid-template-columns:1fr}.toolbar{display:none}.container{padding:27px 15px}.card{padding:18px}.phase:after{display:none}}
+@media print{body{background:#fff;font-size:12px}.toolbar{display:none}.cover{padding:34px 40px}.container{max-width:none;padding:24px}.section{break-inside:avoid-page}.card,.value,.pain,.metric{box-shadow:none}}
+</style>
+</head>
+<body>
+<header class="cover">
+  <div class="eyebrow">Domestic CDC · Project Review</div>
+  <h1>国内 MySQL CDC 平台建设 · 项目汇报</h1>
+  <div class="subtitle">让核心业务数据更快、更稳、更低边际成本地进入分析体系，并为分钟级实时演进预留统一事件底座</div>
+  <div class="cover-meta">
+    <div><label>汇报日期</label><strong>2026-09-20</strong></div>
+    <div><label>当前阶段</label><strong>生产上线与稳定运营</strong></div>
+    <div><label>核心平台</label><strong>Dataphin + StarRocks</strong></div>
+    <div><label>一句话成果</label><strong>108 张表形成可信入仓闭环</strong></div>
+  </div>
+</header>
+<nav class="toolbar"><div class="toolbar-inner"><a href="#summary">项目概览</a><a href="#business-value">业务价值</a><a href="#why">建设背景</a><a href="#solution">解决方案</a><a href="#delivery">交付范围</a><a href="#production">上线成效</a><a href="#tech-value">核心技术</a><a href="#governance">运营治理</a><a href="#realtime">实时演进</a><a href="#plan">下一步</a><button class="print-btn" onclick="window.print()">打印 / 导出 PDF</button></div></nav>
+<main class="container">
+<section class="section" id="summary">
+  <div class="section-head"><span class="num">0</span><h2>项目概览</h2><span class="kicker">生产统计口径：2026-09-20</span></div>
+  <div class="callout"><strong>项目定位：</strong>面向国内阿里云环境，建设 MySQL 数据变更采集与小时级可信入仓平台，打通 MySQL、Kafka、OSS、Dataphin、StarRocks，并以 CDC Manager 将接入、完整性判定、初始化校正、运行治理和审计汇聚到统一入口。</div>
+  <div class="metrics">
+    <div class="metric"><div class="value">2</div><div class="label">生产实例</div><div class="note">i010 / i012</div></div>
+    <div class="metric"><div class="value">108</div><div class="label">接入表</div><div class="note">5 个启用库</div></div>
+    <div class="metric"><div class="value">110</div><div class="label">数仓消费配置</div><div class="note">支持一表多模式</div></div>
+    <div class="metric"><div class="value">1.4 亿</div><div class="label">近 7 日接入行数</div><div class="note">09-14 至 09-20</div></div>
+    <div class="metric"><div class="value">0</div><div class="label">上一小时失败</div><div class="note">控制台显示全部运行中</div></div>
+  </div>
+  <div class="analogy"><strong>用一个比喻：</strong>项目不只是搭了一条“数据传送带”，还同时建设了调度室、质检闸门、监控大屏、操作审批和事故记录。数据从源库到数仓的每个关键环节，都有明确责任和可追踪状态。</div>
+</section>
+
+<section class="section" id="business-value">
+  <div class="section-head"><span class="num">1</span><h2>业务价值总览：从一次性交付升级为可复用的数据服务能力</h2></div>
+  <div class="business-hero"><h3>业务获得的不是一条孤立同步任务，而是一套稳定、可信、可扩展的入仓能力</h3><p>平台把多系统之间的人工衔接转化为标准流程和可观测状态，使数据团队能够持续服务经营分析、运营看板、数据核对和后续实时场景；价值重点是降低不确定性和边际交付成本，而不是承诺未经测量的固定 ROI。</p></div>
+  <div class="business-grid">
+    <div class="business-value"><span class="tag">时效</span><h4>数据可用更及时</h4><p>小时链路持续闭合并按表放行，下游不必等待整库最慢对象，为报表和分析提供更稳定的可用节奏。</p></div>
+    <div class="business-value"><span class="tag">交付</span><h4>接入过程更标准</h4><p>新库、加表、全量初始化、校正和数仓模式统一进入平台流程，减少依赖个人经验和跨系统重复操作。</p></div>
+    <div class="business-value"><span class="tag">可信</span><h4>完整性更可证明</h4><p>不再用“任务成功”代替“数据完整”，通过表级证据链判断某小时是否可以安全提供给下游。</p></div>
+    <div class="business-value"><span class="tag">韧性</span><h4>故障恢复更有路径</h4><p>原始事件可留痕、可回放，全量初始化与增量采集解耦，补数和校正具备标准化恢复方案。</p></div>
+    <div class="business-value"><span class="tag">治理</span><h4>生产风险更可控</h4><p>权限、审批、审计、告警和安全自愈形成边界，关键操作可追责，异常处理避免盲目扩大影响。</p></div>
+    <div class="business-value"><span class="tag">扩展</span><h4>新需求更易复制</h4><p>同一事件底座适配六种数仓消费形态，新增业务表或下游场景时可复用契约、流程和控制面。</p></div>
+  </div>
+</section>
+
+<section class="section" id="why">
+  <div class="section-head"><span class="num">2</span><h2>为什么要建设统一 CDC 平台</h2></div>
+  <div class="grid3">
+    <div class="pain"><h4>接入过程容易依赖人工</h4><p>新库、加表、全量初始化、Connector 配置和数仓任务如果分别操作，步骤多且顺序敏感，容易出现遗漏。</p></div>
+    <div class="pain"><h4>“任务成功”不等于“数据完整”</h4><p>Connector 在运行、OSS 出现文件、Dataphin 节点启动，都不能单独证明某张表某个小时已经完整。</p></div>
+    <div class="pain"><h4>全量与增量容易互相干扰</h4><p>首次接入和数据校正既要读取历史存量，又不能丢失期间新增的业务变化，需要清晰的双通道设计。</p></div>
+    <div class="pain"><h4>跨系统排障成本高</h4><p>问题可能位于 MySQL、Kafka、Connector、OSS、Dataphin 或 StarRocks；缺少统一视角时只能逐系统人工核查。</p></div>
+    <div class="pain"><h4>Schema 变化需要闭环</h4><p>源表结构变更不仅要被采集，还要落地、解析、演进仓内结构并留下可审计记录。</p></div>
+    <div class="pain"><h4>生产操作需要治理</h4><p>启停、重跑、删除加载记录、修改模板等操作具有风险，需要权限、审批、审计和告警机制。</p></div>
+  </div>
+</section>
+
+<section class="section" id="solution">
+  <div class="section-head"><span class="num">3</span><h2>解决方案：一条数据链路 + 一个统一控制面</h2></div>
+  <div class="arch">
+    <div class="arch-row">
+      <div class="arch-node">MySQL<small>业务数据与 Binlog</small></div>
+      <div class="arch-node">Debezium<small>增量 + 独立全量初始化</small></div>
+      <div class="arch-node">Kafka<small>缓冲、解耦、Schema 契约</small></div>
+      <div class="arch-node">OSS<small>Parquet 小时 Landing</small></div>
+      <div class="arch-node">Dataphin<small>Schema / ODS / 数仓编排</small></div>
+      <div class="arch-node">StarRocks<small>ODS 事件与消费模型</small></div>
+    </div>
+    <div class="control">CDC Manager 统一控制：接入配置 · 状态采集 · 表级就绪 · 自动编排 · 告警审批 · 权限审计</div>
+  </div>
+  <div class="grid2">
+    <div class="card"><h3>数据面：稳定搬运与加工</h3><p>Kafka Connect 持续采集 MySQL 变化并写入 Kafka；OSS 作为统一 Landing；Dataphin 按小时加载；StarRocks 同时保留原始 CDC 事件和面向业务消费的数仓形态。</p></div>
+    <div class="card"><h3>控制面：统一管理与运营</h3><p>CDC Manager 管理实例、库、表、Connector 模板、接入队列、全量轮次、数据就绪、加载记录、Dataphin 任务、权限审批、告警和审计。</p></div>
+  </div>
+  <div class="callout info"><strong>关键设计：</strong>增量采集长期运行；全量初始化使用独立的一次性 Connector。系统先保护增量位点，再执行存量快照，最终在数仓侧收敛，兼顾不停机接入和可恢复性。</div>
+</section>
+
+<section class="section" id="delivery">
+  <div class="section-head"><span class="num">4</span><h2>已交付范围：从接入到下游放行的完整闭环</h2></div>
+  <div class="card table-wrap"><table class="data-table"><thead><tr><th>能力域</th><th>已交付内容</th><th>业务价值</th><th>状态</th></tr></thead><tbody>
+    <tr><td><strong>统一接入</strong></td><td>实例、库、表目录；新库/加表队列；可同时配置数仓模式。</td><td>减少跨系统重复录入，接入过程可追踪。</td><td><span class="pill ok">已上线</span></td></tr>
+    <tr><td><strong>全量初始化与校正</strong></td><td>双 Connector、初始化轮次、严格清空旧 offsets、完成判据与失败处理。</td><td>新表补存量、历史表校正有标准路径。</td><td><span class="pill ok">已上线</span></td></tr>
+    <tr><td><strong>小时就绪</strong></td><td>结合 Connector 健康、Kafka 进度、Binlog 水位、静默窗口和 ODS 加载记录，按表锁存。</td><td>避免小时分区提前消费或整库相互阻塞。</td><td><span class="pill ok">已上线</span></td></tr>
+    <tr><td><strong>Schema 演进</strong></td><td>Schema Change 独立落地、解析、仓内 CREATE/ALTER、源仓结构对照和变更历史。</td><td>降低常规字段变化的人工维护成本。</td><td><span class="pill ok">已上线</span></td></tr>
+    <tr><td><strong>数仓消费</strong></td><td>支持 cur、chain、hi、di、hf、df 六种形态；表级 readiness 驱动下游。</td><td>同一 CDC 事件层适配不同分析和快照需求。</td><td><span class="pill ok">已上线</span></td></tr>
+    <tr><td><strong>Dataphin 自动化</strong></td><td>任务创建、提交、发布、同步、重试、下线和控制台深链。</td><td>减少手工建任务与状态不一致。</td><td><span class="pill ok">已上线</span></td></tr>
+    <tr><td><strong>平台治理</strong></td><td>角色与资源权限、操作审批、审计日志、凭据加密、服务健康。</td><td>生产操作有边界、有审批、有留痕。</td><td><span class="pill ok">已上线</span></td></tr>
+    <tr><td><strong>告警与自愈</strong></td><td>告警持久化与飞书投递；增量停滞检测；安全边界内自动重启。</td><td>缩短发现路径，避免无条件重启扩大故障。</td><td><span class="pill ok">已上线</span></td></tr>
+  </tbody></table></div>
+  <div class="grid3">
+    <div class="value"><h4>接入更标准</h4><p>把“人记步骤”变为“系统执行队列和状态机”，新库、加表、校正遵循同一入口。</p></div>
+    <div class="value"><h4>数据更可信</h4><p>建立表级小时质检闸门，只有 Landing 闭合且 ODS 消费完成后才放行下游。</p></div>
+    <div class="value"><h4>运营更透明</h4><p>管理者和运维人员可在同一控制台查看运行、吞吐、失败、延迟、Schema 和操作记录。</p></div>
+  </div>
+</section>
+
+<section class="section" id="production">
+  <div class="section-head"><span class="num">5</span><h2>上线运营成效：稳定性与可观测性已得到生产验证</h2><span class="kicker">以下数值统计截至 2026-09-20</span></div>
+  <div class="grid2">
+    <div class="card"><h3>覆盖情况</h3><ul style="padding-left:20px"><li>2 个 MySQL 实例：i010、i012。</li><li>启用库 5 个，接入表合计 108 张。</li><li>ODS（数仓）配置 110 项；同一源表可按业务需要配置多个物理模式。</li><li>另有 1 个库处于停用状态，控制台保留目录与历史信息。</li></ul></div>
+    <div class="card"><h3>上一小时结果</h3><ul style="padding-left:20px"><li>对象存储有效落地：108 / 108。</li><li>ODS（Binlog）：31 成功、77 跳过、0 失败。</li><li>ODS（数仓）：9 成功、101 跳过、0 失败。</li><li>“跳过”包含无数据或按模式无需在该小时加载的正常情况，不等同于失败。</li></ul></div>
+  </div>
+  <div class="callout"><strong>上线判断：</strong>链路已经具备持续生产运行能力，且控制台能够同时回答“是否在运行、上一小时是否完整、处理了多少数据、哪一层出了问题、谁执行了什么操作”等核心运营问题。</div>
+</section>
+
+<section class="section" id="tech-value">
+  <div class="section-head"><span class="num">6</span><h2>核心技术价值如何支撑业务价值</h2></div>
+  <div class="callout info"><strong>技术价值不是组件堆叠：</strong>核心在于建立统一事件契约、完整性证据链和元数据驱动控制面，使“可采集”进一步变成“可证明、可恢复、可治理、可演进”。</div>
+  <div class="tech-bridge">
+    <div class="tech-link"><span class="tag">事件契约</span><h4>Kafka Avro + Schema Registry</h4><p>稳定上游事件格式，解耦采集与消费，为新增引擎和实时旁路复用同一数据源。</p></div>
+    <div class="tech-link"><span class="tag">连续性</span><h4>双 Connector 全量增量协同</h4><p>长期增量链路保护位点，一次性全量链路补齐存量，降低初始化和校正期间丢变更的风险。</p></div>
+    <div class="tech-link"><span class="tag">完整性</span><h4>四信号表级就绪</h4><p>Connector 健康、消费进度与 Binlog 水位、静默窗口、ODS 消费共同形成可审计的放行证据。</p></div>
+    <div class="tech-link"><span class="tag">可恢复</span><h4>ODS 事件留痕 + 幂等收敛</h4><p>Landing 与 ODS 保留事实链路，数仓消费按模式重建，支持回放、补数、校正和最终对账。</p></div>
+    <div class="tech-link"><span class="tag">自动化</span><h4>元数据驱动编排</h4><p>目录、模式、就绪和任务状态驱动 Dataphin 创建、发布与重试，减少人工配置漂移。</p></div>
+    <div class="tech-link"><span class="tag">生产化</span><h4>治理与安全自愈</h4><p>RBAC、审批、审计、告警和有限边界内自愈，使平台能力能够进入持续生产运营。</p></div>
+  </div>
+</section>
+
+<section class="section" id="governance">
+  <div class="section-head"><span class="num">7</span><h2>运营治理：把技术链路变成可管理的生产系统</h2></div>
+  <div class="benefits">
+    <div class="benefit"><div class="icon">权</div><div><h4>分角色授权</h4><p>菜单、页面、Tab 和按钮按资源权限控制；后端再次鉴权，避免只依赖前端隐藏。</p></div></div>
+    <div class="benefit"><div class="icon">审</div><div><h4>高风险操作审批</h4><p>需要审批的写操作先生成审批单，管理员通过后由后端重放原请求，复合操作只产生一张完整审批单。</p></div></div>
+    <div class="benefit"><div class="icon">警</div><div><h4>告警可追踪</h4><p>告警先进入数据库，再投递飞书；保留 pending、sent、skipped、failed 状态和失败原因。</p></div></div>
+    <div class="benefit"><div class="icon">密</div><div><h4>敏感信息保护</h4><p>源库密码和 Connector secret 加密存储，接口响应脱敏，不把凭据同步至 StarRocks。</p></div></div>
+    <div class="benefit"><div class="icon">愈</div><div><h4>停滞检测与安全自愈</h4><p>默认 10 分钟无进度进入检查，同一停滞周期最多自动重启一次；位点超出 Binlog 保留范围时拒绝盲重启。</p></div></div>
+    <div class="benefit"><div class="icon">溯</div><div><h4>全链路可追溯</h4><p>目录、模板、接入轮次、位点历史、就绪状态、加载记录、审批和审计均保留在统一控制面。</p></div></div>
+  </div>
+</section>
+
+<section class="section" id="realtime">
+  <div class="section-head"><span class="num">8</span><h2>未来实时演进：按业务价值选择热点场景，渐进升级</h2><span class="kicker">技术储备 / 待 POC，不是现网承诺</span></div>
+  <div class="business-hero"><h3>不推倒重建：复用现有 Kafka 事件契约与控制面，增加分钟级低延迟旁路</h3><p>当前生产默认仍是可靠小时批，优先保障完整性、可回放和可校正。未来如库存变化、订单状态、运营看板、异常预警等场景出现明确时效收益，可选择少量热点表验证 Flink SQL 或 SeaTunnel 旁路。</p></div>
+  <div class="reserve-grid">
+    <div class="reserve"><span class="tag">Phase 1</span><h4>建立时延与业务 SLO 基线</h4><p>量化源端产生、Kafka 到达、Landing 闭合和下游可见时间，先识别真正需要分钟级的业务对象。</p></div>
+    <div class="reserve"><span class="tag">Phase 2</span><h4>热点表影子链路 POC</h4><p>在隔离环境验证乱序、重复、Schema 变更、故障恢复、成本和对账，不直接替换现网小时链路。</p></div>
+    <div class="reserve"><span class="tag">Phase 3</span><h4>实时服务 + 小时批校正</h4><p>实时通道提供低延迟结果，OSS 小时链继续承担审计、回放、校正和最终一致性兜底。</p></div>
+  </div>
+  <div class="guardrail"><strong>进入生产的前置条件：</strong>数据契约、乱序与幂等、Schema 演进、批实时对账纠偏、监控告警、降级回切六项能力必须同时通过验证。实时化以可量化业务收益为准入条件，而不是单纯追求更低延迟。</div>
+</section>
+
+<section class="section" id="plan">
+  <div class="section-head"><span class="num">9</span><h2>项目阶段与下一步计划</h2></div>
+  <div class="timeline">
+    <div class="phase"><div class="date">阶段 1</div><h4>链路打通</h4><p>完成 MySQL → Kafka → OSS → Dataphin → StarRocks 基础链路和模板。</p><span class="pill done">已完成</span></div>
+    <div class="phase"><div class="date">阶段 2</div><h4>可靠性补齐</h4><p>双 Connector 初始化、Schema 演进、表级就绪、补数与校正 SOP。</p><span class="pill done">已完成</span></div>
+    <div class="phase"><div class="date">阶段 3</div><h4>平台化运营</h4><p>CDC Manager 前后端、Dataphin OpenAPI、RBAC、审批、告警与审计。</p><span class="pill ok">生产运行</span></div>
+    <div class="phase"><div class="date">下一阶段</div><h4>SLO、规模化与场景试点</h4><p>完善服务指标、容量成本、自动验收，并按业务收益选择实时 POC。</p><span class="pill next">建议推进</span></div>
+  </div>
+  <div class="card table-wrap" style="margin-top:15px"><table class="data-table"><thead><tr><th>优先级</th><th>下一步</th><th>预期产出</th><th>建议衡量指标</th></tr></thead><tbody>
+    <tr><td>P0</td><td>固化生产 SLO 与值班规则</td><td>明确小时闭合、故障恢复、初始化时长和告警响应标准。</td><td>P95 闭合时延、MTTR、失败小时数</td></tr>
+    <tr><td>P0</td><td>容量与 Binlog 保留基线</td><td>按实例/库/表评估峰值、保留期和初始化窗口，降低位点过期风险。</td><td>峰值行数、lag、保留余量</td></tr>
+    <tr><td>P1</td><td>自动化验收与发布门禁</td><td>把现有验收清单变为可重复执行的上线检查与变更回归。</td><td>自动验收覆盖率、回归失败数</td></tr>
+    <tr><td>P1</td><td>成本与生命周期治理</td><td>形成 Kafka、OSS、StarRocks 的保留和清理策略。</td><td>单位百万行成本、存储增长率</td></tr>
+    <tr><td>P2</td><td>服务目录与使用者文档</td><td>明确数据产品负责人、SLA、下游依赖和变更通知机制。</td><td>接入周期、使用团队数、满意度</td></tr>
+    <tr><td>P2</td><td>热点业务实时化 POC</td><td>选择有明确时效收益的少量表，验证低延迟旁路与小时批对账兜底。</td><td>端到端延迟、对账差异、资源成本、回切时间</td></tr>
+  </tbody></table></div>
+  <div class="decision"><h3>汇报结论与建议</h3><ul><li><strong>业务价值：</strong>项目已把分散、依赖人工的数据接入过程升级为统一平台能力，为分析与运营提供稳定、可信、可追踪的小时级数据供给。</li><li><strong>技术护城河：</strong>事件契约、双 Connector、表级完整性证据链、可回放事件层、Schema 自动演进和统一控制面，共同保证系统可恢复、可治理、可扩展。</li><li><strong>演进空间：</strong>现有事件底座可支撑热点场景向分钟级演进；建议先完成 SLO、容量成本和自动验收，再以业务收益驱动影子链路 POC，无需推倒重建。</li></ul></div>
+</section>
+</main>
+<footer class="footer"><strong>国内 MySQL CDC 平台建设 · 项目汇报</strong>　|　生产运营基线：2026-09-20</footer>
+</body></html>

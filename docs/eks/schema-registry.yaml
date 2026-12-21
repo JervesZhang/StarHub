@@ -1,0 +1,167 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: schema-registry-config
+  namespace: "__CDC_NAMESPACE__"
+data:
+  SCHEMA_REGISTRY_KAFKASTORE_SECURITY_PROTOCOL: "PLAINTEXT"
+  SCHEMA_REGISTRY_LISTENERS: "http://0.0.0.0:8081"
+  SCHEMA_REGISTRY_INTER_INSTANCE_PROTOCOL: "http"
+  SCHEMA_REGISTRY_KAFKASTORE_TOPIC: "_schemas"
+  SCHEMA_REGISTRY_KAFKASTORE_TOPIC_REPLICATION_FACTOR: "3"
+  SCHEMA_REGISTRY_SCHEMA_REGISTRY_GROUP_ID: "schema-registry-prod"
+  SCHEMA_REGISTRY_SCHEMA_COMPATIBILITY_LEVEL: "BACKWARD"
+  SCHEMA_REGISTRY_HEAP_OPTS: "-Xms2g -Xmx2g"
+  SCHEMA_REGISTRY_DEBUG: "false"
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: schema-registry-headless
+  namespace: "__CDC_NAMESPACE__"
+spec:
+  clusterIP: None
+  publishNotReadyAddresses: true
+  selector:
+    app: schema-registry
+  ports:
+    - name: http
+      port: 8081
+      targetPort: http
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: schema-registry
+  namespace: "__CDC_NAMESPACE__"
+spec:
+  selector:
+    app: schema-registry
+  ports:
+    - name: http
+      port: 8081
+      targetPort: http
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: schema-registry
+  namespace: "__CDC_NAMESPACE__"
+spec:
+  serviceName: schema-registry-headless
+  replicas: 2
+  podManagementPolicy: OrderedReady
+  updateStrategy:
+    type: RollingUpdate
+    rollingUpdate:
+      partition: 0
+  selector:
+    matchLabels:
+      app: schema-registry
+  template:
+    metadata:
+      labels:
+        app: schema-registry
+    spec:
+      # Prevent Service-injected SCHEMA_REGISTRY_PORT from aborting the image entrypoint.
+      # Service discovery uses DNS; explicit ConfigMap / env references remain in effect.
+      enableServiceLinks: false
+      serviceAccountName: schema-registry
+      tolerations:
+        - key: role
+          operator: Equal
+          value: rootdata
+          effect: NoSchedule
+      terminationGracePeriodSeconds: 90
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        fsGroup: 1000
+        seccompProfile:
+          type: RuntimeDefault
+      affinity:
+        podAntiAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:
+            - labelSelector:
+                matchLabels:
+                  app: schema-registry
+              topologyKey: kubernetes.io/hostname
+      topologySpreadConstraints:
+        - maxSkew: 1
+          topologyKey: topology.kubernetes.io/zone
+          # AZ balance is preferred, not required in the current single-AZ cluster.
+          whenUnsatisfiable: ScheduleAnyway
+          labelSelector:
+            matchLabels:
+              app: schema-registry
+      containers:
+        - name: schema-registry
+          image: "__SCHEMA_REGISTRY_IMAGE__"
+          imagePullPolicy: IfNotPresent
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: [ALL]
+          ports:
+            - name: http
+              containerPort: 8081
+          envFrom:
+            - configMapRef:
+                name: schema-registry-config
+          env:
+            - name: POD_NAME
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.name
+            - name: POD_NAMESPACE
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.namespace
+            - name: SCHEMA_REGISTRY_HOST_NAME
+              value: "$(POD_NAME).schema-registry-headless.$(POD_NAMESPACE).svc.cluster.local"
+            - name: SCHEMA_REGISTRY_KAFKASTORE_BOOTSTRAP_SERVERS
+              valueFrom:
+                configMapKeyRef:
+                  name: kafka-common
+                  key: KAFKA_BOOTSTRAP
+          resources:
+            requests:
+              cpu: "500m"
+              memory: 3Gi
+              ephemeral-storage: 1Gi
+            limits:
+              cpu: "2"
+              memory: 4Gi
+              ephemeral-storage: 4Gi
+          startupProbe:
+            httpGet:
+              path: /subjects
+              port: http
+            periodSeconds: 10
+            timeoutSeconds: 5
+            failureThreshold: 60
+          readinessProbe:
+            httpGet:
+              path: /subjects
+              port: http
+            periodSeconds: 10
+            timeoutSeconds: 5
+            failureThreshold: 6
+          livenessProbe:
+            tcpSocket:
+              port: http
+            periodSeconds: 30
+            timeoutSeconds: 5
+            failureThreshold: 6
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: schema-registry
+  namespace: "__CDC_NAMESPACE__"
+spec:
+  maxUnavailable: 1
+  selector:
+    matchLabels:
+      app: schema-registry

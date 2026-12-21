@@ -1,0 +1,29 @@
+"""pytest 公共装置：让 sqlite 内存库能承载 MySQL 模型，供涉及真实 SQL 的单测使用。
+
+两处方言差异需要在此抹平（只影响测试，生产仍是 MySQL 原生 DDL）：
+1. `mysql.TINYINT` 无法在 sqlite 上编译 → 映射为 INTEGER。
+2. sqlite 只把 `INTEGER PRIMARY KEY` 视作 rowid 别名（即自增），`BIGINT` 不生效，
+   而模型的自增主键声明为 BigInteger → 映射为 INTEGER，使 AUTO_INCREMENT 语义一致。
+
+测试仍用 `unittest.TestCase` 风格，各用例自建内存库；此处只做全局类型注册。
+MySQL 专有的 `INSERT ... ON DUPLICATE KEY UPDATE` 无法在 sqlite 上执行，
+涉及该语句的函数改用纯函数单测覆盖。
+"""
+
+from __future__ import annotations
+
+from sqlalchemy import BigInteger
+from sqlalchemy.dialects.mysql import TINYINT
+from sqlalchemy.ext.compiler import compiles
+
+
+@compiles(TINYINT, "sqlite")
+def _compile_tinyint_sqlite(_type, _compiler, **_kw) -> str:
+    """sqlite 无 TINYINT：降级为 INTEGER。"""
+    return "INTEGER"
+
+
+@compiles(BigInteger, "sqlite")
+def _compile_bigint_sqlite(_type, _compiler, **_kw) -> str:
+    """sqlite 仅 `INTEGER PRIMARY KEY` 自增：BIGINT 需降级为 INTEGER 才有 AUTO_INCREMENT 语义。"""
+    return "INTEGER"

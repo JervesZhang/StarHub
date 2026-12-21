@@ -1,0 +1,765 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>下一代湖仓架构 · 技术汇报</title>
+  <style>
+    :root {
+      --primary:    #12284C;
+      --primary-lt: #1B3A6B;
+      --accent:     #E8322A;
+      --accent2:    #00A972;
+      --amber:      #D97706;
+      --light-bg:   #F0F4FA;
+      --border:     #D4DAE8;
+      --text:       #18223A;
+      --muted:      #607090;
+      --ok-bg:      #D4F5E4; --ok-t: #006A40;
+      --wip-bg:     #FEF3C7; --wip-t: #92400E;
+      --plan-bg:    #DBEAFE; --plan-t: #1E40AF;
+      --risk-bg:    #FEE2E2; --risk-t: #991B1B;
+    }
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif;
+      background: var(--light-bg);
+      color: var(--text);
+      font-size: 14px;
+      line-height: 1.75;
+    }
+    .cover {
+      background: linear-gradient(145deg, #0D1F3C 0%, #1B3A6B 55%, #1B4F8A 100%);
+      color: #fff;
+      padding: 52px 56px 44px;
+      position: relative; overflow: hidden;
+    }
+    .cover::before {
+      content: '';
+      position: absolute; top: -60px; right: -60px;
+      width: 320px; height: 320px;
+      background: radial-gradient(circle, rgba(255,255,255,.07) 0%, transparent 70%);
+      border-radius: 50%;
+    }
+    .cover::after {
+      content: '';
+      position: absolute; bottom: 0; left: 0; right: 0; height: 4px;
+      background: linear-gradient(90deg, var(--accent) 0%, #FF6B35 50%, var(--accent2) 100%);
+    }
+    .cover-badge {
+      display: inline-block; background: rgba(255,255,255,.15);
+      border: 1px solid rgba(255,255,255,.25); color: #fff;
+      font-size: 11px; font-weight: 700; letter-spacing: 1.2px; text-transform: uppercase;
+      padding: 5px 14px; border-radius: 20px; margin-bottom: 20px;
+    }
+    .cover h1 { font-size: 30px; font-weight: 800; line-height: 1.2; margin-bottom: 8px; }
+    .cover .subtitle { font-size: 15px; opacity: .7; margin-bottom: 32px; }
+    .cover-meta {
+      display: flex; flex-wrap: wrap; gap: 28px;
+      padding-top: 24px; border-top: 1px solid rgba(255,255,255,.18);
+    }
+    .cover-meta-item label { font-size: 10px; opacity: .55; display: block; letter-spacing: 1px; text-transform: uppercase; }
+    .cover-meta-item span  { font-size: 14px; font-weight: 700; }
+    .container { max-width: 1100px; margin: 0 auto; padding: 40px 28px 72px; }
+    .section { margin-bottom: 44px; }
+    .section-header {
+      display: flex; align-items: center; gap: 12px;
+      margin-bottom: 20px; padding-bottom: 12px;
+      border-bottom: 2px solid var(--border);
+    }
+    .section-header .num {
+      width: 30px; height: 30px; background: var(--primary);
+      color: #fff; border-radius: 7px;
+      display: flex; align-items: center; justify-content: center;
+      font-size: 13px; font-weight: 800; flex-shrink: 0;
+    }
+    .section-header h2 { font-size: 18px; font-weight: 800; color: var(--primary); flex: 1; }
+    .card {
+      background: #fff; border: 1px solid var(--border);
+      border-radius: 12px; padding: 24px 28px; margin-bottom: 16px;
+    }
+    .card-title {
+      font-size: 14px; font-weight: 800; color: var(--primary);
+      margin-bottom: 14px; display: flex; align-items: center; gap: 8px;
+    }
+    .card-title .ct-icon { font-size: 16px; }
+    .badge {
+      display: inline-flex; align-items: center; gap: 4px;
+      padding: 3px 10px; border-radius: 20px;
+      font-size: 11px; font-weight: 700; letter-spacing: .3px;
+    }
+    .b-ok   { background: var(--ok-bg);   color: var(--ok-t); }
+    .b-wip  { background: var(--wip-bg);  color: var(--wip-t); }
+    .b-plan { background: var(--plan-bg); color: var(--plan-t); }
+    .b-risk { background: var(--risk-bg); color: var(--risk-t); }
+    .b-ns   { background: #F3F4F6;        color: #6B7280; }
+    details summary {
+      cursor: pointer;
+      font-size: 13px; font-weight: 700;
+      color: var(--primary);
+      padding: 10px 0;
+      list-style: none;
+      display: flex; align-items: center; gap: 6px;
+    }
+    details summary::before { content: '▶'; font-size: 10px; transition: transform .2s; }
+    details[open] summary::before { transform: rotate(90deg); }
+    details .inner { padding: 10px 0 4px; }
+    .data-table { width: 100%; border-collapse: collapse; font-size: 13px; }
+    .data-table th {
+      background: var(--primary); color: #fff; padding: 10px 14px;
+      text-align: left; font-weight: 700; font-size: 11px; letter-spacing: .5px; text-transform: uppercase;
+    }
+    .data-table td { padding: 10px 14px; border-bottom: 1px solid var(--border); vertical-align: middle; }
+    .data-table tr:last-child td { border-bottom: none; }
+    .data-table tr:nth-child(even) td { background: #FAFBFD; }
+    .conclusion-card {
+      border-left: 5px solid var(--accent2);
+      background: linear-gradient(90deg, #F0FBF5 0%, #fff 100%);
+      border-radius: 0 12px 12px 0; padding: 20px 24px; margin-bottom: 16px;
+      font-size: 14px; font-weight: 600; color: var(--text); line-height: 1.8;
+    }
+    .conclusion-card.info { border-left-color: #3B82F6; background: linear-gradient(90deg, #EFF6FF 0%, #fff 100%); }
+    .cmp-table { width: 100%; border-collapse: collapse; font-size: 13px; }
+    .cmp-table th {
+      padding: 12px 14px; text-align: left; font-weight: 700; font-size: 12px;
+      letter-spacing: .5px; border-bottom: 2px solid var(--border);
+    }
+    .cmp-table th:first-child { background: #F8FAFF; color: var(--primary); width: 22%; }
+    .cmp-table th.db { background: #EEF7FF; color: #1E40AF; }
+    .cmp-table th.dp { background: #FFF7ED; color: #92400E; }
+    .cmp-table td { padding: 10px 14px; border-bottom: 1px solid var(--border); vertical-align: top; }
+    .cmp-table td:first-child { font-weight: 700; color: var(--primary); background: #FAFBFF; }
+    .cmp-table tr:last-child td { border-bottom: none; }
+    .yes { color: #059669; font-weight: 700; }
+    .no  { color: #DC2626; font-weight: 700; }
+    .partial { color: #D97706; font-weight: 700; }
+    .timeline { position: relative; padding-left: 32px; }
+    .timeline::before {
+      content: ''; position: absolute; left: 12px; top: 0; bottom: 0;
+      width: 3px; background: linear-gradient(180deg, var(--accent2) 0%, #3B82F6 50%, #CBD5E1 100%); border-radius: 2px;
+    }
+    .tl-item {
+      position: relative; margin-bottom: 28px; padding: 18px 22px;
+      background: #fff; border: 1px solid var(--border); border-radius: 12px;
+    }
+    .tl-item::before {
+      content: ''; position: absolute; left: -26px; top: 22px;
+      width: 14px; height: 14px; border-radius: 50%;
+      border: 3px solid #fff; box-shadow: 0 0 0 2px var(--border);
+    }
+    .tl-item.done::before { background: var(--accent2); box-shadow: 0 0 0 2px var(--accent2); }
+    .tl-item.wip::before  { background: var(--amber); box-shadow: 0 0 0 2px var(--amber); }
+    .tl-item.plan::before { background: #3B82F6; box-shadow: 0 0 0 2px #3B82F6; }
+    .tl-title { font-size: 14px; font-weight: 800; color: var(--primary); margin-bottom: 6px; display: flex; align-items: center; gap: 10px; }
+    .tl-desc { font-size: 13px; color: var(--muted); line-height: 1.7; }
+    .tl-desc ul { margin-top: 6px; padding-left: 18px; }
+    .tl-desc li { margin-bottom: 4px; }
+    .adv-grid {
+      display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+      gap: 14px; margin-top: 16px;
+    }
+    .adv-card {
+      background: #fff; border: 1px solid var(--border); border-radius: 12px;
+      padding: 20px; border-top: 3px solid var(--accent2);
+    }
+    .adv-card h4 { font-size: 13px; font-weight: 800; color: var(--primary); margin-bottom: 8px; }
+    .adv-card p { font-size: 12px; color: var(--muted); line-height: 1.7; }
+    .arch-svg-wrap {
+      background: #fff; border: 1px solid var(--border); border-radius: 12px;
+      padding: 24px; margin-bottom: 16px; overflow-x: auto;
+    }
+    .arch-svg-wrap svg { display: block; margin: 0 auto; }
+    .pain-grid {
+      display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+      gap: 14px; margin-top: 12px;
+    }
+    .pain-item {
+      background: #FEF2F2; border: 1px solid #FECACA; border-radius: 10px; padding: 14px 18px;
+    }
+    .pain-item h5 { font-size: 12px; font-weight: 800; color: #991B1B; margin-bottom: 4px; }
+    .pain-item p { font-size: 12px; color: #607090; line-height: 1.6; }
+    .page-footer {
+      text-align: center; padding: 28px; font-size: 12px; color: var(--muted);
+      border-top: 1px solid var(--border); background: #fff;
+    }
+    .page-footer strong { color: var(--primary); }
+    @media print { body { background: #fff; } .container { padding: 16px; } .cover { padding: 32px; } details { display: block; } details summary { display: none; } }
+  </style>
+</head>
+<body>
+
+<header class="cover">
+  <div class="cover-badge">Data+AI &#183; 技术汇报</div>
+  <h1>下一代湖仓架构 &#183; 技术选型与里程碑汇报</h1>
+  <div class="subtitle">Next-Gen Lakehouse Architecture &#183; Databricks + StarRocks Dual-Stack Strategy</div>
+  <div class="cover-meta">
+    <div class="cover-meta-item"><label>汇报日期</label><span>2026-07</span></div>
+    <div class="cover-meta-item"><label>核心架构</label><span>Databricks + StarRocks 双栈互补</span></div>
+    <div class="cover-meta-item"><label>覆盖区域</label><span>美东 / 欧盟 / 亚太</span></div>
+    <div class="cover-meta-item"><label>CDC 生产上线</label><span>亚太 / 欧盟 已上线</span></div>
+  </div>
+</header>
+
+<div class="container">
+
+  <!-- ═══ Section 1 ═══ -->
+  <div class="section">
+    <div class="section-header">
+      <span class="num">1</span>
+      <h2>下一代湖仓架构：Databricks 核心能力</h2>
+    </div>
+
+    <div class="card">
+      <div class="card-title"><span class="ct-icon">&#9888;</span> 现有架构痛点（Dataphin + StarRocks）</div>
+      <div class="pain-grid">
+        <div class="pain-item">
+          <h5>&#10007; 治理能力割裂</h5>
+          <p>Dataphin 具备行/列级管控，以及血缘、分类分级等治理能力，但治理能力主要保留在 Dataphin 系统内，和 StarRocks 消费侧脱节，无法形成统一治理闭环。</p>
+        </div>
+        <div class="pain-item">
+          <h5>&#10007; 海外部署受限</h5>
+          <p>Dataphin 以国内阿里云为核心，海外部署能力弱，区域间数据流转需大量自研，无法满足全球化要求。</p>
+        </div>
+        <div class="pain-item">
+          <h5>&#10007; CDC 实时能力薄弱</h5>
+          <p>以定时批量同步为主，实时 CDC 需外部工具拼接；Schema 变更需人工介入，无自动演进能力。</p>
+        </div>
+        <div class="pain-item">
+          <h5>&#10007; 流批割裂</h5>
+          <p>批处理为主，流式处理需额外引入 Flink 等组件，代码逻辑无法统一，开发维护成本高。</p>
+        </div>
+        <div class="pain-item">
+          <h5>&#10007; AI/ML 能力空白</h5>
+          <p>无原生 ML 平台，无法支撑 Data+AI 战略，特征工程与模型训练需额外引入 PAI 等服务。</p>
+        </div>
+        <div class="pain-item">
+          <h5>&#10007; 数据开放性不足</h5>
+          <p>数据虽直接落入 StarRocks 进行计算，但跨引擎统一共享能力不足，难以同时支撑湖仓分析、开放共享与多引擎协同消费。</p>
+        </div>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-title"><span class="ct-icon">&#10024;</span> Databricks 湖仓一体：能力全景</div>
+      <div class="conclusion-card info">
+        <strong>架构理念：</strong>以 Delta Lake 为统一存储底座，Unity Catalog 为治理中枢，Databricks 提供从数据集成、加工、治理到消费的<strong>端到端全链路能力</strong>，同时与 StarRocks 形成互补双栈。
+      </div>
+      <div class="adv-grid">
+        <div class="adv-card">
+          <h4>&#9889; 流批一体引擎</h4>
+          <p>Structured Streaming + Delta Lake 统一代码逻辑；Photon 向量化加速 3-8x；声明式 CDC（APPLY CHANGES INTO）。</p>
+        </div>
+        <div class="adv-card">
+          <h4>&#128272; Unity Catalog 治理</h4>
+          <p>统一元数据 / 行级过滤 / 列级脱敏 / 血缘追踪 / 审计日志 / 数据分类分级，满足 IPO 合规。</p>
+        </div>
+        <div class="adv-card">
+          <h4>&#128279; 开放格式共享</h4>
+          <p>Delta Lake 基于 Parquet 开放标准；UniForm 支持 Iceberg 互操作；StarRocks 零拷贝直读。</p>
+        </div>
+        <div class="adv-card">
+          <h4>&#127760; 全球多区域</h4>
+          <p>AWS 全球 Region 独立 Workspace 部署；数据本地化、跨境合规、区域隔离原生支持。</p>
+        </div>
+        <div class="adv-card">
+          <h4>&#129302; AI/Agent Ready</h4>
+          <p>原生 MLflow / Feature Store / 向量搜索 / Model Serving / Genie Spaces / Genie Code，Data+AI 完整链路与自然语言数据消费。</p>
+        </div>
+        <div class="adv-card">
+          <h4>&#128736; 全托管免运维</h4>
+          <p>Serverless SQL Warehouse / Auto-Scaling / Liquid Clustering / Predictive Optimization，运维负担极低。</p>
+        </div>
+      </div>
+    </div>
+
+    <!-- 新旧架构对照图 -->
+    <div class="card">
+      <div class="card-title"><span class="ct-icon">&#127959;</span> 架构演进对照：旧架构 vs 新架构</div>
+
+      <!-- 旧架构 -->
+      <div class="arch-svg-wrap" style="margin-bottom:12px;">
+        <p style="font-size:12px;font-weight:800;color:#991B1B;margin-bottom:12px;text-align:center;">&#9650; 旧架构：Dataphin + StarRocks</p>
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 360" width="100%" style="max-width:1000px;">
+          <defs>
+            <filter id="s1"><feDropShadow dx="0" dy="2" stdDeviation="3" flood-opacity="0.08"/></filter>
+            <linearGradient id="oldBg" x1="0%" y1="0%" x2="100%" y2="100%">
+              <stop offset="0%" style="stop-color:#FFF7F7"/>
+              <stop offset="100%" style="stop-color:#FEF2F2"/>
+            </linearGradient>
+            <marker id="ar1" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto">
+              <path d="M0,0 L8,4 L0,8 Z" fill="#94A3B8"/>
+            </marker>
+          </defs>
+          <rect x="0" y="0" width="1000" height="360" rx="14" fill="url(#oldBg)" stroke="#FECACA" stroke-width="1"/>
+
+          <rect x="25" y="28" width="950" height="38" rx="19" fill="#7F1D1D" opacity="0.92"/>
+          <text x="500" y="52" text-anchor="middle" font-size="12" font-weight="800" fill="#fff">旧架构特征：Dataphin 治理能力存在，但主要停留在平台内部，和 StarRocks 消费侧未打通</text>
+
+          <rect x="25" y="90" width="170" height="220" rx="12" fill="#fff" stroke="#E5E7EB" filter="url(#s1)"/>
+          <text x="110" y="118" text-anchor="middle" font-size="12" font-weight="800" fill="#374151">多源异构数据</text>
+          <text x="110" y="144" text-anchor="middle" font-size="10" fill="#6B7280">MySQL / PostgreSQL</text>
+          <text x="110" y="162" text-anchor="middle" font-size="10" fill="#6B7280">MongoDB / Kafka</text>
+          <text x="110" y="180" text-anchor="middle" font-size="10" fill="#6B7280">API / HTTP / RPC</text>
+          <text x="110" y="198" text-anchor="middle" font-size="10" fill="#6B7280">文件 / OSS / S3</text>
+          <line x1="50" y1="218" x2="170" y2="218" stroke="#E5E7EB" stroke-width="1"/>
+          <text x="110" y="240" text-anchor="middle" font-size="10" fill="#DC2626">批量同步为主</text>
+          <text x="110" y="258" text-anchor="middle" font-size="10" fill="#DC2626">实时 CDC 需拼接</text>
+          <text x="110" y="276" text-anchor="middle" font-size="10" fill="#DC2626">接入链路不统一</text>
+
+          <rect x="225" y="90" width="280" height="220" rx="12" fill="#FFF7ED" stroke="#FDBA74" filter="url(#s1)"/>
+          <text x="365" y="118" text-anchor="middle" font-size="12" font-weight="800" fill="#92400E">Dataphin</text>
+          <text x="365" y="144" text-anchor="middle" font-size="10" fill="#6B7280">&#9679; 调度编排</text>
+          <text x="365" y="162" text-anchor="middle" font-size="10" fill="#6B7280">&#9679; 集成同步</text>
+          <text x="365" y="180" text-anchor="middle" font-size="10" fill="#6B7280">&#9679; 计算加工（对接 StarRocks）</text>
+          <text x="365" y="198" text-anchor="middle" font-size="10" fill="#6B7280">&#9679; 行/列级管控、血缘、分类分级</text>
+          <line x1="255" y1="218" x2="475" y2="218" stroke="#FDBA74" stroke-width="1"/>
+          <text x="365" y="240" text-anchor="middle" font-size="10" fill="#DC2626">治理能力主要保留在 Dataphin 内</text>
+          <text x="365" y="258" text-anchor="middle" font-size="10" fill="#DC2626">与 StarRocks 消费侧脱节</text>
+          <text x="365" y="276" text-anchor="middle" font-size="10" fill="#DC2626">海外部署能力弱</text>
+          <text x="365" y="294" text-anchor="middle" font-size="10" fill="#DC2626">无原生 AI / Agent 能力</text>
+
+          <rect x="535" y="90" width="210" height="220" rx="12" fill="#F0FDF4" stroke="#86EFAC" filter="url(#s1)"/>
+          <text x="640" y="118" text-anchor="middle" font-size="12" font-weight="800" fill="#166534">StarRocks</text>
+          <text x="640" y="144" text-anchor="middle" font-size="10" fill="#6B7280">&#9679; OLAP 计算引擎</text>
+          <text x="640" y="162" text-anchor="middle" font-size="10" fill="#6B7280">&#9679; ODS / DWD / DWS</text>
+          <text x="640" y="180" text-anchor="middle" font-size="10" fill="#6B7280">&#9679; 物化视图 / 高并发点查</text>
+          <line x1="560" y1="200" x2="720" y2="200" stroke="#86EFAC" stroke-width="1"/>
+          <text x="640" y="224" text-anchor="middle" font-size="10" fill="#DC2626">消费侧权限 / 审计独立</text>
+          <text x="640" y="242" text-anchor="middle" font-size="10" fill="#DC2626">与 Dataphin 血缘治理未打通</text>
+          <text x="640" y="260" text-anchor="middle" font-size="10" fill="#DC2626">跨引擎共享能力不足</text>
+
+          <rect x="775" y="90" width="195" height="220" rx="12" fill="#fff" stroke="#E5E7EB" filter="url(#s1)"/>
+          <text x="872" y="118" text-anchor="middle" font-size="12" font-weight="800" fill="#374151">消费层</text>
+          <text x="872" y="146" text-anchor="middle" font-size="10" fill="#6B7280">BI 报表</text>
+          <text x="872" y="164" text-anchor="middle" font-size="10" fill="#6B7280">实时看板</text>
+          <text x="872" y="182" text-anchor="middle" font-size="10" fill="#6B7280">数据服务 API</text>
+          <text x="872" y="200" text-anchor="middle" font-size="10" fill="#6B7280">自助查询</text>
+          <line x1="805" y1="220" x2="940" y2="220" stroke="#E5E7EB" stroke-width="1"/>
+          <text x="872" y="244" text-anchor="middle" font-size="10" fill="#DC2626">主要直连 StarRocks</text>
+          <text x="872" y="262" text-anchor="middle" font-size="10" fill="#DC2626">无统一治理与审计入口</text>
+          <text x="872" y="280" text-anchor="middle" font-size="10" fill="#DC2626">无法自然扩展 AI 场景</text>
+
+          <line x1="195" y1="200" x2="220" y2="200" stroke="#94A3B8" stroke-width="2" marker-end="url(#ar1)"/>
+          <line x1="505" y1="200" x2="530" y2="200" stroke="#94A3B8" stroke-width="2" marker-end="url(#ar1)"/>
+          <line x1="745" y1="200" x2="770" y2="200" stroke="#94A3B8" stroke-width="2" marker-end="url(#ar1)"/>
+
+          <rect x="120" y="325" width="760" height="22" rx="11" fill="#7F1D1D" opacity="0.92"/>
+          <text x="500" y="340" text-anchor="middle" font-size="11" font-weight="700" fill="#fff">痛点：治理能力割裂 | 海外受限 | 流批割裂 | 跨引擎共享弱 | 无 AI 能力 | 审计断链</text>
+        </svg>
+      </div>
+
+      <!-- 演进箭头 -->
+      <div style="text-align:center;padding:8px 0;font-size:20px;color:var(--accent2);">&#11015; 架构演进 &#11015;</div>
+
+      <!-- 新架构 -->
+      <div class="arch-svg-wrap">
+        <p style="font-size:12px;font-weight:800;color:#059669;margin-bottom:12px;text-align:center;">&#9660; 新架构：Databricks + StarRocks 湖仓双栈（统一治理）</p>
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 520" width="100%" style="max-width:1000px;">
+          <defs>
+            <filter id="s2"><feDropShadow dx="0" dy="2" stdDeviation="3" flood-opacity="0.08"/></filter>
+            <linearGradient id="newBg" x1="0%" y1="0%" x2="100%" y2="100%">
+              <stop offset="0%" style="stop-color:#F0FDF9"/>
+              <stop offset="100%" style="stop-color:#ECFDF5"/>
+            </linearGradient>
+            <marker id="ar2" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto">
+              <path d="M0,0 L8,4 L0,8 Z" fill="#1E40AF"/>
+            </marker>
+            <marker id="ar3" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto">
+              <path d="M0,0 L8,4 L0,8 Z" fill="#059669"/>
+            </marker>
+          </defs>
+          <rect x="0" y="0" width="1000" height="520" rx="14" fill="url(#newBg)" stroke="#A7F3D0" stroke-width="1"/>
+
+          <!-- ═══ 顶部 Unity Catalog 治理横幅 ═══ -->
+          <rect x="50" y="16" width="900" height="44" rx="22" fill="#12284C"/>
+          <text x="500" y="43" text-anchor="middle" font-size="12" font-weight="800" fill="#fff">&#128272; Unity Catalog &#8212; 统一治理层（行级过滤 / 列级脱敏 / 血缘追踪 / 审计日志 / 分类分级 / 跨引擎贯通）</text>
+
+          <!-- ═══ 左列：集成层 ═══ -->
+          <rect x="20" y="78" width="200" height="422" rx="12" fill="#EEF7FF" stroke="#93C5FD" stroke-width="1"/>
+          <rect x="20" y="78" width="200" height="34" rx="12" fill="#1E40AF"/>
+          <rect x="20" y="96" width="200" height="16" fill="#1E40AF"/>
+          <text x="120" y="100" text-anchor="middle" font-size="11" font-weight="800" fill="#fff">集成层 Integration</text>
+          <text x="120" y="128" text-anchor="middle" font-size="9" fill="#607090">多源异构实时入湖</text>
+
+          <rect x="35" y="140" width="170" height="34" rx="6" fill="#fff" stroke="#BFDBFE" filter="url(#s2)"/>
+          <text x="120" y="161" text-anchor="middle" font-size="10" font-weight="700" fill="#1E40AF">MySQL / PG CDC</text>
+
+          <rect x="35" y="180" width="170" height="34" rx="6" fill="#fff" stroke="#BFDBFE" filter="url(#s2)"/>
+          <text x="120" y="201" text-anchor="middle" font-size="10" font-weight="700" fill="#1E40AF">MongoDB CDC</text>
+
+          <rect x="35" y="220" width="170" height="34" rx="6" fill="#fff" stroke="#BFDBFE" filter="url(#s2)"/>
+          <text x="120" y="241" text-anchor="middle" font-size="10" font-weight="700" fill="#1E40AF">Kafka / MQ / MQTT</text>
+
+          <rect x="35" y="260" width="170" height="34" rx="6" fill="#fff" stroke="#BFDBFE" filter="url(#s2)"/>
+          <text x="120" y="281" text-anchor="middle" font-size="10" font-weight="700" fill="#1E40AF">文件 / S3 / OSS</text>
+
+          <rect x="35" y="300" width="170" height="34" rx="6" fill="#fff" stroke="#BFDBFE" filter="url(#s2)"/>
+          <text x="120" y="321" text-anchor="middle" font-size="10" font-weight="700" fill="#1E40AF">API / HTTP / RPC</text>
+
+          <!-- 集成组件 -->
+          <rect x="35" y="340" width="170" height="28" rx="5" fill="#DBEAFE" stroke="#93C5FD"/>
+          <text x="120" y="358" text-anchor="middle" font-size="9" font-weight="700" fill="#1E40AF">Debezium + Kafka + S3 Sink</text>
+
+          <rect x="35" y="374" width="170" height="28" rx="5" fill="#DBEAFE" stroke="#93C5FD"/>
+          <text x="120" y="392" text-anchor="middle" font-size="9" font-weight="700" fill="#1E40AF">Auto Loader (Exactly-Once)</text>
+
+          <rect x="35" y="408" width="170" height="28" rx="5" fill="#DBEAFE" stroke="#93C5FD"/>
+          <text x="120" y="426" text-anchor="middle" font-size="9" font-weight="700" fill="#1E40AF">Spark Declarative Pipeline</text>
+
+          <rect x="35" y="442" width="170" height="28" rx="5" fill="#DBEAFE" stroke="#93C5FD"/>
+          <text x="120" y="460" text-anchor="middle" font-size="9" font-weight="700" fill="#1E40AF">Schema Auto Evolution</text>
+
+          <rect x="35" y="476" width="170" height="28" rx="5" fill="#DBEAFE" stroke="#93C5FD"/>
+          <text x="120" y="494" text-anchor="middle" font-size="9" font-weight="700" fill="#1E40AF">全量初始化 &amp; 校正</text>
+
+          <!-- ═══ 中列：Databricks 生产层 ═══ -->
+          <rect x="240" y="78" width="390" height="422" rx="12" fill="#F0FBF5" stroke="#6EE7B7" stroke-width="1"/>
+          <rect x="240" y="78" width="390" height="34" rx="12" fill="#059669"/>
+          <rect x="240" y="96" width="390" height="16" fill="#059669"/>
+          <text x="435" y="100" text-anchor="middle" font-size="11" font-weight="800" fill="#fff">生产层 Databricks Platform</text>
+          <text x="435" y="128" text-anchor="middle" font-size="9" fill="#607090">全能力湖仓底座</text>
+
+          <!-- Delta Lake 主存储 -->
+          <rect x="260" y="140" width="350" height="48" rx="8" fill="#fff" stroke="#6EE7B7" filter="url(#s2)"/>
+          <text x="435" y="162" text-anchor="middle" font-size="12" font-weight="800" fill="#059669">&#9651; Delta Lake on S3</text>
+          <text x="435" y="178" text-anchor="middle" font-size="9" fill="#607090">ACID / Time Travel / Open Format / 数仓分层 ODS-DWD-DWS</text>
+
+          <!-- 能力网格 2x3 -->
+          <rect x="260" y="198" width="170" height="52" rx="7" fill="#fff" stroke="#6EE7B7" filter="url(#s2)"/>
+          <text x="345" y="219" text-anchor="middle" font-size="10" font-weight="700" fill="#059669">&#9889; 流批一体引擎</text>
+          <text x="345" y="236" text-anchor="middle" font-size="9" fill="#607090">Streaming + Photon 3-8x</text>
+
+          <rect x="440" y="198" width="170" height="52" rx="7" fill="#fff" stroke="#6EE7B7" filter="url(#s2)"/>
+          <text x="525" y="219" text-anchor="middle" font-size="10" font-weight="700" fill="#059669">&#128197; Lakeflow Jobs</text>
+          <text x="525" y="236" text-anchor="middle" font-size="9" fill="#607090">DAG / 重试 / 事件触发</text>
+
+          <rect x="260" y="260" width="170" height="52" rx="7" fill="#fff" stroke="#6EE7B7" filter="url(#s2)"/>
+          <text x="345" y="281" text-anchor="middle" font-size="10" font-weight="700" fill="#059669">&#128279; Iceberg UniForm</text>
+          <text x="345" y="298" text-anchor="middle" font-size="9" fill="#607090">零拷贝 &#8594; StarRocks 直读</text>
+
+          <rect x="440" y="260" width="170" height="52" rx="7" fill="#fff" stroke="#6EE7B7" filter="url(#s2)"/>
+          <text x="525" y="281" text-anchor="middle" font-size="10" font-weight="700" fill="#059669">&#128200; SQL Warehouse</text>
+          <text x="525" y="298" text-anchor="middle" font-size="9" fill="#607090">Serverless / BI / 探索</text>
+
+          <rect x="260" y="322" width="170" height="52" rx="7" fill="#fff" stroke="#6EE7B7" filter="url(#s2)"/>
+          <text x="345" y="343" text-anchor="middle" font-size="10" font-weight="700" fill="#059669">&#129302; AI / Agent</text>
+          <text x="345" y="360" text-anchor="middle" font-size="9" fill="#607090">MLflow / Genie Spaces</text>
+
+          <rect x="440" y="322" width="170" height="52" rx="7" fill="#fff" stroke="#6EE7B7" filter="url(#s2)"/>
+          <text x="525" y="343" text-anchor="middle" font-size="10" font-weight="700" fill="#059669">&#128272; 治理 &amp; 合规</text>
+          <text x="525" y="360" text-anchor="middle" font-size="9" fill="#607090">血缘 / 审计 / 脱敏 / ABAC</text>
+
+          <!-- 声明式 CDC Pipeline -->
+          <rect x="260" y="384" width="350" height="36" rx="7" fill="#fff" stroke="#6EE7B7" filter="url(#s2)"/>
+          <text x="435" y="400" text-anchor="middle" font-size="10" font-weight="700" fill="#059669">声明式 CDC（APPLY CHANGES INTO / SCD Type 1&amp;2 / Exactly-Once）</text>
+          <text x="435" y="414" text-anchor="middle" font-size="9" fill="#607090">Schema Evolution &#183; 全量初始化 &#183; 增量合并 &#183; 数据就绪通知</text>
+
+          <!-- 监控 -->
+          <rect x="260" y="428" width="350" height="32" rx="7" fill="#fff" stroke="#6EE7B7" filter="url(#s2)"/>
+          <text x="435" y="448" text-anchor="middle" font-size="10" font-weight="700" fill="#059669">&#128276; 监控 &amp; 飞书告警（Pipeline Events + Prometheus + 通知）</text>
+
+          <!-- 多区域 -->
+          <rect x="260" y="468" width="350" height="32" rx="7" fill="#EFF6FF" stroke="#93C5FD" filter="url(#s2)"/>
+          <text x="435" y="484" text-anchor="middle" font-size="10" font-weight="800" fill="#1E40AF">&#127760; 全球多区域部署</text>
+          <text x="435" y="496" text-anchor="middle" font-size="8" fill="#607090">美东 (us-east-1) | 欧盟 (eu-west-1) | 亚太 (ap-southeast-1)</text>
+
+          <!-- ═══ 右列：消费层 ═══ -->
+          <rect x="650" y="78" width="330" height="422" rx="12" fill="#FFFBEB" stroke="#FDE68A" stroke-width="1"/>
+          <rect x="650" y="78" width="330" height="34" rx="12" fill="#D97706"/>
+          <rect x="650" y="96" width="330" height="16" fill="#D97706"/>
+          <text x="815" y="100" text-anchor="middle" font-size="11" font-weight="800" fill="#fff">消费层 Consumption</text>
+
+          <!-- StarRocks -->
+          <rect x="665" y="122" width="158" height="206" rx="10" fill="#F0FDF4" stroke="#86EFAC" filter="url(#s2)"/>
+          <text x="744" y="142" text-anchor="middle" font-size="11" font-weight="800" fill="#166534">StarRocks</text>
+          <text x="744" y="160" text-anchor="middle" font-size="9" fill="#607090">OLAP &#183; 数据服务</text>
+          <text x="744" y="176" text-anchor="middle" font-size="9" fill="#607090">向量化引擎</text>
+          <text x="744" y="192" text-anchor="middle" font-size="9" fill="#607090">物化视图加速</text>
+          <text x="744" y="208" text-anchor="middle" font-size="9" fill="#607090">DWD/DWS 服务层</text>
+          <text x="744" y="224" text-anchor="middle" font-size="9" fill="#607090">Iceberg Catalog 直读</text>
+          <text x="744" y="240" text-anchor="middle" font-size="9" fill="#607090">毫秒级高并发点查</text>
+          <text x="744" y="262" text-anchor="middle" font-size="9" fill="#059669">&#10003; 长期保留互补</text>
+          <text x="744" y="278" text-anchor="middle" font-size="9" fill="#059669">&#10003; Ranger 行/列权限</text>
+          <text x="744" y="294" text-anchor="middle" font-size="9" fill="#059669">&#10003; Kyuubi 统一网关</text>
+          <text x="744" y="314" text-anchor="middle" font-size="9" fill="#059669">&#10003; 物化视图服务层</text>
+
+          <!-- 消费端（5 项对齐 StarRocks 高度） -->
+          <rect x="833" y="122" width="137" height="38" rx="6" fill="#fff" stroke="#FDE68A" filter="url(#s2)"/>
+          <text x="901" y="138" text-anchor="middle" font-size="10" font-weight="700" fill="#92400E">BI 报表</text>
+          <text x="901" y="152" text-anchor="middle" font-size="9" fill="#607090">Tableau / Superset</text>
+
+          <rect x="833" y="164" width="137" height="38" rx="6" fill="#fff" stroke="#FDE68A" filter="url(#s2)"/>
+          <text x="901" y="180" text-anchor="middle" font-size="10" font-weight="700" fill="#92400E">实时看板</text>
+          <text x="901" y="194" text-anchor="middle" font-size="9" fill="#607090">Grafana / 自研</text>
+
+          <rect x="833" y="206" width="137" height="38" rx="6" fill="#fff" stroke="#FDE68A" filter="url(#s2)"/>
+          <text x="901" y="222" text-anchor="middle" font-size="10" font-weight="700" fill="#92400E">数据服务 API</text>
+          <text x="901" y="236" text-anchor="middle" font-size="9" fill="#607090">高并发 / ms 级</text>
+
+          <rect x="833" y="248" width="137" height="38" rx="6" fill="#fff" stroke="#FDE68A" filter="url(#s2)"/>
+          <text x="901" y="264" text-anchor="middle" font-size="10" font-weight="700" fill="#92400E">自助分析</text>
+          <text x="901" y="278" text-anchor="middle" font-size="9" fill="#607090">SQL Warehouse / NB</text>
+
+          <rect x="833" y="290" width="137" height="38" rx="6" fill="#fff" stroke="#FDE68A" filter="url(#s2)"/>
+          <text x="901" y="306" text-anchor="middle" font-size="10" font-weight="700" fill="#92400E">Kyuubi 统一查询</text>
+          <text x="901" y="320" text-anchor="middle" font-size="9" fill="#607090">跨引擎 SQL 入口</text>
+
+          <!-- ML / Genie -->
+          <rect x="665" y="336" width="305" height="48" rx="7" fill="#fff" stroke="#FDE68A" filter="url(#s2)"/>
+          <text x="817" y="356" text-anchor="middle" font-size="10" font-weight="700" fill="#92400E">&#129302; AI / ML / Genie</text>
+          <text x="817" y="372" text-anchor="middle" font-size="9" fill="#607090">MLflow Serving | Genie Spaces 自然语言查询 | Genie Code</text>
+
+          <!-- 合规审计 + Foreign Catalog 并排 -->
+          <rect x="665" y="392" width="148" height="100" rx="7" fill="#F0FDF4" stroke="#6EE7B7" filter="url(#s2)"/>
+          <text x="739" y="412" text-anchor="middle" font-size="10" font-weight="700" fill="#059669">&#128220; 合规审计证据链</text>
+          <text x="739" y="430" text-anchor="middle" font-size="9" fill="#607090">UC Audit + Ranger Audit</text>
+          <text x="739" y="446" text-anchor="middle" font-size="9" fill="#607090">System Tables 审计</text>
+          <text x="739" y="468" text-anchor="middle" font-size="9" fill="#059669">&#8594; IPO Ready</text>
+
+          <rect x="822" y="392" width="148" height="100" rx="7" fill="#fff" stroke="#FDE68A" filter="url(#s2)"/>
+          <text x="896" y="412" text-anchor="middle" font-size="10" font-weight="700" fill="#92400E">Foreign Catalog</text>
+          <text x="896" y="430" text-anchor="middle" font-size="9" fill="#607090">Databricks &#8596; StarRocks</text>
+          <text x="896" y="446" text-anchor="middle" font-size="9" fill="#607090">跨引擎统一 SQL 入口</text>
+          <text x="896" y="468" text-anchor="middle" font-size="9" fill="#607090">元数据联邦查询</text>
+
+          <!-- ═══ 连接箭头 ═══ -->
+          <line x1="220" y1="350" x2="255" y2="165" stroke="#1E40AF" stroke-width="2" stroke-dasharray="5,3" marker-end="url(#ar2)"/>
+          <line x1="610" y1="286" x2="660" y2="220" stroke="#059669" stroke-width="2" stroke-dasharray="5,3" marker-end="url(#ar3)"/>
+          <line x1="610" y1="220" x2="828" y2="145" stroke="#059669" stroke-width="1.5" stroke-dasharray="5,3" marker-end="url(#ar3)"/>
+        </svg>
+      </div>
+    </div>
+  </div>
+
+  <!-- ═══ Section 2：能力对照矩阵 ═══ -->
+  <div class="section">
+    <div class="section-header">
+      <span class="num">2</span>
+      <h2>能力对照：Databricks + StarRocks vs Dataphin + StarRocks</h2>
+    </div>
+    <div class="card" style="overflow-x:auto;">
+      <table class="cmp-table">
+        <thead>
+          <tr>
+            <th>能力维度</th>
+            <th class="db">Databricks + StarRocks（目标态）</th>
+            <th class="dp">Dataphin + StarRocks（现状）</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr><td>统一治理</td><td><span class="yes">&#10003;</span> UC：行/列级权限 + 血缘 + 审计</td><td><span class="no">&#10007;</span> 权限散落，审计断链</td></tr>
+          <tr><td>CDC 入湖</td><td><span class="yes">&#10003;</span> 声明式 CDC + Schema Auto Evolution</td><td><span class="partial">&#9679;</span> 批量同步，Schema 需人工</td></tr>
+          <tr><td>流批一体</td><td><span class="yes">&#10003;</span> Streaming + Delta 统一代码</td><td><span class="no">&#10007;</span> 需额外 Flink 组件</td></tr>
+          <tr><td>多区域</td><td><span class="yes">&#10003;</span> AWS 全球 Region 原生支持</td><td><span class="no">&#10007;</span> 以国内为主，海外薄弱</td></tr>
+          <tr><td>跨引擎共享</td><td><span class="yes">&#10003;</span> Iceberg UniForm 零拷贝</td><td><span class="no">&#10007;</span> ETL 物理搬运</td></tr>
+          <tr><td>AI/ML</td><td><span class="yes">&#10003;</span> MLflow + Genie Spaces/Code</td><td><span class="no">&#10007;</span> 无原生能力</td></tr>
+          <tr><td>IPO 合规</td><td><span class="yes">&#10003;</span> 完整审计链 + 分类分级</td><td><span class="no">&#10007;</span> 无法形成证据链</td></tr>
+          <tr><td>OLAP 高并发</td><td><span class="yes">&#10003;</span> StarRocks 长期保留互补</td><td><span class="yes">&#10003;</span> StarRocks 当前主力</td></tr>
+          <tr><td>运维成本</td><td><span class="yes">&#10003;</span> Serverless 全托管</td><td><span class="partial">&#9679;</span> 需维护多套组件</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+  <!-- ═══ Section 3：关键技术能力验证清单 ═══ -->
+  <div class="section">
+    <div class="section-header">
+      <span class="num">3</span>
+      <h2>关键技术能力验证清单</h2>
+      <span class="badge b-ok">10/10 能力项已验证</span>
+    </div>
+    <div class="card">
+      <details open>
+        <summary>展开查看各阶段技术要点</summary>
+        <div class="inner">
+          <table class="data-table">
+            <thead><tr><th style="width:180px;">能力项</th><th>结论</th><th>关键点</th></tr></thead>
+            <tbody>
+              <tr><td>全链路端到端打通</td><td><span class="badge b-ok">&#10003; 已验证</span></td><td>MySQL &#8594; DWD 8 节点全链路已验证稳定</td></tr>
+              <tr><td>全量初始化 &amp; 校正</td><td><span class="badge b-ok">&#10003; 已验证</span></td><td>快照初始化与增量 CDC 汇合，含一致性比对</td></tr>
+              <tr><td>Schema Auto Evolution</td><td><span class="badge b-ok">&#10003; 已验证</span></td><td>Schema Registry 兼容模式 + Delta mergeSchema 平滑演进</td></tr>
+              <tr><td>Iceberg 协议共享兼容</td><td><span class="badge b-ok">&#10003; 已验证</span></td><td>跨引擎无数据拷贝访问，新鲜度有保障</td></tr>
+              <tr><td>表 / 字段 Comment 同步</td><td><span class="badge b-ok">&#10003; 已验证</span></td><td>注释同步至 Databricks &amp; StarRocks 元数据层</td></tr>
+              <tr><td>SCD Type 1 / Type 2</td><td><span class="badge b-ok">&#10003; 已验证</span></td><td>APPLY CHANGES INTO 声明式 CDC</td></tr>
+              <tr><td>Exactly-Once 语义</td><td><span class="badge b-ok">&#10003; 已验证</span></td><td>S3 Sink + Auto Loader Checkpoint</td></tr>
+              <tr><td>CDC 数据就绪通知</td><td><span class="badge b-ok">&#10003; 已验证</span></td><td>分区就绪判定模型触发下游 Job，生产环境已上线</td></tr>
+              <tr><td>CDC 全链路监控告警</td><td><span class="badge b-ok">&#10003; 已验证</span></td><td>Pipeline Events + Kafka Consumer Lag + 延迟/数据质量告警基线</td></tr>
+              <tr><td>Databricks &#8596; 飞书告警</td><td><span class="badge b-ok">&#10003; 已验证</span></td><td>Job 状态与异常通过飞书 Webhook 生产播报</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </details>
+    </div>
+  </div>
+
+  <!-- ═══ Section 4：里程碑 ═══ -->
+  <div class="section">
+    <div class="section-header">
+      <span class="num">4</span>
+      <h2>项目里程碑（已完成 &amp; 计划）</h2>
+    </div>
+
+    <div class="timeline">
+      <div class="tl-item done">
+        <div class="tl-title">
+          2026 Q1 &#8212; 总体规划与技术选型
+          <span class="badge b-ok">&#10003; 已完成</span>
+        </div>
+        <div class="tl-desc">
+          <ul>
+            <li>湖仓/集成架构原则定稿，Databricks 作为海外主底座选型确定</li>
+            <li>《Data+AI》规划对齐，技术选型决议通过</li>
+            <li>与现有栈（Dataphin/StarRocks）关系明确，分阶段路线图制定</li>
+            <li>采购/合同/账号基线对齐，海外环境资源预留</li>
+          </ul>
+        </div>
+      </div>
+
+      <div class="tl-item done">
+        <div class="tl-title">
+          2026 Q2 &#8212; CDC 全链路 POC + 多区域网络就绪
+          <span class="badge b-ok">&#10003; 已完成</span>
+        </div>
+        <div class="tl-desc">
+          <ul>
+            <li><strong>CDC POC 通过</strong>：157/167 用例通过（94%），全链路端到端验证完成</li>
+            <li><strong>VPC Peering</strong>：美东、欧盟、亚太三大区域 Databricks &#8596; Business VPC 全部就绪</li>
+            <li><strong>技术验证</strong>：Schema Evolution、Iceberg 共享、SCD 1/2、Exactly-Once、全量初始化均通过</li>
+            <li><strong>数据延迟基线</strong>：端到端 15-20 分钟（实时链路 5min + 调度 10min）</li>
+          </ul>
+        </div>
+      </div>
+
+      <div class="tl-item done">
+        <div class="tl-title">
+          2026 Q2 &#8212; 亚太 CDC 生产上线
+          <span class="badge b-ok">&#10003; 已完成</span>
+        </div>
+        <div class="tl-desc">
+          <ul>
+            <li>Debezium / S3 Sink / SDP Pipeline 三组件联调完成，生产环境全链路闭环</li>
+            <li>ODS &#8594; StarRocks 对接生产验证通过，亚太区域 CDC 稳定运行</li>
+            <li>监控告警、补数重放机制就绪，Q2 内完成上线</li>
+          </ul>
+        </div>
+      </div>
+
+      <div class="tl-item done">
+        <div class="tl-title">
+          2026 Q2 &#8212; 欧盟 CDC 生产上线
+          <span class="badge b-ok">&#10003; 已完成</span>
+        </div>
+        <div class="tl-desc">
+          <ul>
+            <li>复用亚太模板化接入流程，欧盟 CDC 生产全链路上线</li>
+            <li>VPC Peering + Kafka + Binlog 链路生产就绪，Q2 末完成闭环</li>
+          </ul>
+        </div>
+      </div>
+
+      <div class="tl-item wip">
+        <div class="tl-title">
+          2026 Q3 &#8212; 美东 CDC 生产上线 + 多源扩展
+          <span class="badge b-wip">进行中</span>
+        </div>
+        <div class="tl-desc">
+          <ul>
+            <li><strong>美东 CDC 生产上线</strong>：复用模板化接入流程，Q3 完成</li>
+            <li><strong>多源模板化接入</strong>：Kafka / MQTT / S3 文件 / HTTP 按优先级落地</li>
+            <li><strong>可观测性</strong>：监控告警体系 + 补数/重放手册 + 成本基线</li>
+            <li><strong>平台联调</strong>：作业注册、血缘、自助启停接口对接</li>
+          </ul>
+        </div>
+      </div>
+
+      <div class="tl-item plan">
+        <div class="tl-title">
+          2026 Q4 &#8212; 稳定运营 + 合规收敛
+          <span class="badge b-plan">规划中</span>
+        </div>
+        <div class="tl-desc">
+          <ul>
+            <li><strong>生产级 SRE</strong>：故障分级 / 值班 / 演练体系</li>
+            <li><strong>合规收敛</strong>：血缘/审计/脱敏覆盖提升，证据链对齐监管</li>
+            <li><strong>成本复盘</strong>：年度优化方案、核心链路 SLA 总结</li>
+          </ul>
+        </div>
+      </div>
+    </div>
+
+    <div class="card" style="margin-top:20px;">
+      <div class="card-title"><span class="ct-icon">&#128202;</span> 关键进度指标</div>
+      <table class="data-table">
+        <thead>
+          <tr><th>指标</th><th>当前值</th><th>目标</th><th>状态</th></tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td>POC 测试通过率</td>
+            <td><strong>94%</strong> (157/167)</td>
+            <td>&#8805; 90%</td>
+            <td><span class="badge b-ok">&#10003; 达标</span></td>
+          </tr>
+          <tr>
+            <td>三区域 VPC Peering</td>
+            <td><strong>3/3</strong> 就绪</td>
+            <td>全部就绪</td>
+            <td><span class="badge b-ok">&#10003; 达标</span></td>
+          </tr>
+          <tr>
+            <td>CDC 端到端延迟</td>
+            <td><strong>15-20 min</strong></td>
+            <td>&#8804; 30 min</td>
+            <td><span class="badge b-ok">&#10003; 达标</span></td>
+          </tr>
+          <tr>
+            <td>亚太 CDC 生产上线</td>
+            <td><strong>已上线</strong></td>
+            <td>Q2 完成</td>
+            <td><span class="badge b-ok">&#10003; 已完成</span></td>
+          </tr>
+          <tr>
+            <td>欧盟 CDC 生产上线</td>
+            <td><strong>已上线</strong></td>
+            <td>Q2 完成</td>
+            <td><span class="badge b-ok">&#10003; 已完成</span></td>
+          </tr>
+          <tr>
+            <td>美东 CDC 生产上线</td>
+            <td><strong>筹备中</strong></td>
+            <td>Q3 完成</td>
+            <td><span class="badge b-wip">进行中</span></td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+  <!-- ═══ Section 5：总结 ═══ -->
+  <div class="section">
+    <div class="section-header">
+      <span class="num">5</span>
+      <h2>总结与展望</h2>
+    </div>
+    <div class="conclusion-card">
+      <strong>&#9679; 架构已明确：</strong>Databricks 湖仓（存储+治理+计算）+ StarRocks（高并发 OLAP），双栈长期共存互补。
+    </div>
+    <div class="conclusion-card">
+      <strong>&#9679; 生产已落地：</strong>亚太、欧盟 CDC 生产环境已上线，全链路稳定运行，模板化接入流程已验证。
+    </div>
+    <div class="conclusion-card">
+      <strong>&#9679; 多区域就绪：</strong>美东/欧盟/亚太 VPC Peering 完成，2/3 区域 CDC 生产已上线。
+    </div>
+    <div class="conclusion-card info">
+      <strong>&#9679; 下阶段重点：</strong>美东 CDC 生产上线 &#8594; 多源扩展 &#8594; 合规证据链收敛。
+    </div>
+  </div>
+
+</div>
+
+<footer class="page-footer">
+  <strong>下一代湖仓架构 &#183; 技术汇报</strong> &nbsp;&#183;&nbsp; Databricks + StarRocks 双栈架构 &nbsp;&#183;&nbsp; CONFIDENTIAL
+</footer>
+
+</body>
+</html>

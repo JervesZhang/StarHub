@@ -1,0 +1,44 @@
+# 方案 C：复用平台已有 Ingress 网关，不创建新的 AWS 负载均衡器。
+# 截图中这两个同名 Ingress 已存在：先在 Kite 查看/导出现有 YAML，
+# 经运维审批后编辑现有资源；不要直接 Apply 此精简示例覆盖 TLS/annotations。
+# 此模板仅供尚未创建资源时新建，或作为经审批的规则对齐参考。
+# nginx 是当前集群的 Class 名称；运维须核实 IngressClass.spec.controller 和实际控制器。
+# 替换两个 host；若改 Namespace，修改两个对象并与现有 Service 保持一致。
+# TLS 终止、证书、可信代理和超时沿用平台审核后的入口配置，不猜测 TLS Secret。
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: cdc-manager-front-ingress
+  namespace: rootdata-prod
+spec:
+  ingressClassName: nginx
+  rules:
+    - host: "REPLACE_FRONT_HOST"
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: cdc-manager-front
+                port:
+                  number: 80
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: cdc-manager-ingress
+  namespace: rootdata-prod
+spec:
+  ingressClassName: nginx
+  rules:
+    - host: "REPLACE_API_HOST"
+      http:
+        paths:
+          - path: /api
+            pathType: Prefix
+            backend:
+              service:
+                name: cdc-manager
+                port:
+                  number: 8080

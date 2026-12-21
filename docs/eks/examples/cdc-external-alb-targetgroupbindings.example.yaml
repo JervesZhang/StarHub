@@ -1,0 +1,29 @@
+# PRIMARY OPTION: AWS/Terraform owns the internal ALB, listeners, certificate and target groups.
+# Kubernetes owns ONLY registrations of the two Services' Pod endpoints.
+# Replace all REPLACE_* values and confirm the installed controller/CRD before Kite Apply.
+# Use TWO dedicated target groups of target type ip; do not share them with other bindings.
+# Security groups are managed by the platform; networking is deliberately omitted here.
+# Optional examples are NOT included by render.py or prepare-kite.py.
+apiVersion: elbv2.k8s.aws/v1beta1
+kind: TargetGroupBinding
+metadata:
+  name: cdc-manager-front-external-alb
+  namespace: rootdata-prod
+spec:
+  targetGroupARN: "REPLACE_FRONT_TARGET_GROUP_ARN"
+  targetType: ip
+  serviceRef:
+    name: cdc-manager-front
+    port: 80
+---
+apiVersion: elbv2.k8s.aws/v1beta1
+kind: TargetGroupBinding
+metadata:
+  name: cdc-manager-external-alb
+  namespace: rootdata-prod
+spec:
+  targetGroupARN: "REPLACE_MANAGER_TARGET_GROUP_ARN"
+  targetType: ip
+  serviceRef:
+    name: cdc-manager
+    port: 8080

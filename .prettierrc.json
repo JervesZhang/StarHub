@@ -1,0 +1,52 @@
+{
+  "useTabs": false,
+  "tabWidth": 4,
+  "printWidth": 100,
+  "semi": false,
+  "endOfLine": "lf",
+  "trailingComma": "es5",
+  "overrides": [
+    {
+      "files": [
+        "*.js",
+        "*.ts",
+        "*.jsx",
+        "*.tsx",
+        "*.vue",
+        "*.html",
+        "*.css",
+        "*.scss",
+        "*.json",
+        "*.md",
+        "*.sql"
+      ],
+      "options": {
+        "tabWidth": 2
+      }
+    },
+    {
+      "files": ["*.py"],
+      "options": {
+        "tabWidth": 4
+      }
+    },
+    {
+      "files": ["*.java"],
+      "options": {
+        "tabWidth": 4
+      }
+    },
+    {
+      "files": ["*.c", "*.cpp", "*.h"],
+      "options": {
+        "tabWidth": 4
+      }
+    },
+    {
+      "files": ["*.go"],
+      "options": {
+        "tabWidth": 4
+      }
+    }
+  ]
+}

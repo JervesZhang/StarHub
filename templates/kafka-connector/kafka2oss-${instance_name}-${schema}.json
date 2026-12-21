@@ -1,0 +1,30 @@
+{
+  "name": "kafka2oss-${instance_name}-${schema}",
+  "config": {
+    "connector.class": "io.confluent.connect.s3.S3SinkConnector",
+    "tasks.max": "1",
+    "topics.regex": "cdc\\.${instance_name}\\.${schema}\\..*",
+    "topics.dir": "${workspace_name}/data_integration/cdc/${instance_name}/${schema}",
+    "flush.size": "20000",
+    "rotate.interval.ms": "60000",
+    "rotate.schedule.interval.ms": "120000",
+    "timezone": "${timezone}",
+    "locale": "zh-CN",
+    "schema.compatibility": "BACKWARD",
+    "enhanced.avro.schema.support": "true",
+    "connect.meta.data": "false",
+    "behavior.on.null.values": "ignore",
+    "storage.class": "io.confluent.connect.s3.storage.S3Storage",
+    "format.class": "io.confluent.connect.s3.format.parquet.ParquetFormat",
+    "partitioner.class": "io.confluent.connect.storage.partitioner.TimeBasedPartitioner",
+    "partition.duration.ms": "3600000",
+    "path.format": "'hr'=yyyyMMddHH",
+    "timestamp.extractor": "RecordField",
+    "timestamp.field": "source.ts_ms",
+    "store.kafka.keys": "false",
+    "store.url": "${oss_endpoint}",
+    "s3.bucket.name": "${oss_bucket_name}",
+    "s3.region": "${oss_region}",
+    "s3.path.style.access.enabled": "false"
+  }
+}

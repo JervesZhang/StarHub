@@ -1,0 +1,77 @@
+# Run with kubectl create, not apply: generateName makes a new one-shot Job.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  generateName: cdc-internal-topics-
+  namespace: "__CDC_NAMESPACE__"
+spec:
+  backoffLimit: 1
+  activeDeadlineSeconds: 600
+  ttlSecondsAfterFinished: 86400
+  template:
+    metadata:
+      labels:
+        app: kafka-admin
+    spec:
+      serviceAccountName: kafka-admin
+      tolerations:
+        - key: role
+          operator: Equal
+          value: rootdata
+          effect: NoSchedule
+      restartPolicy: Never
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        fsGroup: 1000
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: kafka-admin
+          image: "__KAFKA_ADMIN_IMAGE__"
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: [ALL]
+          envFrom:
+            - configMapRef:
+                name: kafka-common
+          command: [/bin/bash, -ec]
+          args:
+            - |
+              set -euo pipefail
+              create_topic() {
+                kafka-topics --bootstrap-server "$KAFKA_BOOTSTRAP" \
+                  --command-config /etc/kafka-admin/client.properties \
+                  --create --if-not-exists --topic "$1" --partitions "$2" \
+                  --replication-factor 3 --config cleanup.policy=compact \
+                  --config min.insync.replicas=2
+                kafka-topics --bootstrap-server "$KAFKA_BOOTSTRAP" \
+                  --command-config /etc/kafka-admin/client.properties \
+                  --describe --topic "$1"
+                kafka-configs --bootstrap-server "$KAFKA_BOOTSTRAP" \
+                  --command-config /etc/kafka-admin/client.properties \
+                  --entity-type topics --entity-name "$1" --describe
+              }
+              create_topic "$CONNECT_CONFIG_TOPIC" 1
+              create_topic "$CONNECT_OFFSETS_TOPIC" 25
+              create_topic "$CONNECT_STATUS_TOPIC" 5
+              create_topic _schemas 1
+              echo "Existing topics are NOT reconciled; manually verify partitions, replicas and configs."
+          resources:
+            requests:
+              cpu: "250m"
+              memory: 512Mi
+            limits:
+              cpu: "1"
+              memory: 1Gi
+          volumeMounts:
+            - name: client
+              mountPath: /etc/kafka-admin
+              readOnly: true
+      volumes:
+        - name: client
+          configMap:
+            name: kafka-admin-client
+            defaultMode: 0440

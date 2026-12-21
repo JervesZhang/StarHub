@@ -1,0 +1,41 @@
+target/
+logs/
+out/
+bin/
+lib/
+build/
+dist/
+__pycache__
+
+.idea/
+.vscode/
+.git/
+.specstory/
+node_modules/
+temp_mdlint/
+
+*.tmp
+*.log
+*.swp
+.DS_Store
+*.iml
+
+.gitkeep
+
+# 本地 Python 运行环境与缓存
+.venv/
+venv/
+*.pyc
+.pytest_cache/
+
+# 本地配置（含密钥）：只提交 .env.example
+.env
+.env.*
+!.env.example
+SKILL.md
+# Isolated local review dependencies; not a deployable Cloud BOM
+.cdc-review-runtime/
+.cdc-review-tests/
+.cdc-s3-review-runtime/
+.cdc-airflow-review-runtime/
+review_evidence_*

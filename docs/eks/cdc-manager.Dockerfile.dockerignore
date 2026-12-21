@@ -1,0 +1,15 @@
+**
+!requirements.txt
+!run.py
+!app/
+!app/**
+!sql/
+!sql/**
+!scripts/
+!scripts/**
+**/__pycache__
+**/*.pyc
+**/.env
+**/.env.*
+**/.venv
+**/logs

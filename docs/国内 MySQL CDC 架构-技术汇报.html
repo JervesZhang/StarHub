@@ -1,0 +1,206 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>国内 MySQL CDC 架构 · 技术汇报</title>
+<style>
+:root{--navy:#102a43;--blue:#1769aa;--cyan:#0e7490;--green:#14825b;--lime:#e8f7ef;--amber:#c76a00;--red:#b42318;--ink:#172b3a;--muted:#617487;--line:#d7e0e8;--paper:#f3f7fa;--white:#fff;--shadow:0 8px 28px rgba(16,42,67,.08)}
+*{box-sizing:border-box;margin:0;padding:0}html{scroll-behavior:smooth}body{font-family:"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;background:var(--paper);color:var(--ink);font-size:14px;line-height:1.72}.cover{position:relative;overflow:hidden;color:#fff;background:linear-gradient(135deg,#081c2c 0%,#123b5d 55%,#087f5b 130%);padding:54px max(28px,calc((100vw - 1120px)/2)) 46px}.cover:before{content:"";position:absolute;width:460px;height:460px;border-radius:50%;right:-170px;top:-240px;border:70px solid rgba(255,255,255,.055)}.cover:after{content:"";position:absolute;left:0;right:0;bottom:0;height:5px;background:linear-gradient(90deg,#17a673,#58c3ad,#f3b33d)}.eyebrow{display:inline-flex;align-items:center;gap:8px;border:1px solid rgba(255,255,255,.24);background:rgba(255,255,255,.1);border-radius:99px;padding:6px 14px;font-size:11px;font-weight:800;letter-spacing:1.3px;text-transform:uppercase}.cover h1{font-size:34px;line-height:1.18;margin:20px 0 9px;max-width:920px}.subtitle{font-size:16px;opacity:.76}.cover-meta{display:grid;grid-template-columns:repeat(4,minmax(150px,1fr));gap:16px;margin-top:30px;padding-top:22px;border-top:1px solid rgba(255,255,255,.18)}.cover-meta label{display:block;font-size:10px;letter-spacing:1px;opacity:.55;text-transform:uppercase}.cover-meta strong{font-size:14px}.toolbar{position:sticky;top:0;z-index:20;background:rgba(255,255,255,.94);backdrop-filter:blur(10px);border-bottom:1px solid var(--line)}.toolbar-inner{max-width:1120px;margin:auto;padding:10px 24px;display:flex;align-items:center;gap:8px;overflow:auto}.toolbar a{white-space:nowrap;text-decoration:none;color:var(--muted);font-size:12px;font-weight:700;padding:6px 10px;border-radius:7px}.toolbar a:hover{background:#e8f3f0;color:var(--green)}.print-btn{margin-left:auto;border:1px solid var(--line);background:#fff;color:var(--navy);border-radius:7px;padding:6px 11px;font-weight:700;cursor:pointer}.container{max-width:1120px;margin:auto;padding:36px 24px 72px}.section{margin-bottom:44px;scroll-margin-top:64px}.section-head{display:flex;align-items:center;gap:12px;margin-bottom:18px;padding-bottom:11px;border-bottom:2px solid var(--line)}.num{width:32px;height:32px;border-radius:8px;background:var(--navy);color:#fff;display:grid;place-items:center;font-weight:900}.section-head h2{font-size:20px;color:var(--navy)}.section-kicker{margin-left:auto;color:var(--muted);font-size:12px}.card{background:#fff;border:1px solid var(--line);border-radius:13px;padding:22px 24px;margin-bottom:15px;box-shadow:0 2px 10px rgba(16,42,67,.035)}.card h3{font-size:15px;color:var(--navy);margin-bottom:11px}.callout{border-left:5px solid var(--green);background:linear-gradient(90deg,#eefaf5,#fff);padding:17px 20px;border-radius:0 11px 11px 0;margin-bottom:15px;font-weight:600}.callout.info{border-left-color:var(--blue);background:linear-gradient(90deg,#eef6ff,#fff)}.callout.warn{border-left-color:var(--amber);background:linear-gradient(90deg,#fff8e7,#fff)}.metrics{display:grid;grid-template-columns:repeat(5,1fr);gap:12px;margin-bottom:16px}.metric{background:#fff;border:1px solid var(--line);border-top:4px solid var(--green);border-radius:11px;padding:16px;min-height:110px}.metric .value{font-size:26px;font-weight:900;color:var(--green);line-height:1.15}.metric .label{font-weight:800;color:var(--navy);margin-top:5px}.metric .note{font-size:11px;color:var(--muted);margin-top:3px}.grid2{display:grid;grid-template-columns:repeat(2,1fr);gap:15px}.grid3{display:grid;grid-template-columns:repeat(3,1fr);gap:14px}.feature{background:#fff;border:1px solid var(--line);border-radius:11px;padding:18px;border-top:3px solid var(--green)}.feature h4{font-size:14px;color:var(--navy);margin-bottom:7px}.feature p,.feature li{font-size:12.5px;color:var(--muted)}.feature ul{padding-left:17px}.pill{display:inline-flex;align-items:center;padding:3px 9px;border-radius:99px;font-size:10px;font-weight:800}.ok{background:#dff6e9;color:#087443}.info-pill{background:#e1efff;color:#175ca2}.warn-pill{background:#fff0cf;color:#915500}.neutral{background:#edf1f5;color:#5b6876}.diagram{background:#fff;border:1px solid var(--line);border-radius:13px;padding:22px;overflow:auto;margin-bottom:15px}.flow{min-width:900px;display:grid;grid-template-columns:1.05fr 1.55fr 1.35fr 1.3fr 1.35fr;gap:24px;align-items:stretch}.flowbox{position:relative;border:1px solid #b9c9d6;background:#f9fbfc;border-radius:11px;padding:15px}.flowbox:not(:last-child):after{content:"→";position:absolute;right:-20px;top:50%;transform:translateY(-50%);font-size:22px;color:var(--green);font-weight:900}.flowbox .tag{font-size:10px;color:var(--muted);text-transform:uppercase;letter-spacing:.8px}.flowbox h4{font-size:14px;color:var(--navy);margin:3px 0 8px}.mini{padding:7px 9px;background:#fff;border:1px solid var(--line);border-radius:7px;font-size:11px;margin-top:6px}.control-strip{margin-top:14px;border:1px dashed #74b49b;background:#eefaf5;border-radius:10px;padding:12px;text-align:center;color:#0a6d4a;font-weight:800}.table-wrap{overflow:auto}.data-table{border-collapse:collapse;width:100%;min-width:760px;font-size:12.5px}.data-table th{background:var(--navy);color:#fff;padding:10px 12px;text-align:left;font-size:11px;letter-spacing:.3px}.data-table td{padding:10px 12px;border-bottom:1px solid var(--line);vertical-align:top}.data-table tr:nth-child(even) td{background:#fafcfd}.data-table code{font-size:11px;color:#0d5f72;background:#eaf5f7;padding:2px 5px;border-radius:4px}.signal-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:12px}.signal{position:relative;background:#fff;border:1px solid var(--line);border-radius:11px;padding:17px 15px}.signal:after{content:"+";position:absolute;right:-11px;top:41px;width:20px;height:20px;background:var(--navy);color:white;border-radius:50%;display:grid;place-items:center;font-weight:900}.signal:last-child:after{display:none}.signal .snum{font-size:24px;font-weight:900;color:var(--green)}.signal h4{font-size:13px;color:var(--navy)}.signal p{font-size:11.5px;color:var(--muted);margin-top:5px}.formula{text-align:center;margin:16px 0;background:#102a43;color:#fff;border-radius:10px;padding:13px;font-weight:800;letter-spacing:.2px}.timeline{position:relative;padding-left:32px}.timeline:before{content:"";position:absolute;left:11px;top:8px;bottom:8px;width:2px;background:#b9dacc}.step{position:relative;margin-bottom:14px;background:#fff;border:1px solid var(--line);border-radius:10px;padding:13px 16px}.step:before{content:attr(data-step);position:absolute;left:-32px;top:13px;width:24px;height:24px;border-radius:50%;background:var(--green);color:#fff;display:grid;place-items:center;font-size:11px;font-weight:900}.step h4{font-size:13px;color:var(--navy)}.step p{font-size:12px;color:var(--muted)}.modes{display:grid;grid-template-columns:repeat(6,1fr);gap:9px}.mode{background:#fff;border:1px solid var(--line);border-radius:9px;padding:12px;text-align:center}.mode strong{display:block;color:var(--green);font-size:16px}.mode span{font-size:11px;color:var(--muted)}.risk-grid{display:grid;grid-template-columns:repeat(2,1fr);gap:12px}.risk{border:1px solid var(--line);background:#fff;border-radius:10px;padding:15px}.risk h4{font-size:13px;color:var(--navy)}.risk p{font-size:12px;color:var(--muted);margin-top:5px}.check{color:var(--green);font-weight:900}.value-hero{background:linear-gradient(135deg,#0f3149,#116b62);color:#fff;border-radius:15px;padding:24px;margin-bottom:15px}.value-hero h3{font-size:20px;margin-bottom:8px}.value-hero p{opacity:.82}.value-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:12px}.tech-value{background:#fff;border:1px solid var(--line);border-radius:11px;padding:17px;border-left:4px solid var(--green)}.tech-value h4{font-size:14px;color:var(--navy);margin-bottom:6px}.tech-value p{font-size:12.5px;color:var(--muted)}.reserve-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:12px}.reserve{background:#fff;border:1px solid var(--line);border-radius:11px;padding:17px;border-top:3px solid var(--blue)}.reserve .stage{font-size:10px;font-weight:800;color:var(--blue);letter-spacing:.8px}.reserve h4{font-size:14px;color:var(--navy);margin:4px 0 6px}.reserve p{font-size:12px;color:var(--muted)}.footer{text-align:center;background:#fff;border-top:1px solid var(--line);padding:28px;color:var(--muted);font-size:12px}.footer strong{color:var(--navy)}
+@media(max-width:900px){.cover-meta,.metrics,.grid3,.signal-grid,.value-grid,.reserve-grid{grid-template-columns:repeat(2,1fr)}.grid2,.risk-grid{grid-template-columns:1fr}.modes{grid-template-columns:repeat(3,1fr)}.section-kicker{display:none}}@media(max-width:560px){.cover{padding:38px 22px}.cover h1{font-size:27px}.cover-meta,.metrics,.grid3,.signal-grid,.value-grid,.reserve-grid{grid-template-columns:1fr}.modes{grid-template-columns:repeat(2,1fr)}.toolbar{display:none}.container{padding:26px 15px}.card{padding:18px}}
+@media print{body{background:#fff;font-size:12px}.toolbar{display:none}.cover{padding:34px 40px}.container{max-width:none;padding:24px}.section{break-inside:avoid-page}.card,.diagram,.feature,.metric{box-shadow:none}}
+</style>
+</head>
+<body>
+<header class="cover">
+  <div class="eyebrow">Domestic CDC · Technical Review</div>
+  <h1>国内 MySQL CDC 架构 · 技术汇报</h1>
+  <div class="subtitle">以事件契约、双 Connector、表级水位和元数据驱动控制面，构建可靠小时批，并为分钟级实时演进保留同源数据底座</div>
+  <div class="cover-meta">
+    <div><label>汇报日期</label><strong>2026-09-20</strong></div>
+    <div><label>生产时区</label><strong>Asia/Shanghai</strong></div>
+    <div><label>架构原则</label><strong>事件契约 + 证据闭环</strong></div>
+    <div><label>当前状态</label><strong>生产运行 · 无失败告警</strong></div>
+  </div>
+</header>
+<nav class="toolbar"><div class="toolbar-inner">
+  <a href="#value">核心价值</a><a href="#status">运营概览</a><a href="#architecture">总体架构</a><a href="#contracts">数据契约</a><a href="#readiness">就绪判定</a><a href="#snapshot">初始化与校正</a><a href="#warehouse">数仓编排</a><a href="#control">控制面</a><a href="#realtime">实时演进</a><a href="#ops">运维治理</a><button class="print-btn" onclick="window.print()">打印 / 导出 PDF</button>
+</div></nav>
+<main class="container">
+<section class="section" id="value">
+  <div class="section-head"><span class="num">0</span><h2>核心技术价值：不是“搬数据”，而是建立可信事件基础设施</h2></div>
+  <div class="value-hero"><h3>一套链路同时解决可靠采集、完整性证明、全量校正、Schema 演进和生产治理</h3><p>系统以 Kafka 中的 Debezium 事件为稳定契约，以 OSS 为可回放 Landing，以 StarRocks ODS 事件层保留事实，以 CDC Manager 管理元数据与运行状态。现网小时批只是当前消费节奏，上游事件底座与控制面能力可继续支撑分钟级、热点表实时化和更多消费引擎。</p></div>
+  <div class="value-grid">
+    <div class="tech-value"><h4>① 事件契约解耦</h4><p>MySQL 变化先进入 Kafka Avro + Schema Registry，采集与 OSS、数仓、未来实时消费者解耦；同一事件可重放、可扩展、可多路消费。</p></div>
+    <div class="tech-value"><h4>② 全量增量协同</h4><p>长期增量 Source 与一次性初始化 Source 分工，先保护增量位点再读取存量，避免把“首次接入”和“持续同步”绑在同一生命周期。</p></div>
+    <div class="tech-value"><h4>③ 完整性可证明</h4><p>以 Connector 健康、Kafka 消费进度、源 Binlog 小时水位、静默窗口和 ODS 加载记录形成证据链，而非凭文件出现或任务成功猜测完整。</p></div>
+    <div class="tech-value"><h4>④ 事件留痕与幂等收敛</h4><p>ODS 保留一行一事件，DWD 通过 PK、<code>__cdc_seq</code>、<code>__row_hash</code> 构造当前态、拉链和快照，兼容重复、乱序、补数与重放。</p></div>
+    <div class="tech-value"><h4>⑤ 元数据驱动自动化</h4><p>表清单、Connector 模板、数仓模式和 Dataphin 任务均由控制面事实驱动，同一套模板可复制到更多实例、库和表。</p></div>
+    <div class="tech-value"><h4>⑥ 可运营的安全边界</h4><p>RBAC、审批、审计、告警、凭据加密和安全自愈内建于平台，使 CDC 从工程脚本升级为可长期运营的基础设施。</p></div>
+  </div>
+</section>
+
+<section class="section" id="status">
+  <div class="section-head"><span class="num">1</span><h2>生产运营概览</h2><span class="section-kicker">统计口径：2026-09-20</span></div>
+  <div class="metrics">
+    <div class="metric"><div class="value">2</div><div class="label">源实例</div><div class="note">i010 / i012</div></div>
+    <div class="metric"><div class="value">108/108</div><div class="label">上一小时有效落地</div><div class="note">对象存储 Landing</div></div>
+    <div class="metric"><div class="value">108/108</div><div class="label">ODS（Binlog）</div><div class="note">31 ok · 77 skipped · 0 failed</div></div>
+    <div class="metric"><div class="value">110/110</div><div class="label">ODS（数仓）</div><div class="note">9 ok · 101 skipped · 0 failed</div></div>
+    <div class="metric"><div class="value">1.4 亿</div><div class="label">近 7 日接入行数</div><div class="note">09-14 至 09-20 控制台口径</div></div>
+  </div>
+  <div class="callout"><strong>运行结论：</strong>截至 2026-09-20，控制台显示“全部运行中”，上一小时各层无失败；短窗口 2026-09-19 至 2026-09-20 累计接入约 <strong>2262.6 万行</strong>。当前系统已经从“若干 Connector + 脚本”演进为具有目录、编排、就绪、审计和告警能力的完整 CDC 控制面。</div>
+</section>
+
+<section class="section" id="architecture">
+  <div class="section-head"><span class="num">2</span><h2>总体架构：OSS 作为 Landing，StarRocks 分层消费</h2></div>
+  <div class="callout info"><strong>核心链路：</strong>MySQL → Debezium / Kafka Connect → Kafka（Confluent Avro + Schema Registry）→ OSS Parquet（按小时分区）→ Dataphin Python 编排 → StarRocks ODS 事件层 → ODS（数仓）消费层。</div>
+  <div class="diagram">
+    <div class="flow">
+      <div class="flowbox"><div class="tag">Source</div><h4>MySQL</h4><div class="mini">业务表 DML / DDL</div><div class="mini">Binlog file / pos / ts_sec</div></div>
+      <div class="flowbox"><div class="tag">Capture</div><h4>Kafka Connect</h4><div class="mini">增量 Source · schema_only</div><div class="mini">初始化 Source · initial_only</div><div class="mini">业务 OSS Sink / 全局 Schema Sink</div></div>
+      <div class="flowbox"><div class="tag">Buffer & Contract</div><h4>Kafka + Schema Registry</h4><div class="mini">cdc.{instance}.{schema}.{table}</div><div class="mini">Schema Change Topic</div><div class="mini">Consumer offsets / lag</div></div>
+      <div class="flowbox"><div class="tag">Landing</div><h4>OSS Parquet / JSON</h4><div class="mini">业务数据 hr=yyyyMMddHH</div><div class="mini">Schema JSON hr=yyyyMMddHH</div><div class="mini">不再建设仓内 stg_*</div></div>
+      <div class="flowbox"><div class="tag">Warehouse</div><h4>Dataphin + StarRocks</h4><div class="mini">Schema ingestion / evolve</div><div class="mini">ODS 事件层 ods_*_hi</div><div class="mini">ODS（数仓）六形态</div></div>
+    </div>
+    <div class="control-strip">CDC Manager 横向控制：目录与模板 · 接入队列 · Connector 状态 · Kafka/Binlog 进度 · 就绪锁存 · 加载记录 · Dataphin OpenAPI · RBAC/审批 · 告警/审计</div>
+  </div>
+  <div class="grid3">
+    <div class="feature"><h4>数据面职责清晰</h4><p>Kafka Connect 负责采集与落 OSS；Dataphin 负责定时编排；StarRocks 负责元数据、原始事件与消费模型。</p></div>
+    <div class="feature"><h4>控制面以 MySQL 为 SoR</h4><p>目录、期望配置、队列、实时状态、offset 历史、就绪、审批与告警均在控制面数据库中事务化管理。</p></div>
+    <div class="feature"><h4>统一小时语义</h4><p><code>PARTITION_TIMEZONE</code>、Sink timezone、OSS hr、Dataphin bizdate/bizhour 统一为 Asia/Shanghai。</p></div>
+  </div>
+</section>
+
+<section class="section" id="contracts">
+  <div class="section-head"><span class="num">3</span><h2>关键数据契约与组件边界</h2></div>
+  <div class="card table-wrap">
+    <table class="data-table"><thead><tr><th>组件</th><th>命名 / 配置</th><th>职责与关键约束</th><th>生命周期</th></tr></thead><tbody>
+      <tr><td><strong>增量 Source</strong></td><td><code>cdc2kafka-{instance}-{schema}</code><br><code>snapshot.mode=schema_only</code></td><td>建立 Schema 后持续消费 Binlog；包含 schema changes/comments；heartbeat 10 秒。</td><td><span class="pill ok">长期运行</span></td></tr>
+      <tr><td><strong>初始化 Source</strong></td><td><code>cdc2kafka-init-{instance}-{schema}</code><br><code>snapshot.mode=initial_only</code></td><td>仅执行本轮存量快照；独立 server id 与 schema history；禁用 schema changes，避免污染全局 DDL 流。</td><td><span class="pill warn-pill">按轮创建并停止</span></td></tr>
+      <tr><td><strong>业务 OSS Sink</strong></td><td><code>kafka2oss-{instance}-{schema}</code></td><td>消费业务 topic，Confluent Avro 解码，按 Asia/Shanghai 小时写 Parquet。</td><td><span class="pill ok">长期运行</span></td></tr>
+      <tr><td><strong>全局 Schema Sink</strong></td><td><code>kafka2oss-schema_changes</code></td><td>汇聚所有实例 Schema Change Topic，按实例/小时写 JSON；不阻断业务 Landing。</td><td><span class="pill ok">全局单例</span></td></tr>
+      <tr><td><strong>Connector 模板</strong></td><td><code>cdc_connector_template</code></td><td>运行时配置唯一事实来源；仓库 JSON 仅用于生成/核对子种；secret 仅允许占位符。</td><td><span class="pill info-pill">版本化治理</span></td></tr>
+    </tbody></table>
+  </div>
+  <div class="callout warn"><strong>不做的事情：</strong>Dataphin 任务不直接调用 Kafka Connect REST；控制台不向增量 Connector 发送 Snapshot Signal；业务 Landing 就绪不以“Connector RUNNING”或“OSS 已出现文件”作为单一判据。</div>
+</section>
+
+<section class="section" id="readiness">
+  <div class="section-head"><span class="num">4</span><h2>表分区数据就绪：四信号、两级状态、锁存语义</h2></div>
+  <div class="formula">LANDING_READY = Signal⓪ ∧ Signal① ∧ Signal②　　|　　PARTITION_READY = LANDING_READY ∧ Signal③</div>
+  <div class="signal-grid">
+    <div class="signal"><div class="snum">⓪</div><h4>Connector Health</h4><p>增量 Source 与业务 Sink 的 Connector / Task 均可运行；全局 Schema Sink 单独告警。</p></div>
+    <div class="signal"><div class="snum">①</div><h4>Progress & Watermark</h4><p>Sink group 有进展且 STABLE；Kafka lag 受控；Source Binlog 水位越过目标小时。</p></div>
+    <div class="signal"><div class="snum">②</div><h4>Quiet Window</h4><p>当前时间达到 hour_end + quiet window；不通过 LIST OSS 或 LastModified 猜测完整性。</p></div>
+    <div class="signal"><div class="snum">③</div><h4>ODS Consumed</h4><p>ODS 加载记录为 ok/skipped，且 loaded_at 不早于 landing_ready_at。</p></div>
+  </div>
+  <div class="grid2" style="margin-top:15px">
+    <div class="card"><h3>为什么必须是“表级”</h3><p>Kafka 多 TopicPartition 异步落 OSS，同一库内高频表、低频表和空表的闭合时间不同。ODS 默认逐表等待 <code>landing_ready</code>，避免少数表拖住整库，也避免“某个 hr 出现文件”导致提前加载。</p></div>
+    <div class="card"><h3>锁存与重跑</h3><p><code>landing_ready=1</code> 后锁存。删除 ODS 加载记录会清除 <code>ods_consumed/is_ready</code>，但保留 Landing 闭合事实；重新加载后再由 Signal③ 恢复分区就绪。</p></div>
+  </div>
+  <div class="card table-wrap"><table class="data-table"><thead><tr><th>水位证据</th><th>判定方式</th><th>意义</th></tr></thead><tbody>
+    <tr><td>Source 事件时间</td><td>offset 的 <code>ts_sec ≥ hour_end</code></td><td>直接证明增量 Source 已越过目标小时。</td></tr>
+    <tr><td>同文件近实时</td><td>Source 与 master 同一 binlog 文件，behind 小于容差</td><td>为低流量或时间戳更新不充分场景提供证据。</td></tr>
+    <tr><td>目标小时 Master 水位</td><td>Source file/pos 越过 hour_end + quiet window 时采集的 master file/pos</td><td>持续写入库无需追到“现在”，历史小时仍可闭合。</td></tr>
+  </tbody></table></div>
+</section>
+
+<section class="section" id="snapshot">
+  <div class="section-head"><span class="num">5</span><h2>全量初始化与数据校正：双 Connector 严格冷启动</h2></div>
+  <div class="callout"><strong>设计目标：</strong>先保证增量位点安全，再让一次性初始化 Connector 读取存量；全量事件与增量事件允许重叠，由 ODS/DWD 依据主键、CDC 顺序和行哈希收敛。</div>
+  <div class="timeline">
+    <div class="step" data-step="1"><h4>增量先行</h4><p>确认长期增量 Source 已存在，且 offsets 已实际持久化，避免初始化窗口内增量无处承接。</p></div>
+    <div class="step" data-step="2"><h4>队列合并</h4><p>新库、加表、重新初始化进入库级队列；可合并同一实例/库的待处理表，形成可审计初始化轮次。</p></div>
+    <div class="step" data-step="3"><h4>严格冷启动</h4><p>按 stop → 删除 init offsets → 确认为空 → 删除旧 Connector → 用本轮表清单重建，杜绝续跑旧快照。</p></div>
+    <div class="step" data-step="4"><h4>权威完成判据</h4><p>本轮 offsets 已出现且 snapshot 标记消失，并满足最小观察期；不能只看 Connector STOPPED 或 REST 状态。</p></div>
+    <div class="step" data-step="5"><h4>停止与解闸</h4><p>初始化完成后停止 init Source；运行中的 init 轮次阻止新锁存 Landing，就绪评估随后回扫历史未完成分区。</p></div>
+  </div>
+  <div class="grid3">
+    <div class="feature"><h4>现网主路径</h4><p><span class="pill ok">双 Connector</span></p><p>新库、已有库加表、已接入表校正均由控制面统一编排。</p></div>
+    <div class="feature"><h4>人工备选</h4><p><span class="pill warn-pill">Incremental Snapshot</span></p><p>适合大表平滑校正，但需专项评审 signal table、互斥、完成判据与解闸。</p></div>
+    <div class="feature"><h4>人工备选</h4><p><span class="pill warn-pill">Blocking Snapshot</span></p><p>只适用于可接受短暂停流的小表，不进入日常控制台默认 SOP。</p></div>
+  </div>
+</section>
+
+<section class="section" id="warehouse">
+  <div class="section-head"><span class="num">6</span><h2>Dataphin 编排与 StarRocks 消费模型</h2></div>
+  <div class="diagram">
+    <div class="flow" style="grid-template-columns:repeat(3,1fr);min-width:820px">
+      <div class="flowbox"><div class="tag">Schema</div><h4>Ingestion</h4><div class="mini">读取全局 Schema JSON</div></div>
+      <div class="flowbox"><div class="tag">Schema</div><h4>Evolve</h4><div class="mini">CREATE / ALTER ODS 与已启用 DWD</div></div>
+      <div class="flowbox"><div class="tag">Parallel Branches · 共同依赖 Evolve</div><h4>ODS Load ∥ DWD Load</h4><div class="mini">ODS：逐表等待 landing_ready<br/>DWD：逐表等待 ODS 加载记录<br/>不依赖整库 ODS / Finalize 完成</div></div>
+    </div>
+  </div>
+  <div class="callout info"><strong>辅助任务与等待边界：</strong>Landing / Finalize 为可选辅助任务，当前 OpenAPI 不自动创建；Finalize 或控制面周期评估锁存分区就绪，但不阻塞 DWD 分支。DWD 默认每 30 秒轮询 ODS / 前置 DWD 记录，累计等待预算 1800 秒（不包含实际加载耗时）。表级就绪检查未被分叉 DAG 绕过。</div>
+  <div class="card"><h3>ODS（数仓）六种物理形态</h3><div class="modes">
+    <div class="mode"><strong>cur</strong><span>当前态 Upsert</span></div><div class="mode"><strong>chain</strong><span>拉链历史</span></div><div class="mode"><strong>hi</strong><span>小时增量/快照</span></div><div class="mode"><strong>di</strong><span>日增量/日终</span></div><div class="mode"><strong>hf</strong><span>小时全量快照</span></div><div class="mode"><strong>df</strong><span>日全量快照</span></div>
+  </div></div>
+  <div class="grid2">
+    <div class="card"><h3>自动创建范围</h3><p>配置 Dataphin OpenAPI 后，新库自动入队 schema ingestion/evolve、ODS、DWD，其中 ODS / DWD 共同依赖 evolve、可并行启动；新建或重新启用数仓模式自动入队表级 DWD readiness 任务，并完成创建、提交、发布、状态同步和失败重试。</p></div>
+    <div class="card"><h3>下游依赖方式</h3><p>表级 DWD readiness 是独立 DAG 根，读取 <code>cdc_load_record</code>；ADS/报表依赖同表 readiness，而非绑定整库 DWD 大节点，从而降低不相关表之间的耦合。</p></div>
+  </div>
+</section>
+
+<section class="section" id="control">
+  <div class="section-head"><span class="num">7</span><h2>CDC Manager：可运营、可治理、可追溯的控制面</h2></div>
+  <div class="grid3">
+    <div class="feature"><h4>接入自动化</h4><ul><li>实例 / 库 / 表目录</li><li>复合接入与数仓计划</li><li>初始化轮次和队列合并</li><li>Dataphin 自动建任务</li></ul></div>
+    <div class="feature"><h4>运行可观测</h4><ul><li>Connector / Task 状态</li><li>Kafka lag 与 Binlog 位点</li><li>Landing / Partition readiness</li><li>ODS / DWD 加载记录与吞吐</li></ul></div>
+    <div class="feature"><h4>Schema 管理</h4><ul><li>源表结构与仓内结构</li><li>Schema Change 历史</li><li>源仓差异对照</li><li>兼容演进与备注追踪</li></ul></div>
+    <div class="feature"><h4>安全治理</h4><ul><li>登录、角色与资源权限</li><li>菜单 / Tab / 按钮可见性</li><li>高风险写操作审批</li><li>审计日志与请求重放</li></ul></div>
+    <div class="feature"><h4>凭据保护</h4><ul><li>源库密码与 secret 加密</li><li>Fernet enc:v1 存储</li><li>API 响应脱敏</li><li>控制面与仓库隔离</li></ul></div>
+    <div class="feature"><h4>故障自愈</h4><ul><li>停滞检测默认 10 分钟</li><li>每 60 秒巡检</li><li>同周期最多自动重启一次</li><li>Binlog 滑窗失效时拒绝盲重启</li></ul></div>
+  </div>
+  <div class="card table-wrap" style="margin-top:15px"><table class="data-table"><thead><tr><th>产品导航</th><th>主要能力</th><th>面向角色</th></tr></thead><tbody>
+    <tr><td>CDC</td><td>控制台、实例、接入任务、ODS（数仓）</td><td>数据开发 / 平台运营</td></tr>
+    <tr><td>CDC 运行</td><td>Connector、落地就绪、消费延迟、加载记录、告警通知</td><td>值班 / 运维 / 排障</td></tr>
+    <tr><td>CDC Schema</td><td>源表结构、仓内结构、变更历史、差异对照</td><td>数仓开发 / 数据治理</td></tr>
+    <tr><td>系统</td><td>操作审批、角色与权限、Connector 模板、审计日志、服务健康</td><td>管理员 / 安全审计</td></tr>
+  </tbody></table></div>
+</section>
+
+<section class="section" id="realtime">
+  <div class="section-head"><span class="num">8</span><h2>未来实时演进：复用同一事件底座，按业务价值渐进升级</h2><span class="section-kicker">技术储备，不等同于现网承诺</span></div>
+  <div class="callout info"><strong>现状边界：</strong>当前生产默认是可靠小时批；实时演进不推翻现有链路，而是在 Kafka 事件契约之后增加低延迟消费旁路。OSS 小时链继续承担审计、回放、校正和最终对账，实时链优先服务高价值热点表。</div>
+  <div class="diagram">
+    <div class="flow" style="grid-template-columns:1.1fr 1.25fr 1.4fr 1.4fr 1.4fr;min-width:920px">
+      <div class="flowbox"><div class="tag">Source</div><h4>MySQL + Debezium</h4><div class="mini">现有增量采集不变</div></div>
+      <div class="flowbox"><div class="tag">Shared Contract</div><h4>Kafka Avro</h4><div class="mini">统一 Topic / Schema / offset</div><div class="mini">可回放事件缓冲</div></div>
+      <div class="flowbox"><div class="tag">Authoritative Batch</div><h4>OSS → Dataphin</h4><div class="mini">小时闭合与完整性证明</div><div class="mini">审计 / 补数 / 校正基线</div></div>
+      <div class="flowbox"><div class="tag">Candidate Realtime</div><h4>Flink SQL / SeaTunnel</h4><div class="mini">分钟级或持续消费 POC</div><div class="mini">复用 Schema Registry</div></div>
+      <div class="flowbox"><div class="tag">Serving</div><h4>StarRocks</h4><div class="mini">实时 current / hotspot</div><div class="mini">批实时对账与收敛</div></div>
+    </div>
+    <div class="control-strip">CDC Manager 演进方向：为表增加 latency profile、实时任务状态、端到端延迟、批实时差异与降级开关</div>
+  </div>
+  <div class="card table-wrap"><table class="data-table"><thead><tr><th>已有技术资产</th><th>对实时演进的价值</th><th>仍需完成的关键验证</th></tr></thead><tbody>
+    <tr><td>Kafka 持久 Topic + Consumer Group</td><td>实时消费者可独立接入，不改源库采集；可从 offset 重放和扩容。</td><td>峰值吞吐、反压、分区规划、保留期与故障恢复。</td></tr>
+    <tr><td>Avro + Schema Registry</td><td>批与实时共用数据契约，降低两套口径分叉。</td><td>实时引擎对 Debezium Envelope、Schema 版本和复杂类型的兼容性。</td></tr>
+    <tr><td>ODS 事件语义 + <code>__cdc_seq</code></td><td>可将 at-least-once 投递通过下游幂等收敛为稳定当前态。</td><td>跨分区乱序、删除事件、初始化 <code>r</code> 事件与实时事件交错。</td></tr>
+    <tr><td>Schema Change 独立旁路</td><td>DDL 可提前驱动目标表演进，减少实时任务因加列中断。</td><td>DDL 与 DML 顺序、不兼容变更、任务重启和灰度策略。</td></tr>
+    <tr><td>控制面表目录与数仓模式</td><td>可按表选择 hourly / near-real-time，而不是全量一次性改造。</td><td>实时任务模板、SLA、审批、状态采集、自动降级与回切。</td></tr>
+    <tr><td>OSS 权威 Landing 与加载记录</td><td>实时链故障时仍有可重放基线，可做 T+1/小时级纠偏。</td><td>批实时对账规则、差异修复、双写窗口和权威口径。</td></tr>
+  </tbody></table></div>
+  <div class="reserve-grid">
+    <div class="reserve"><div class="stage">PHASE 1 · 可观测基线</div><h4>先量化“需要多实时”</h4><p>建立 source_ts → Kafka → Landing → ODS → DWD 的端到端延迟分位数，按场景定义小时级、分钟级和实时级 SLO。</p></div>
+    <div class="reserve"><div class="stage">PHASE 2 · 影子链路 POC</div><h4>热点表双路消费</h4><p>选择少量高价值表，以 Flink SQL / SeaTunnel 候选方案写入隔离实时表，不影响现网，验证吞吐、乱序、DDL 和恢复。</p></div>
+    <div class="reserve"><div class="stage">PHASE 3 · 生产双通道</div><h4>实时服务 + 批量校正</h4><p>实时链承担时效，OSS 小时链承担完整性、审计和纠偏；控制面提供降级、回放和批实时差异视图。</p></div>
+  </div>
+  <div class="callout warn" style="margin-top:15px"><strong>演进原则：</strong>不以“引入一个实时引擎”作为完成标准。只有数据契约、乱序幂等、Schema 演进、对账纠偏、监控告警和降级回切同时闭环，才具备生产实时能力。</div>
+</section>
+
+<section class="section" id="ops">
+  <div class="section-head"><span class="num">9</span><h2>生产运维与工程治理</h2></div>
+  <div class="risk-grid">
+    <div class="risk"><h4><span class="check">✓</span> 新库 / 加表 SOP</h4><p>建实例或复用实例 → 选择库表与数仓模式 → 观察接入队列和 init 轮次 → 核对 schema、ODS / DWD 加载记录与分区就绪 → 下游挂表级 readiness。</p></div>
+    <div class="risk"><h4><span class="check">✓</span> 小时补数 SOP</h4><p>先失效目标表 / layer / 小时的旧加载记录 → 串行重提 ODS → 可选 finalize → DWD，不与同小时正常调度并发；chain 按小时升序，hf/df 先确认前一快照。</p></div>
+    <div class="risk"><h4>⚠ 关键风险：Binlog 保留</h4><p>初始化或故障拖延可能使 offset 滑出源库保留范围。继续保持重启前边界检查，并把保留时长纳入实例准入。</p></div>
+    <div class="risk"><h4>⚠ 关键风险：Schema 复杂变更</h4><p>兼容 ALTER 可自动演进；不兼容类型变化、主键变更及历史字段修复仍需变更评审和受控重跑。</p></div>
+    <div class="risk"><h4>→ 建议 1：固化 SLO</h4><p>基于当前已有的落地、消费、加载与告警数据，定义小时闭合时延、失败恢复时长、初始化完成时长等正式 SLO。</p></div>
+    <div class="risk"><h4>→ 建议 2：容量与成本看板</h4><p>补充 Kafka/OSS/StarRocks 分层容量、表级吞吐、热点分区与保留成本，支撑扩容和数据生命周期治理。</p></div>
+  </div>
+  <div class="callout" style="margin-top:15px"><strong>技术结论：</strong>当前国内 CDC 的核心价值，是以统一事件契约和可验证状态机建立了可回放、可校正、可扩展的数据基础设施。小时批链路已形成生产闭环；下一阶段应先固化 SLO、容量与自动验收，再基于同一 Kafka/Schema/控制面底座对热点表开展影子实时链路，稳步演进而非推倒重建。</div>
+</section>
+</main>
+<footer class="footer"><strong>国内 MySQL CDC 架构 · 技术汇报</strong>　|　实现基线：cdc-manager / cdc-manager-front / templates　|　2026-09-20</footer>
+</body></html>

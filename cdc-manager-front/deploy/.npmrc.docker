@@ -1,0 +1,8 @@
+auto-install-peers=true
+strict-peer-dependencies=false
+node-linker=isolated
+package-import-method=copy
+store-dir=/app/node_modules/.pnpm-store
+
+# Docker 构建使用国内镜像，降低依赖下载波动。
+registry=https://registry.npmmirror.com/

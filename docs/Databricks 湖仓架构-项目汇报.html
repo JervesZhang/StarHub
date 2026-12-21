@@ -1,0 +1,555 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>下一代湖仓架构 · 项目汇报</title>
+  <style>
+    :root {
+      --primary:    #12284C;
+      --primary-lt: #1B3A6B;
+      --accent:     #E8322A;
+      --accent2:    #00A972;
+      --amber:      #D97706;
+      --light-bg:   #F0F4FA;
+      --border:     #D4DAE8;
+      --text:       #18223A;
+      --muted:      #607090;
+      --ok-bg:      #D4F5E4; --ok-t: #006A40;
+      --wip-bg:     #FEF3C7; --wip-t: #92400E;
+      --plan-bg:    #DBEAFE; --plan-t: #1E40AF;
+      --risk-bg:    #FEE2E2; --risk-t: #991B1B;
+    }
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif;
+      background: var(--light-bg);
+      color: var(--text);
+      font-size: 15px;
+      line-height: 1.85;
+    }
+    .cover {
+      background: linear-gradient(145deg, #0D1F3C 0%, #1B3A6B 55%, #1B4F8A 100%);
+      color: #fff;
+      padding: 52px 56px 44px;
+      position: relative; overflow: hidden;
+    }
+    .cover::before {
+      content: '';
+      position: absolute; top: -60px; right: -60px;
+      width: 320px; height: 320px;
+      background: radial-gradient(circle, rgba(255,255,255,.07) 0%, transparent 70%);
+      border-radius: 50%;
+    }
+    .cover::after {
+      content: '';
+      position: absolute; bottom: 0; left: 0; right: 0; height: 4px;
+      background: linear-gradient(90deg, var(--accent) 0%, #FF6B35 50%, var(--accent2) 100%);
+    }
+    .cover-badge {
+      display: inline-block; background: rgba(255,255,255,.15);
+      border: 1px solid rgba(255,255,255,.25); color: #fff;
+      font-size: 11px; font-weight: 700; letter-spacing: 1.2px; text-transform: uppercase;
+      padding: 5px 14px; border-radius: 20px; margin-bottom: 20px;
+    }
+    .cover h1 { font-size: 28px; font-weight: 800; line-height: 1.3; margin-bottom: 8px; }
+    .cover .subtitle { font-size: 15px; opacity: .75; margin-bottom: 32px; }
+    .cover-meta {
+      display: flex; flex-wrap: wrap; gap: 28px;
+      padding-top: 24px; border-top: 1px solid rgba(255,255,255,.18);
+    }
+    .cover-meta-item label { font-size: 10px; opacity: .55; display: block; letter-spacing: 1px; text-transform: uppercase; }
+    .cover-meta-item span  { font-size: 14px; font-weight: 700; }
+    .container { max-width: 1000px; margin: 0 auto; padding: 40px 28px 72px; }
+    .section { margin-bottom: 48px; }
+    .section-header {
+      display: flex; align-items: center; gap: 12px;
+      margin-bottom: 20px; padding-bottom: 12px;
+      border-bottom: 2px solid var(--border);
+    }
+    .section-header .num {
+      width: 32px; height: 32px; background: var(--primary);
+      color: #fff; border-radius: 7px;
+      display: flex; align-items: center; justify-content: center;
+      font-size: 14px; font-weight: 800; flex-shrink: 0;
+    }
+    .section-header h2 { font-size: 18px; font-weight: 800; color: var(--primary); flex: 1; }
+    .card {
+      background: #fff; border: 1px solid var(--border);
+      border-radius: 12px; padding: 24px 28px; margin-bottom: 16px;
+    }
+    .card-title {
+      font-size: 15px; font-weight: 800; color: var(--primary);
+      margin-bottom: 14px; display: flex; align-items: center; gap: 8px;
+    }
+    .card-title .ct-icon { font-size: 18px; }
+    .badge {
+      display: inline-flex; align-items: center; gap: 4px;
+      padding: 3px 10px; border-radius: 20px;
+      font-size: 11px; font-weight: 700; letter-spacing: .3px;
+    }
+    .b-ok   { background: var(--ok-bg);   color: var(--ok-t); }
+    .b-wip  { background: var(--wip-bg);  color: var(--wip-t); }
+    .b-plan { background: var(--plan-bg); color: var(--plan-t); }
+    .b-risk { background: var(--risk-bg); color: var(--risk-t); }
+    .data-table { width: 100%; border-collapse: collapse; font-size: 13px; }
+    .data-table th {
+      background: var(--primary); color: #fff; padding: 10px 14px;
+      text-align: left; font-weight: 700; font-size: 11px; letter-spacing: .5px; text-transform: uppercase;
+    }
+    .data-table td { padding: 10px 14px; border-bottom: 1px solid var(--border); vertical-align: middle; }
+    .data-table tr:last-child td { border-bottom: none; }
+    .data-table tr:nth-child(even) td { background: #FAFBFD; }
+    .conclusion-card {
+      border-left: 5px solid var(--accent2);
+      background: linear-gradient(90deg, #F0FBF5 0%, #fff 100%);
+      border-radius: 0 12px 12px 0; padding: 20px 24px; margin-bottom: 16px;
+      font-size: 15px; font-weight: 600; color: var(--text); line-height: 1.8;
+    }
+    .conclusion-card.info { border-left-color: #3B82F6; background: linear-gradient(90deg, #EFF6FF 0%, #fff 100%); }
+    .cmp-table { width: 100%; border-collapse: collapse; font-size: 13px; }
+    .cmp-table th {
+      padding: 12px 14px; text-align: left; font-weight: 700; font-size: 12px;
+      letter-spacing: .5px; border-bottom: 2px solid var(--border);
+    }
+    .cmp-table th:first-child { background: #F8FAFF; color: var(--primary); width: 18%; }
+    .cmp-table th.new { background: #EEF7FF; color: #1E40AF; }
+    .cmp-table th.old { background: #FFF7ED; color: #92400E; }
+    .cmp-table td { padding: 10px 14px; border-bottom: 1px solid var(--border); vertical-align: top; }
+    .cmp-table td:first-child { font-weight: 700; color: var(--primary); background: #FAFBFF; }
+    .cmp-table tr:last-child td { border-bottom: none; }
+    .yes { color: #059669; font-weight: 700; }
+    .no  { color: #DC2626; font-weight: 700; }
+    .partial { color: #D97706; font-weight: 700; }
+    .timeline { position: relative; padding-left: 32px; }
+    .timeline::before {
+      content: ''; position: absolute; left: 12px; top: 0; bottom: 0;
+      width: 3px; background: linear-gradient(180deg, var(--accent2) 0%, #3B82F6 50%, #CBD5E1 100%); border-radius: 2px;
+    }
+    .tl-item {
+      position: relative; margin-bottom: 28px; padding: 18px 22px;
+      background: #fff; border: 1px solid var(--border); border-radius: 12px;
+    }
+    .tl-item::before {
+      content: ''; position: absolute; left: -26px; top: 22px;
+      width: 14px; height: 14px; border-radius: 50%;
+      border: 3px solid #fff; box-shadow: 0 0 0 2px var(--border);
+    }
+    .tl-item.done::before { background: var(--accent2); box-shadow: 0 0 0 2px var(--accent2); }
+    .tl-item.wip::before  { background: var(--amber); box-shadow: 0 0 0 2px var(--amber); }
+    .tl-item.plan::before { background: #3B82F6; box-shadow: 0 0 0 2px #3B82F6; }
+    .tl-title { font-size: 14px; font-weight: 800; color: var(--primary); margin-bottom: 6px; display: flex; align-items: center; gap: 10px; }
+    .tl-desc { font-size: 13px; color: var(--muted); line-height: 1.8; }
+    .tl-desc ul { margin-top: 6px; padding-left: 18px; }
+    .tl-desc li { margin-bottom: 6px; }
+    .adv-grid {
+      display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+      gap: 14px; margin-top: 16px;
+    }
+    .adv-card {
+      background: #fff; border: 1px solid var(--border); border-radius: 12px;
+      padding: 20px; border-top: 3px solid var(--accent2);
+    }
+    .adv-card h4 { font-size: 14px; font-weight: 800; color: var(--primary); margin-bottom: 8px; }
+    .adv-card p { font-size: 13px; color: var(--muted); line-height: 1.8; }
+    .pain-grid {
+      display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+      gap: 14px; margin-top: 12px;
+    }
+    .pain-item {
+      background: #FEF2F2; border: 1px solid #FECACA; border-radius: 10px; padding: 16px 18px;
+    }
+    .pain-item h5 { font-size: 13px; font-weight: 800; color: #991B1B; margin-bottom: 6px; }
+    .pain-item p { font-size: 13px; color: #607090; line-height: 1.7; }
+    .analogy-box {
+      background: #FFFBEB; border: 1px solid #FDE68A; border-radius: 10px;
+      padding: 16px 20px; margin: 16px 0; font-size: 13px; color: #92400E; line-height: 1.8;
+    }
+    .analogy-box strong { color: #78350F; }
+    .arch-simple {
+      background: #fff; border: 1px solid var(--border); border-radius: 12px;
+      padding: 24px; margin-bottom: 16px; overflow-x: auto;
+    }
+    .page-footer {
+      text-align: center; padding: 28px; font-size: 12px; color: var(--muted);
+      border-top: 1px solid var(--border); background: #fff;
+    }
+    .page-footer strong { color: var(--primary); }
+    @media print { body { background: #fff; } .container { padding: 16px; } .cover { padding: 32px; } }
+  </style>
+</head>
+<body>
+
+<header class="cover">
+  <div class="cover-badge">Data+AI &#183; 项目汇报</div>
+  <h1>数据平台升级汇报</h1>
+  <div class="subtitle">用更好的「数据基础设施」支撑全球化业务和 AI 战略</div>
+  <div class="cover-meta">
+    <div class="cover-meta-item"><label>汇报日期</label><span>2026 年 7 月</span></div>
+    <div class="cover-meta-item"><label>一句话总结</label><span>新旧平台搭配，各取所长</span></div>
+    <div class="cover-meta-item"><label>覆盖区域</label><span>美国 / 欧洲 / 亚太</span></div>
+    <div class="cover-meta-item"><label>生产上线</label><span>亚太 / 欧洲 已上线</span></div>
+  </div>
+</header>
+
+<div class="container">
+
+  <div class="section">
+    <div class="section-header">
+      <span class="num">1</span>
+      <h2>为什么要升级？——现有平台遇到了哪些问题</h2>
+    </div>
+
+    <div class="analogy-box">
+      <strong>&#128161; 打个比方：</strong>现在的数据平台就像一栋老房子——内部各房间各自独立，房间和房间之间没有统一的门禁系统，也无法方便地在海外新建分支。我们要做的，是搬进一栋「统一管理、全球联网、可以随时扩展新房间」的智能大楼。
+    </div>
+
+    <div class="card">
+      <div class="card-title"><span class="ct-icon">&#9888;</span> 现有平台的 6 个主要问题</div>
+      <div class="pain-grid">
+        <div class="pain-item">
+          <h5>&#10060; 数据管理各自为政</h5>
+          <p>数据的「权限控制」和「使用记录」分散在不同系统里，无法形成完整链条。就像公司有多个仓库，但没有统一的出入库记录。</p>
+        </div>
+        <div class="pain-item">
+          <h5>&#10060; 无法支撑海外业务</h5>
+          <p>现有平台主要服务国内，海外部署能力弱。三大区域（美国、欧洲、亚太）的数据流转需要大量人工处理。</p>
+        </div>
+        <div class="pain-item">
+          <h5>&#10060; 数据同步不够及时</h5>
+          <p>业务系统一旦有数据变更，当前主要靠「定时批量搬运」，不能做到实时感知和自动同步。</p>
+        </div>
+        <div class="pain-item">
+          <h5>&#10060; 实时和批量分两套系统</h5>
+          <p>处理「实时数据」和「历史数据」需要两套不同工具，开发维护成本翻倍。</p>
+        </div>
+        <div class="pain-item">
+          <h5>&#10060; 缺少 AI 能力</h5>
+          <p>没有内置的机器学习和 AI 功能，无法直接支持公司的 Data+AI 战略目标。</p>
+        </div>
+        <div class="pain-item">
+          <h5>&#10060; 数据难以跨系统共享</h5>
+          <p>不同系统间共享数据需要反复「搬运复制」，效率低且容易出错。</p>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="section">
+    <div class="section-header">
+      <span class="num">2</span>
+      <h2>新方案是什么？——两大平台各取所长</h2>
+    </div>
+
+    <div class="analogy-box">
+      <strong>&#128161; 打个比方：</strong>新方案 = <strong>Databricks</strong>（智能中央仓库：存储、管理、加工全包）+ <strong>StarRocks</strong>（高速取货窗口：快速响应前端查询）。两者分工合作，数据统一存储在 Databricks，StarRocks 直接读取，不用再搬来搬去。
+    </div>
+
+    <div class="card">
+      <div class="card-title"><span class="ct-icon">&#10024;</span> 新平台的 6 大核心优势</div>
+      <div class="adv-grid">
+        <div class="adv-card">
+          <h4>&#9889; 实时 + 批量一套搞定</h4>
+          <p>不再需要两套系统。同一套代码既能处理实时数据流，也能处理历史数据批量加工，开发效率提升数倍。</p>
+        </div>
+        <div class="adv-card">
+          <h4>&#128272; 统一的数据管理中心</h4>
+          <p>所有数据的「谁能看、谁改过、从哪来、到哪去」都在一个地方管理，满足上市合规审查要求。</p>
+        </div>
+        <div class="adv-card">
+          <h4>&#128279; 数据共享零搬运</h4>
+          <p>Databricks 和 StarRocks 之间的数据共享不需要复制，StarRocks 直接「就地读取」，高效又不浪费空间。</p>
+        </div>
+        <div class="adv-card">
+          <h4>&#127760; 天然支持全球部署</h4>
+          <p>美国、欧洲、亚太三大区域独立部署，数据留在当地，满足各国数据合规要求。</p>
+        </div>
+        <div class="adv-card">
+          <h4>&#129302; 内置 AI 能力</h4>
+          <p>平台原生支持机器学习和 AI 智能分析，业务人员可以用自然语言提问获取数据洞察，推动 Data+AI 战略落地。</p>
+        </div>
+        <div class="adv-card">
+          <h4>&#128736; 全自动运维</h4>
+          <p>平台自动扩缩容、自动优化，无需大量人力运维，团队可以专注于业务价值而非系统维护。</p>
+        </div>
+      </div>
+    </div>
+
+    <div class="arch-simple">
+      <div class="card-title"><span class="ct-icon">&#127959;</span> 新旧方案对比（简化示意）</div>
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 420" width="100%" style="max-width:900px;display:block;margin:0 auto;">
+        <rect x="0" y="0" width="900" height="180" rx="14" fill="#FEF2F2" stroke="#FECACA" stroke-width="1"/>
+        <text x="450" y="28" text-anchor="middle" font-size="13" font-weight="800" fill="#991B1B">&#9650; 旧方案</text>
+
+        <rect x="30" y="50" width="160" height="110" rx="10" fill="#fff" stroke="#E5E7EB"/>
+        <text x="110" y="80" text-anchor="middle" font-size="12" font-weight="700" fill="#374151">业务数据库</text>
+        <text x="110" y="100" text-anchor="middle" font-size="10" fill="#6B7280">MySQL / MongoDB</text>
+        <text x="110" y="118" text-anchor="middle" font-size="10" fill="#6B7280">文件 / 接口</text>
+        <text x="110" y="145" text-anchor="middle" font-size="10" fill="#DC2626">定时批量搬运</text>
+
+        <rect x="230" y="50" width="200" height="110" rx="10" fill="#FFF7ED" stroke="#FDBA74"/>
+        <text x="330" y="80" text-anchor="middle" font-size="12" font-weight="700" fill="#92400E">Dataphin（开发管理）</text>
+        <text x="330" y="102" text-anchor="middle" font-size="10" fill="#6B7280">调度 / 同步 / 加工</text>
+        <text x="330" y="120" text-anchor="middle" font-size="10" fill="#DC2626">管理能力仅限内部</text>
+        <text x="330" y="138" text-anchor="middle" font-size="10" fill="#DC2626">海外不支持</text>
+        <text x="330" y="154" text-anchor="middle" font-size="10" fill="#DC2626">无 AI 能力</text>
+
+        <rect x="470" y="50" width="180" height="110" rx="10" fill="#F0FDF4" stroke="#86EFAC"/>
+        <text x="560" y="80" text-anchor="middle" font-size="12" font-weight="700" fill="#166534">StarRocks（查询）</text>
+        <text x="560" y="102" text-anchor="middle" font-size="10" fill="#6B7280">报表 / 看板查询</text>
+        <text x="560" y="120" text-anchor="middle" font-size="10" fill="#DC2626">权限与 Dataphin 不通</text>
+        <text x="560" y="138" text-anchor="middle" font-size="10" fill="#DC2626">数据需搬运过来</text>
+
+        <rect x="690" y="50" width="180" height="110" rx="10" fill="#fff" stroke="#E5E7EB"/>
+        <text x="780" y="80" text-anchor="middle" font-size="12" font-weight="700" fill="#374151">业务使用者</text>
+        <text x="780" y="102" text-anchor="middle" font-size="10" fill="#6B7280">报表 / API / 分析</text>
+        <text x="780" y="125" text-anchor="middle" font-size="10" fill="#DC2626">无法追溯数据来源</text>
+        <text x="780" y="143" text-anchor="middle" font-size="10" fill="#DC2626">无 AI 智能分析</text>
+
+        <line x1="190" y1="105" x2="225" y2="105" stroke="#94A3B8" stroke-width="2" marker-end="url(#arr)"/>
+        <line x1="430" y1="105" x2="465" y2="105" stroke="#94A3B8" stroke-width="2" marker-end="url(#arr)"/>
+        <line x1="650" y1="105" x2="685" y2="105" stroke="#94A3B8" stroke-width="2" marker-end="url(#arr)"/>
+
+        <defs>
+          <marker id="arr" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto">
+            <path d="M0,0 L8,4 L0,8 Z" fill="#94A3B8"/>
+          </marker>
+          <marker id="arr2" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto">
+            <path d="M0,0 L8,4 L0,8 Z" fill="#059669"/>
+          </marker>
+        </defs>
+
+        <text x="450" y="208" text-anchor="middle" font-size="18" fill="#059669">&#11015; 升级为 &#11015;</text>
+
+        <rect x="0" y="225" width="900" height="195" rx="14" fill="#ECFDF5" stroke="#A7F3D0" stroke-width="1"/>
+        <text x="450" y="252" text-anchor="middle" font-size="13" font-weight="800" fill="#059669">&#9660; 新方案</text>
+
+        <rect x="30" y="262" width="840" height="30" rx="15" fill="#12284C"/>
+        <text x="450" y="282" text-anchor="middle" font-size="11" font-weight="700" fill="#fff">&#128272; 统一数据管理中心 —— 权限、追踪、审计、合规，一个入口全覆盖</text>
+
+        <rect x="30" y="302" width="160" height="100" rx="10" fill="#fff" stroke="#6EE7B7"/>
+        <text x="110" y="328" text-anchor="middle" font-size="12" font-weight="700" fill="#059669">业务数据库</text>
+        <text x="110" y="348" text-anchor="middle" font-size="10" fill="#6B7280">MySQL / MongoDB</text>
+        <text x="110" y="366" text-anchor="middle" font-size="10" fill="#6B7280">文件 / 接口 / 消息</text>
+        <text x="110" y="389" text-anchor="middle" font-size="10" fill="#059669">&#10003; 实时自动同步</text>
+
+        <rect x="230" y="302" width="240" height="100" rx="10" fill="#F0FBF5" stroke="#6EE7B7"/>
+        <text x="350" y="328" text-anchor="middle" font-size="12" font-weight="800" fill="#059669">Databricks（智能中央仓库）</text>
+        <text x="350" y="350" text-anchor="middle" font-size="10" fill="#6B7280">存储 + 加工 + 管理 + AI</text>
+        <text x="350" y="368" text-anchor="middle" font-size="10" fill="#6B7280">全球三区域独立部署</text>
+        <text x="350" y="389" text-anchor="middle" font-size="10" fill="#059669">&#10003; 全自动运维</text>
+
+        <rect x="510" y="302" width="160" height="100" rx="10" fill="#F0FDF4" stroke="#86EFAC"/>
+        <text x="590" y="328" text-anchor="middle" font-size="12" font-weight="700" fill="#166534">StarRocks（高速查询）</text>
+        <text x="590" y="350" text-anchor="middle" font-size="10" fill="#6B7280">报表 / 看板 / API</text>
+        <text x="590" y="368" text-anchor="middle" font-size="10" fill="#059669">&#10003; 直接读取，无需搬运</text>
+        <text x="590" y="389" text-anchor="middle" font-size="10" fill="#059669">&#10003; 统一权限管控</text>
+
+        <rect x="710" y="302" width="160" height="100" rx="10" fill="#fff" stroke="#6EE7B7"/>
+        <text x="790" y="328" text-anchor="middle" font-size="12" font-weight="700" fill="#374151">业务使用者</text>
+        <text x="790" y="350" text-anchor="middle" font-size="10" fill="#6B7280">报表 / API / 分析</text>
+        <text x="790" y="368" text-anchor="middle" font-size="10" fill="#059669">&#10003; AI 智能问答</text>
+        <text x="790" y="389" text-anchor="middle" font-size="10" fill="#059669">&#10003; 完整数据追踪</text>
+
+        <line x1="190" y1="352" x2="225" y2="352" stroke="#059669" stroke-width="2" marker-end="url(#arr2)"/>
+        <line x1="470" y1="352" x2="505" y2="352" stroke="#059669" stroke-width="2" marker-end="url(#arr2)"/>
+        <line x1="670" y1="352" x2="705" y2="352" stroke="#059669" stroke-width="2" marker-end="url(#arr2)"/>
+      </svg>
+    </div>
+  </div>
+
+  <div class="section">
+    <div class="section-header">
+      <span class="num">3</span>
+      <h2>新旧方案对比一览</h2>
+    </div>
+    <div class="card" style="overflow-x:auto;">
+      <table class="cmp-table">
+        <thead>
+          <tr>
+            <th>关注点</th>
+            <th class="new">&#10024; 新方案（Databricks + StarRocks）</th>
+            <th class="old">旧方案（Dataphin + StarRocks）</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr><td>数据管理</td><td><span class="yes">&#10003;</span> 统一管理：谁看了、谁改了、数据从哪来，一目了然</td><td><span class="no">&#10007;</span> 分散在不同系统，无法形成完整链条</td></tr>
+          <tr><td>数据同步</td><td><span class="yes">&#10003;</span> 实时自动同步，数据表结构变了也能自动适应</td><td><span class="partial">&#9679;</span> 定时批量搬运，表结构变了需人工处理</td></tr>
+          <tr><td>实时处理</td><td><span class="yes">&#10003;</span> 实时和批量用同一套系统</td><td><span class="no">&#10007;</span> 需要额外引入一套实时系统</td></tr>
+          <tr><td>全球部署</td><td><span class="yes">&#10003;</span> 美国/欧洲/亚太独立部署，原生支持</td><td><span class="no">&#10007;</span> 以国内为主，海外能力弱</td></tr>
+          <tr><td>数据共享</td><td><span class="yes">&#10003;</span> 不同系统间「零搬运」直接共享</td><td><span class="no">&#10007;</span> 需要反复搬运复制</td></tr>
+          <tr><td>AI 能力</td><td><span class="yes">&#10003;</span> 内置 AI/机器学习，支持自然语言提问</td><td><span class="no">&#10007;</span> 无相关能力</td></tr>
+          <tr><td>上市合规</td><td><span class="yes">&#10003;</span> 完整审计证据链，满足监管要求</td><td><span class="no">&#10007;</span> 无法形成完整证据链</td></tr>
+          <tr><td>高速查询</td><td><span class="yes">&#10003;</span> StarRocks 继续承担，优势保留</td><td><span class="yes">&#10003;</span> StarRocks 为当前主力</td></tr>
+          <tr><td>运维成本</td><td><span class="yes">&#10003;</span> 全自动托管，人力投入低</td><td><span class="partial">&#9679;</span> 需维护多套系统，人力投入高</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+  <div class="section">
+    <div class="section-header">
+      <span class="num">4</span>
+      <h2>项目进展与计划</h2>
+    </div>
+
+    <div class="timeline">
+      <div class="tl-item done">
+        <div class="tl-title">
+          2026 年 Q1 —— 方案确定
+          <span class="badge b-ok">&#10003; 已完成</span>
+        </div>
+        <div class="tl-desc">
+          <ul>
+            <li>完成技术选型：确定 Databricks 作为海外核心数据平台</li>
+            <li>明确新旧平台关系：不是替换而是「各取所长、分步推进」</li>
+            <li>完成采购合同、账号、海外资源准备</li>
+          </ul>
+        </div>
+      </div>
+
+      <div class="tl-item done">
+        <div class="tl-title">
+          2026 年 Q2 —— 验证通过
+          <span class="badge b-ok">&#10003; 已完成</span>
+        </div>
+        <div class="tl-desc">
+          <ul>
+            <li><strong>核心场景验证通过率 94%</strong>（167 个测试场景中 157 个通过）</li>
+            <li>三大区域（美国、欧洲、亚太）网络打通，具备联网条件</li>
+            <li>数据从业务系统到可使用，端到端仅需 <strong>15-20 分钟</strong></li>
+          </ul>
+        </div>
+      </div>
+
+      <div class="tl-item done">
+        <div class="tl-title">
+          2026 年 Q2 —— 亚太区正式上线
+          <span class="badge b-ok">&#10003; 已完成</span>
+        </div>
+        <div class="tl-desc">
+          <ul>
+            <li>亚太区数据同步管道搭建完成，生产环境全链路闭环</li>
+            <li>业务系统数据已实时同步至新平台，稳定运行</li>
+            <li>监控告警、异常补数机制就绪，Q2 内完成上线</li>
+          </ul>
+        </div>
+      </div>
+
+      <div class="tl-item done">
+        <div class="tl-title">
+          2026 年 Q2 —— 欧洲区正式上线
+          <span class="badge b-ok">&#10003; 已完成</span>
+        </div>
+        <div class="tl-desc">
+          <ul>
+            <li>复用亚太区成熟方案，欧洲区 CDC 生产全链路上线</li>
+            <li>网络与数据管道生产就绪，Q2 末完成闭环</li>
+          </ul>
+        </div>
+      </div>
+
+      <div class="tl-item wip">
+        <div class="tl-title">
+          2026 年 Q3 —— 美国区上线 + 更多数据源接入
+          <span class="badge b-wip">进行中</span>
+        </div>
+        <div class="tl-desc">
+          <ul>
+            <li>美国区正式上线</li>
+            <li>接入更多数据源：消息队列、文件、接口等</li>
+            <li>建立完善的监控告警体系</li>
+          </ul>
+        </div>
+      </div>
+
+      <div class="tl-item plan">
+        <div class="tl-title">
+          2026 年 Q4 —— 稳定运营 + 合规收敛
+          <span class="badge b-plan">规划中</span>
+        </div>
+        <div class="tl-desc">
+          <ul>
+            <li>建立生产级运维保障体系（故障分级、值班）</li>
+            <li>完善审计和合规证据链，对齐上市监管要求</li>
+            <li>年度成本复盘与优化</li>
+          </ul>
+        </div>
+      </div>
+    </div>
+
+    <div class="card" style="margin-top:20px;">
+      <div class="card-title"><span class="ct-icon">&#128202;</span> 关键数据一览</div>
+      <table class="data-table">
+        <thead>
+          <tr><th>指标</th><th>当前结果</th><th>目标</th><th>状态</th></tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td>验证场景通过率</td>
+            <td><strong>94%</strong>（157/167）</td>
+            <td>&ge; 90%</td>
+            <td><span class="badge b-ok">&#10003; 超额达标</span></td>
+          </tr>
+          <tr>
+            <td>三区域网络连通</td>
+            <td><strong>3/3 全部就绪</strong></td>
+            <td>全部就绪</td>
+            <td><span class="badge b-ok">&#10003; 达标</span></td>
+          </tr>
+          <tr>
+            <td>数据同步延迟</td>
+            <td><strong>15-20 分钟</strong></td>
+            <td>&le; 30 分钟</td>
+            <td><span class="badge b-ok">&#10003; 优于目标</span></td>
+          </tr>
+          <tr>
+            <td>亚太区上线进度</td>
+            <td><strong>已上线</strong></td>
+            <td>Q2 完成</td>
+            <td><span class="badge b-ok">&#10003; 已完成</span></td>
+          </tr>
+          <tr>
+            <td>欧洲区上线进度</td>
+            <td><strong>已上线</strong></td>
+            <td>Q2 完成</td>
+            <td><span class="badge b-ok">&#10003; 已完成</span></td>
+          </tr>
+          <tr>
+            <td>美国区上线进度</td>
+            <td><strong>筹备中</strong></td>
+            <td>Q3 完成</td>
+            <td><span class="badge b-wip">进行中</span></td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+  <div class="section">
+    <div class="section-header">
+      <span class="num">5</span>
+      <h2>总结</h2>
+    </div>
+    <div class="conclusion-card">
+      <strong>&#9679; 方案已确定：</strong>Databricks（存储 + 管理 + 加工 + AI）和 StarRocks（高速查询）长期配合，各取所长。
+    </div>
+    <div class="conclusion-card">
+      <strong>&#9679; 生产已落地：</strong>亚太、欧洲区数据同步已正式上线，全链路稳定运行，模板化接入方案已验证。
+    </div>
+    <div class="conclusion-card">
+      <strong>&#9679; 全球部署推进中：</strong>美国、欧洲、亚太网络全通，2/3 区域已生产上线。
+    </div>
+    <div class="conclusion-card info">
+      <strong>&#9679; 下一步：</strong>美国区上线 &#8594; 更多数据源接入 &#8594; 合规证据链收敛。
+    </div>
+  </div>
+
+</div>
+
+<footer class="page-footer">
+  <strong>数据平台升级汇报</strong> &nbsp;&#183;&nbsp; Databricks + StarRocks 双平台配合 &nbsp;&#183;&nbsp; 内部资料
+</footer>
+
+</body>
+</html>
