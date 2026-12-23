@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>StarHub 控制台 · 前端 PRD v2.19</title>
+  <title>StarHub 控制台 · 前端 PRD v2.21</title>
   <style>
     :root {
       --brand: #1f7a4d; --brand-soft: #e7f4ec; --sidebar: #f4f6f5; --page: #f5f7f6;
@@ -276,7 +276,7 @@ let S3SRC = [
   { name: "us_east_landing", region: "us-east-1", bucket: "starhub-use1-xfer", auth: "iam_role", role: "arn:aws:iam::111122223333:role/starhub-use1-xfer", owner: "111122223333", kms: "", landing: false, jobs: 1, updated: "2026-12-21 09:10:00" },
 ];
 let JOBS = [
-  { id: "cdc_orders", name: "mysql_sg_a.orders", type: "cdc", obj: "mysql_sg_a.orders", inst: "mysql_sg_a", schema: "orders", n: 3, enabled: true, run: "运行中", done: "valid", ods: 3, s3Source: "sg_landing", createLake: true, freq: "hourly", runAt: "05", retries: 3, retryDelay: 300, retryByKind: { done_ready: { retries: 12, delay: 300 }, schema_load: { retries: 3, delay: 300 }, binlog_load: { retries: 3, delay: 300 }, ods_load: { retries: 2, delay: 600 } }, created: "2026-12-01 03:12:08", updated: "2026-12-21 10:12:08", createdBy: "admin", updatedBy: "admin" },
+  { id: "cdc_orders", name: "mysql_sg_a.orders", type: "cdc", obj: "mysql_sg_a.orders", inst: "mysql_sg_a", schema: "orders", n: 3, enabled: true, run: "运行中", done: "valid", ods: 3, s3Source: "sg_landing", createLake: true, freq: "hourly", runAt: "05", retries: 3, retryDelay: 300, retryByKind: { schema_load: { retries: 3, delay: 300 }, binlog_load: { retries: 3, delay: 300 }, ods_load: { retries: 2, delay: 600 } }, created: "2026-12-01 03:12:08", updated: "2026-12-21 10:12:08", createdBy: "admin", updatedBy: "admin" },
   { id: "cdc_pay", name: "mysql_sg_a.pay", type: "cdc", obj: "mysql_sg_a.pay", inst: "mysql_sg_a", schema: "pay", n: 2, enabled: true, run: "失败", done: "missing", ods: 2, s3Source: "sg_landing", createLake: true, freq: "hourly", retries: 3, retryDelay: 300, created: "2026-12-04 07:01:22", updated: "2026-12-21 10:08:40", createdBy: "admin", updatedBy: "system" },
   { id: "s3_cs_ticket", name: "ods_api_cs_gateway__cs_ticket_report_hi", type: "s3", obj: "api.cs_gateway.report.cs_ticket", table: "cs_ticket", odsCatalog: "starhub", odsSchema: "ingest", odsTable: "ods_api_cs_gateway__cs_ticket_report_hi", odsPk: "ticket_id", odsLive: 720, modeled: true, s3Source: "sg_landing", createLake: true, enabled: true, run: "已登记", done: "valid", ods: 1, bucket: "starhub-sg-prod", freq: "hourly", runAt: "05", retries: 3, retryDelay: 300, schemaCols: [{ name: "ticket_id", type: "bigint", nullable: false, comment: "" }], loadMode: "incr", path: WORKSPACE+"/data_integration/api/sdk/cs_gateway/report/cs_ticket/incr/", created: "2026-12-10 11:00:00", updated: "2026-12-21 10:05:00", createdBy: "admin", updatedBy: "admin" },
   { id: "jdbc_order", name: "ods_jdbc_order__orders_mysql_sg_order_hi", type: "jdbc", obj: "mysql_sg_order.order.orders", source: "mysql_order_etl", instance: "mysql_sg_order", schema: "order", table: "orders", odsCatalog: "starhub", odsSchema: "ingest", odsTable: "ods_jdbc_order__orders_mysql_sg_order_hi", odsPk: "order_id", odsLive: 720, modeled: true, mode: "form", where: "status <> 'deleted'", sql: "SELECT order_id, status, updated_at FROM `order`.orders WHERE (status <> 'deleted') AND updated_at >= '{{ window_start }}' AND updated_at < '{{ window_end }}'", inc: "updated_at", cols: [{ src: "order_id", type: "bigint", out: "order_id" }, { src: "status", type: "varchar", out: "status" }, { src: "updated_at", type: "datetime", out: "updated_at" }], schemaCols: [{ name: "order_id", type: "bigint", nullable: false, comment: "主键" }, { name: "status", type: "varchar", nullable: true, comment: "状态" }, { name: "updated_at", type: "datetime", nullable: true, comment: "更新时间" }], s3Source: "sg_landing", createLake: true, enabled: true, run: "运行中", done: "waiting", ods: 1, bucket: "starhub-sg-prod", freq: "hourly", runAt: "05", retries: 3, retryDelay: 300, loadMode: "incr", path: WORKSPACE+"/data_integration/jdbc/mysql_sg_order/order/orders/incr/"+HOUR+"/", created: "2026-12-12 14:20:00", updated: "2026-12-21 10:02:11", createdBy: "admin", updatedBy: "admin" },
@@ -340,22 +340,16 @@ const SCHEMA_READY = [
   { inst: "mysql_sg_b", hour: HOUR, c0: true, c1: true, c2: false, ready: false, done: "waiting", n: 2 },
 ];
 const RUNS = [
-  { dag: "mysql_sg_a.schema.ready", job: "cdc_orders", jobName: "mysql_sg_a.orders", run: "scheduled__2026-12-21T10:00:00+08:00", hour: HOUR, schemaHour: HOUR, kind: "done_ready", state: "success", start: "2026-12-21 11:04:55", end: "2026-12-21 11:05:08", url: "https://airflow.example/dags/mysql_sg_a.schema.ready" },
   { dag: "mysql_sg_b.schema.ready", job: "cdc_xfer_us", jobName: "mysql_sg_b.crm", run: "scheduled__2026-12-21T10:00:00+08:00", hour: HOUR, schemaHour: HOUR, kind: "done_ready", state: "success", start: "2026-12-21 11:04:40", end: "2026-12-21 11:04:52", url: "https://airflow.example/dags/mysql_sg_b.schema.ready" },
   { dag: "ods_crm__customer_mysql_sg_b_hi.binlog.ready", job: "cdc_xfer_us", jobName: "ods_crm__customer_mysql_sg_b_hi", run: "scheduled__2026-12-21T10:00:00+08:00", hour: HOUR, schemaHour: HOUR, kind: "done_ready", state: "success", start: "2026-12-21 11:05:10", end: "2026-12-21 11:05:22", url: "https://airflow.example/dags/ods_crm__customer_mysql_sg_b_hi.binlog.ready" },
   { dag: "mysql_sg_a.schema", job: "cdc_orders", jobName: "mysql_sg_a.orders", run: "scheduled__2026-12-21T10:00:00+08:00", hour: HOUR, schemaHour: HOUR, kind: "schema_load", state: "success", start: "2026-12-21 11:05:10", end: "2026-12-21 11:05:48", url: "https://airflow.example/dags/mysql_sg_a.schema" },
-  { dag: "ods_orders__order_item_mysql_sg_a_hi.binlog.ready", job: "cdc_orders", jobName: "ods_orders__order_item_mysql_sg_a_hi", run: "scheduled__2026-12-21T10:00:00+08:00", hour: HOUR, schemaHour: HOUR, kind: "done_ready", state: "success", start: "2026-12-21 11:05:50", end: "2026-12-21 11:05:58", url: "https://airflow.example/dags/ods_orders__order_item_mysql_sg_a_hi.binlog.ready" },
-  { dag: "ods_orders__order_item_mysql_sg_a_hi.binlog", job: "cdc_orders", jobName: "ods_orders__order_item_mysql_sg_a_hi", run: "scheduled__2026-12-21T10:00:00+08:00", hour: HOUR, schemaHour: HOUR, kind: "binlog_load", state: "success", start: "2026-12-21 11:06:02", end: "2026-12-21 11:12:40", url: "https://airflow.example/dags/ods_orders__order_item_mysql_sg_a_hi.binlog" },
+  { dag: "ods_orders__order_item_mysql_sg_a_hi", job: "cdc_orders", jobName: "ods_orders__order_item_mysql_sg_a_hi", run: "scheduled__2026-12-21T10:00:00+08:00", hour: HOUR, schemaHour: HOUR, kind: "binlog_load", state: "success", start: "2026-12-21 11:06:02", end: "2026-12-21 11:12:40", url: "https://airflow.example/dags/ods_orders__order_item_mysql_sg_a_hi" },
   { dag: "ods_cdc_orders__order_item_mysql_sg_a_di", job: "cdc_orders", jobName: "ods_cdc_orders__order_item_mysql_sg_a_di", run: "scheduled__2026-12-21T10:00:00+08:00", hour: HOUR, schemaHour: HOUR, kind: "ods_load", state: "success", start: "2026-12-21 11:12:50", end: "2026-12-21 11:14:10", url: "https://airflow.example/dags/ods_cdc_orders__order_item_mysql_sg_a_di" },
   { dag: "ods_cdc_orders__order_item_mysql_sg_a_hi", job: "cdc_orders", jobName: "ods_cdc_orders__order_item_mysql_sg_a_hi", run: "scheduled__2026-12-21T10:00:00+08:00", hour: HOUR, schemaHour: HOUR, kind: "ods_load", state: "success", start: "2026-12-21 11:12:50", end: "2026-12-21 11:13:40", url: "https://airflow.example/dags/ods_cdc_orders__order_item_mysql_sg_a_hi" },
-  { dag: "ods_pay__txn_mysql_sg_a_hi.binlog", job: "cdc_pay", jobName: "ods_pay__txn_mysql_sg_a_hi", run: "scheduled__2026-12-21T10:00:00+08:00", hour: HOUR, schemaHour: "2026122111", kind: "binlog_load", state: "failed", start: "2026-12-21 11:20:00", end: "2026-12-21 11:35:00", url: "https://airflow.example/dags/ods_pay__txn_mysql_sg_a_hi.binlog" },
-  { dag: "ods_jdbc_order__orders_mysql_sg_order_hi.jdbc.extract", job: "jdbc_order", jobName: "ods_jdbc_order__orders_mysql_sg_order_hi", run: "scheduled__2026-12-21T10:00:00+08:00", hour: HOUR, pk: HOUR, kind: "jdbc_extract", state: "running", start: "2026-12-21 11:01:00", end: "—", url: "https://airflow.example/dags/ods_jdbc_order__orders_mysql_sg_order_hi.jdbc.extract" },
-  { dag: "ods_jdbc_order__orders_mysql_sg_order_hi.ready", job: "jdbc_order", jobName: "ods_jdbc_order__orders_mysql_sg_order_hi", run: "scheduled__2026-12-21T10:00:00+08:00", hour: HOUR, pk: HOUR, kind: "done_ready", state: "queued", start: "—", end: "—", url: "https://airflow.example/dags/ods_jdbc_order__orders_mysql_sg_order_hi.ready" },
-  { dag: "ods_api_cs_gateway__cs_ticket_report_hi.ready", job: "s3_cs_ticket", jobName: "ods_api_cs_gateway__cs_ticket_report_hi", run: "scheduled__2026-12-21T10:00:00+08:00", hour: HOUR, pk: HOUR, kind: "done_ready", state: "success", start: "2026-12-21 11:05:05", end: "2026-12-21 11:05:16", url: "https://airflow.example/dags/ods_api_cs_gateway__cs_ticket_report_hi.ready" },
+  { dag: "ods_pay__txn_mysql_sg_a_hi", job: "cdc_pay", jobName: "ods_pay__txn_mysql_sg_a_hi", run: "scheduled__2026-12-21T10:00:00+08:00", hour: HOUR, schemaHour: "2026122111", kind: "binlog_load", state: "failed", start: "2026-12-21 11:20:00", end: "2026-12-21 11:35:00", url: "https://airflow.example/dags/ods_pay__txn_mysql_sg_a_hi" },
+  { dag: "ods_jdbc_order__orders_mysql_sg_order_hi", job: "jdbc_order", jobName: "ods_jdbc_order__orders_mysql_sg_order_hi", run: "scheduled__2026-12-21T10:00:00+08:00", hour: HOUR, pk: HOUR, kind: "ods_load", state: "running", start: "2026-12-21 11:01:00", end: "—", url: "https://airflow.example/dags/ods_jdbc_order__orders_mysql_sg_order_hi" },
   { dag: "ods_api_cs_gateway__cs_ticket_report_hi", job: "s3_cs_ticket", jobName: "ods_api_cs_gateway__cs_ticket_report_hi", run: "scheduled__2026-12-21T10:00:00+08:00", hour: HOUR, pk: HOUR, kind: "ods_load", state: "success", start: "2026-12-21 11:05:20", end: "2026-12-21 11:09:02", url: "https://airflow.example/dags/ods_api_cs_gateway__cs_ticket_report_hi" },
-  { dag: "ods_api_cs_gateway__cs_chat_report_hi.ready", job: "api_cs_chat", jobName: "ods_api_cs_gateway__cs_chat_report_hi", run: "scheduled__2026-12-21T10:00:00+08:00", hour: HOUR, pk: HOUR, kind: "done_ready", state: "success", start: "2026-12-21 11:03:50", end: "2026-12-21 11:04:02", url: "https://airflow.example/dags/ods_api_cs_gateway__cs_chat_report_hi.ready" },
   { dag: "ods_api_cs_gateway__cs_chat_report_hi", job: "api_cs_chat", jobName: "ods_api_cs_gateway__cs_chat_report_hi", run: "scheduled__2026-12-21T10:00:00+08:00", hour: HOUR, pk: HOUR, kind: "ods_load", state: "success", start: "2026-12-21 11:04:10", end: "2026-12-21 11:04:55", url: "https://airflow.example/dags/ods_api_cs_gateway__cs_chat_report_hi" },
-  { dag: "ods_crawler_amazon_us__product_product_df.ready", job: "api_amz", jobName: "ods_crawler_amazon_us__product_product_df", run: "scheduled__2026-12-21T00:00:00+08:00", hour: DAY, pk: DAY, kind: "done_ready", state: "success", start: "2026-12-21 01:10:10", end: "2026-12-21 01:10:22", url: "https://airflow.example/dags/ods_crawler_amazon_us__product_product_df.ready" },
   { dag: "ods_crawler_amazon_us__product_product_df", job: "api_amz", jobName: "ods_crawler_amazon_us__product_product_df", run: "scheduled__2026-12-21T00:00:00+08:00", hour: DAY, pk: DAY, kind: "ods_load", state: "success", start: "2026-12-21 01:12:00", end: "2026-12-21 01:18:00", url: "https://airflow.example/dags/ods_crawler_amazon_us__product_product_df" },
 ];
 const WH_CATALOG = "starhub";
@@ -374,11 +368,11 @@ const CLASSIFY = [
   { id: "cf_jdbc_pending", job: "jdbc_pending", jobName: "ods_jdbc_order__order_item_mysql_sg_order_df", type: "jdbc", table: "order_item", tableLevel: "", cols: [{ name: "id", type: "bigint", level: "" }, { name: "order_id", type: "bigint", level: "" }, { name: "sku", type: "varchar", level: "" }], status: "pending" },
 ];
 const TASKS_RUN = {
-  "ods_pay__txn_mysql_sg_a_hi.binlog|scheduled__2026-12-21T10:00:00+08:00": [
-    { id: "wait_table_done_ready", state: "failed", try: 3, start: "2026-12-21 11:20:00", end: "2026-12-21 11:35:00", err: "upstream done_ready failed" },
-    { id: "run_dbt_ods_binlog", state: "queued", try: 0, start: "—", end: "—", err: "" },
+  "ods_pay__txn_mysql_sg_a_hi|scheduled__2026-12-21T10:00:00+08:00": [
+    { id: "read_s3_done", state: "failed", try: 3, start: "2026-12-21 11:20:00", end: "2026-12-21 11:35:00", err: "done missing" },
+    { id: "run_dbt_binlog_load", state: "queued", try: 0, start: "—", end: "—", err: "" },
   ],
-  "ods_jdbc_order__orders_mysql_sg_order_hi.jdbc.extract|scheduled__2026-12-21T10:00:00+08:00": [
+  "ods_jdbc_order__orders_mysql_sg_order_hi|scheduled__2026-12-21T10:00:00+08:00": [
     { id: "run_jdbc_sql", state: "running", try: 1, start: "2026-12-21 11:01:00", end: "—", err: "" },
     { id: "publish_done", state: "queued", try: 0, start: "—", end: "—", err: "" },
   ],
@@ -397,7 +391,7 @@ const BINLOG = [
 const ALERTS = [
   { id: 201, level: "critical", title: "CDC Source 失败", source: "connector_monitor", message: "cdc2kafka-mysql_sg_a-pay 返回 FAILED。", delivery: "sent", created_at: "2026-12-21 10:08:42" },
   { id: 202, level: "warning", title: "上一分区 done 缺失", source: "done_observe", message: "mysql_sg_a.pay.txn hr=2026122110 超时仍无 done.json。", delivery: "sent", created_at: "2026-12-21 11:35:10" },
-  { id: 203, level: "critical", title: "ODS 加载失败", source: "airflow", message: "ods_pay__txn_mysql_sg_a_hi.binlog 等待 done 超时。", delivery: "failed", created_at: "2026-12-21 11:35:12" },
+  { id: 203, level: "critical", title: "ODS 加载失败", source: "airflow", message: "ods_pay__txn_mysql_sg_a_hi 等待 done 超时。", delivery: "failed", created_at: "2026-12-21 11:35:12" },
   { id: 204, level: "info", title: "空分区完成", source: "done_observe", message: "cs_chat partition=2026122110 file_count=0。", delivery: "sent", created_at: "2026-12-21 11:04:55" },
 ];
 const AUDIT = [
@@ -565,8 +559,9 @@ function hourLabel(h) {
 }
 function jobOf(id) { return JOBS.find(j => j.id === id); }
 function lastRunOf(jobId, kind) { return RUNS.find(r => r.job === jobId && r.kind === kind); }
+function jdbcExtractKind(j) { return j && j.createLake === false ? "done_ready" : "ods_load"; }
 function extractRunOf(j) {
-  const r = lastRunOf(j && j.id, "jdbc_extract");
+  const r = lastRunOf(j && j.id, jdbcExtractKind(j));
   return r ? runMeta(r.state) : ["未开始", "st-muted"];
 }
 function lakeRunCard(j, kind) {
@@ -840,7 +835,7 @@ function pipeline(j) {
   const steps = [];
   if (j.type === "cdc") steps.push(["Connector", j.run, j.run==="运行中"?"st-ok":"st-warn"]);
   if (j.type === "jdbc") {
-    const ex = RUNS.find(r => r.job === j.id && r.kind === "jdbc_extract");
+    const ex = RUNS.find(r => r.job === j.id && r.kind === jdbcExtractKind(j));
     const [el, ec] = ex ? runMeta(ex.state) : ["未开始", "st-muted"];
     steps.push(["抽取", el, ec]);
   }
@@ -851,7 +846,8 @@ function pipeline(j) {
     const [sl, sc] = doneMeta(sd ? sd.status : "waiting");
     steps.push(["Schema done", sl, sc]);
   }
-  const ready = RUNS.find(r => r.job === j.id && r.kind === "done_ready");
+  const readyKind = j.createLake === false ? "done_ready" : (j.type === "cdc" ? "binlog_load" : "ods_load");
+  const ready = RUNS.find(r => r.job === j.id && r.kind === readyKind);
   const [rl, rc] = ready ? runMeta(ready.state) : ["未开始", "st-muted"];
   if (j.createLake === false) {
     steps.push([j.type === "cdc" ? "表级 done 就绪" : "done 就绪", rl, rc]);
@@ -899,7 +895,7 @@ function pageJobDetail() {
       </div>`
     : j.type === "jdbc"
     ? `<div class="cards cards-3">
-        <div class="card"><div class="v ${lakeRunCard(j, "jdbc_extract")[1]}">${lakeRunCard(j, "jdbc_extract")[0]}</div><div class="l">上一分区抽取</div></div>
+        <div class="card"><div class="v ${extractRunOf(j)[1]}">${extractRunOf(j)[0]}</div><div class="l">上一分区抽取</div></div>
         <div class="card"><div class="v ${doneMeta(j.done)[1]}">${doneMeta(j.done)[0]}</div><div class="l">上一分区 done</div></div>
         <div class="card"><div class="v ${lakeRunCard(j, "ods_load")[1]}">${lakeRunCard(j, "ods_load")[0]}</div><div class="l">上一分区 ODS</div></div>
       </div>`
@@ -921,7 +917,7 @@ function pageJobDetail() {
       ${isIncrMode(j.loadMode)?`<div class="f span-2"><span>当前分区注入 SQL</span><div class="ro path">${injectJdbcWindow(j.sql, j.freq, pkOf(j.freq))}</div></div>`:""}
       <div class="f span-2"><span>路径</span><div class="ro path">${j.path||"—"}</div></div>
     </div>
-    ${isIncrMode(j.loadMode)?`<p class="hint">Airflow jdbc_extract 按 partition_key 与 PARTITION_TIMEZONE 注入 {{ window_start }} / {{ window_end }}，窗口为 [start, end)。</p>`:""}
+    ${isIncrMode(j.loadMode)?`<p class="hint">Airflow JDBC DAG 按 partition_key 与 PARTITION_TIMEZONE 注入 {{ window_start }} / {{ window_end }}，窗口为 [start, end)。</p>`:""}
     <table><thead><tr><th>最近抽取</th><th>路径</th></tr></thead><tbody>
       <tr><td class="${extractRunOf(j)[1]}">${extractRunOf(j)[0]}</td><td class="mono">${j.path||"—"}</td></tr>
     </tbody></table>`,
@@ -934,7 +930,7 @@ function pageJobDetail() {
       <div class="card"><div class="v">${j.s3Source||"—"}</div><div class="l">S3 源</div></div>
       <div class="card"><div class="v">${j.freq||"hourly"}</div><div class="l">调度频率</div></div>
       <div class="card"><div class="v">${j.runAt||"—"}</div><div class="l">运行时间</div></div>
-      <div class="card"><div class="v">${pkFmt(j.freq)}</div><div class="l">partition_key</div></div></div>` + retryTable(j) + runTable(RUNS.filter(r => r.job === j.id && jobKinds(j).includes(r.kind))),
+      <div class="card"><div class="v">${pkFmt(j.freq)}</div><div class="l">partition_key</div></div></div>` + retryTable(j) + `<p class="hint">查看运行与补数请打开 Airflow。</p>` + dagTable(j),
     classify: classifyTab(j),
     schema: j.type === "cdc"
       ? `<p><button class="btn" onclick="S.fSch={inst:'${j.inst}',schema:'${j.schema}',table:'',q:''};S.fSchQ={inst:'${j.inst}',schema:'${j.schema}',table:'',q:''};go('sch-mysql')">源表清单</button>
@@ -1074,7 +1070,7 @@ function pageConsole() {
     <div class="panel"><h3>上一分区接入汇总</h3>
       <table><thead><tr><th>任务</th><th>抽取</th><th>业务 done</th><th>Schema done</th><th>ODS</th></tr></thead><tbody>
       ${enabled.map(j => {
-        const ex = RUNS.find(r => r.job===j.id && r.kind==="jdbc_extract");
+        const ex = RUNS.find(r => r.job===j.id && r.kind===jdbcExtractKind(j));
         const ods = RUNS.find(r => r.job===j.id && r.kind===loadKindOf(j.type));
         const sd = j.type==="cdc" ? SCHEMA_DONES.find(x => x.inst===j.inst) : null;
         return `<tr><td class="t1">${j.name}</td>
@@ -1089,20 +1085,18 @@ function pageConsole() {
 
 function isLocalS3(s) { return s && s.region === LOCAL_S3_REGION; }
 function skipLake() { return !!(S.draft && S.draft.skipLake); }
-const RUN_KINDS = ["done_ready","schema_load","binlog_load","ods_load","jdbc_extract"];
+const RUN_KINDS = ["done_ready","schema_load","binlog_load","ods_load"];
 const DWD_MODES = ["cur","chain","hi","di","hf","df"];
 function jobKinds(j) {
   if (!j) return [];
-  if (j.createLake === false) return j.type === "jdbc" ? ["jdbc_extract","done_ready"] : ["done_ready"];
-  if (j.type === "cdc") return ["done_ready","schema_load","binlog_load","ods_load"];
-  if (j.type === "jdbc") return ["jdbc_extract","done_ready","ods_load"];
-  return ["done_ready","ods_load"];
+  if (j.createLake === false) return ["done_ready"];
+  if (j.type === "cdc") return ["schema_load","binlog_load","ods_load"];
+  return ["ods_load"];
 }
 function createKinds() {
-  if (skipLake()) return S.createType === "jdbc" ? ["jdbc_extract","done_ready"] : ["done_ready"];
-  if (S.createType === "cdc") return ["done_ready","schema_load","binlog_load","ods_load"];
-  if (S.createType === "jdbc") return ["jdbc_extract","done_ready","ods_load"];
-  return ["done_ready","ods_load"];
+  if (skipLake()) return ["done_ready"];
+  if (S.createType === "cdc") return ["schema_load","binlog_load","ods_load"];
+  return ["ods_load"];
 }
 function retryOf(j, kind) {
   const m = j && j.retryByKind && j.retryByKind[kind];
@@ -1111,7 +1105,7 @@ function retryOf(j, kind) {
 }
 function retryTable(j) {
   const kinds = jobKinds(j);
-  return `<table><thead><tr><th>任务类型</th><th>失败重跑</th><th>间隔</th></tr></thead><tbody>
+  return `<table><thead><tr><th>DAG类型</th><th>失败重跑</th><th>间隔</th></tr></thead><tbody>
     ${kinds.map(k => { const r = retryOf(j, k); return `<tr><td class="mono">${k}</td><td>${r.retries}</td><td>${r.delay}s</td></tr>`; }).join("") || `<tr><td colspan="3" class="st-muted">无调度任务</td></tr>`}
   </tbody></table>`;
 }
@@ -1596,16 +1590,34 @@ function runTaskSub(r) {
   if (isCdcSchemaRun(r)) return (job && job.inst) || (r.dag || "").split(".")[0] || "—";
   const dag = r.dag || "";
   if (dag.endsWith(".binlog.ready")) return dag.slice(0, -13);
-  if (dag.endsWith(".binlog")) return dag.slice(0, -7);
-  if (dag.endsWith(".jdbc.extract")) return dag.slice(0, -13);
   if (dag.endsWith(".ready")) return dag.slice(0, -6);
   return r.jobName || (job && (job.odsTable || job.name)) || dag || "—";
 }
 function runTaskName(r) {
   return runTaskSub(r);
 }
+function jobDagRows(j) {
+  const seen = {};
+  const rows = [];
+  RUNS.filter(r => r.job === j.id && jobKinds(j).includes(r.kind)).forEach(r => {
+    if (seen[r.dag]) return;
+    seen[r.dag] = true;
+    rows.push(r);
+  });
+  return rows;
+}
+function dagTable(j) {
+  const rows = jobDagRows(j);
+  return `<table><thead><tr><th>DAG</th><th>类型</th><th>状态</th><th class="ops">操作</th></tr></thead><tbody>
+    ${rows.map(r => `<tr>
+      <td><div class="t1 mono">${runAirflowName(r)}</div><div class="t2">${runTaskSub(r)}</div></td>
+      <td>${r.kind}</td><td>${j.enabled ? "运行" : "已暂停"}</td>
+      <td class="ops">${r.url?`<a href="${r.url}" target="_blank" rel="noopener noreferrer">打开 Airflow</a>`:"—"}</td>
+    </tr>`).join("") || `<tr><td colspan="4" class="st-muted">无已登记 DAG</td></tr>`}
+    </tbody></table>`;
+}
 function runTable(rows) {
-  return `<table><thead><tr><th>任务名</th><th>运行</th><th>责任分区</th><th>类型</th><th>状态</th><th>开始</th><th>结束</th><th class="ops">操作</th></tr></thead><tbody>
+  return `<table><thead><tr><th>DAG</th><th>运行</th><th>责任分区</th><th>类型</th><th>状态</th><th>开始</th><th>结束</th><th class="ops">操作</th></tr></thead><tbody>
     ${rows.map(r => { const [lab, cls] = runMeta(r.state); const pk = r.pk || r.hour; return `<tr>
       <td><div class="t1 mono">${runAirflowName(r)}</div><div class="t2">${runTaskSub(r)}</div></td>
       <td class="mono">${r.run}</td><td>${pk}<div class="t2">${pk.length===10?hourLabel(pk):pk}</div></td>
@@ -2180,7 +2192,7 @@ function scheduleCard() {
       <div class="f"><span>partition_key</span><div class="ro" id="crPk">${pkFmt(freq)}</div></div>
       ${runAtFields(freq)}
     </div>
-    ${kinds.length ? `<table><thead><tr><th>任务类型</th><th>失败重跑次数</th><th>重跑间隔（秒）</th></tr></thead><tbody>
+    ${kinds.length ? `<table><thead><tr><th>DAG类型</th><th>失败重跑次数</th><th>重跑间隔（秒）</th></tr></thead><tbody>
       ${kinds.map(k => { const r = map[k] || { retries: k==="done_ready"?10:3, delay: 300 }; return `<tr><td class="mono">${k}</td><td><input id="rt_${k}" value="${r.retries}" style="width:88px" /></td><td><input id="rd_${k}" value="${r.delay}" style="width:88px" /></td></tr>`; }).join("")}
     </tbody></table>` : `<p class="st-muted">无调度任务</p>`}
     </div>`;
@@ -2440,9 +2452,9 @@ function jdbcCreate() {
         <div class="f span-2"><span>抽取 SQL</span><div class="ro path" id="crJdbcSql">${jdbcFormSql()}</div></div>
         ${isIncrMode(dval("loadMode"))?`<div class="f span-2"><span>当前分区注入 SQL</span><div class="ro path" id="crJdbcSqlInj">${injectJdbcWindow(jdbcFormSql(), dval("freq","hourly"), pkOf(dval("freq","hourly")))}</div></div>`:""}
       </div>
-      <p class="hint">${isIncrMode(dval("loadMode"))?"Airflow jdbc_extract 按 partition_key 与 PARTITION_TIMEZONE 注入 {{ window_start }} / {{ window_end }}，窗口为 [start, end)。本步按 hourly 预览，完成配置改频率后重算。":"full 按当前分区全量快照，不注入时间窗口。"}</p>`
+      <p class="hint">${isIncrMode(dval("loadMode"))?"Airflow JDBC DAG 按 partition_key 与 PARTITION_TIMEZONE 注入 {{ window_start }} / {{ window_end }}，窗口为 [start, end)。本步按 hourly 预览，完成配置改频率后重算。":"full 按当前分区全量快照，不注入时间窗口。"}</p>`
     : `<div class="form-grid"><div class="f span-2"><span>抽取 SQL</span><textarea id="crSql" placeholder="SELECT ..." oninput="refreshJdbcSql()">${dval("sql")}</textarea></div></div>
-      ${isIncrMode(dval("loadMode"))?`<p class="hint">incr 的 SQL 须包含增量字段，以及 {{ window_start }} 与 {{ window_end }}。Airflow jdbc_extract 按 partition_key 与 PARTITION_TIMEZONE 注入，窗口为 [start, end)。</p>
+      ${isIncrMode(dval("loadMode"))?`<p class="hint">incr 的 SQL 须包含增量字段，以及 {{ window_start }} 与 {{ window_end }}。Airflow JDBC DAG 按 partition_key 与 PARTITION_TIMEZONE 注入，窗口为 [start, end)。</p>
       <div class="form-grid"><div class="f span-2"><span>当前分区注入 SQL</span><div class="ro path" id="crJdbcSqlInj">${injectJdbcWindow(dval("sql"), dval("freq","hourly"), pkOf(dval("freq","hourly")))}</div></div></div>`:""}
       <p><button class="btn" onclick="validateJdbc()">语法校验</button> ${S.sqlOk?`<span class="st-ok">SQL 校验通过</span>`:`<span class="st-muted">未校验</span>`}
       <button class="btn" onclick="describeJdbcSql()">解析输出 Schema</button> ${S.jdbcDescribed?`<span class="st-ok">已解析 ${S.jdbcCols.length} 列</span>`:`<span class="st-muted">未解析</span>`}</p>`}
@@ -2744,8 +2756,8 @@ function submitCreate() {
     if (!(r.retries >= 0 && r.retries <= 10)) { toast("失败重跑次数范围为 0–10"); return; }
     retryByKind[k] = r;
   }
-  const retries = (retryByKind.ods_load || retryByKind.jdbc_extract || { retries: 3 }).retries;
-  const delay = (retryByKind.ods_load || retryByKind.jdbc_extract || { delay: 300 }).delay;
+  const retries = (retryByKind.ods_load || retryByKind.done_ready || { retries: 3 }).retries;
+  const delay = (retryByKind.ods_load || retryByKind.done_ready || { delay: 300 }).delay;
   const s3Name = dval("s3") || ((document.getElementById("crS3") || {}).value);
   if (!s3Name) { toast("请选择 S3 源"); return; }
   const s3 = S3SRC.find(x => x.name === s3Name);

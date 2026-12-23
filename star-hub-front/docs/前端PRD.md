@@ -10,7 +10,7 @@
 | 时区 | **`PARTITION_TIMEZONE`（IANA）**。CDC 业务小时 / S3 `hr=` / Sink `timezone` 与此相同。S3 / JDBC / API 的 `partition_key` 也按此时区从调度窗口生成。控制面 DATETIME 存 UTC；**API 绝对时间出参按 `PARTITION_TIMEZONE` 转换**（ISO8601 带偏移量），前端按该时区展示与筛选 |
 | 区域 | 一期默认 **新加坡**；美东、欧盟按区域独立部署。控制台不跨区调度、不跨区接管。跨区传输通过选择目标区域 S3 源落地，入湖由目的数据中心创建 |
 | 交付 | 一期页面、弹层、全局能力同迭代上线；DWS / ADS、跨境调度、RootData 业务入口不在本期。CDC ODS（数仓）多模式进入本期 |
-| 版本 | v2.19（2026-12-22，两轮审核修订） |
+| 版本 | v2.21（2026-12-22，按是否入湖合并 DAG 模板） |
 | 配套设计 | 同目录 [`前端设计.md`](./前端设计.md) |
 | 高保真稿 | 用浏览器打开同目录 [`前端PRD.html`](./前端PRD.html)（交互式 HTML） |
 
@@ -18,7 +18,22 @@ CDC 集成是原 CDC 控制台功能的扩展。除本文列出的变更外，�
 
 ---
 
-## 本版变更（v2.19）
+## 本版变更（v2.21）
+
+| 面 | 本版要求 |
+| --- | --- |
+| DAG 模板 | 按是否入湖使用不同 DAG。入湖把 done 就绪并进加载 DAG；不入湖只保留就绪 DAG。CDC Schema DAG 为实例级。 |
+| 失败重跑 | 入湖按合并后的 `run_kind` 分行：CDC 为 `schema_load` / `binlog_load` / `ods_load`；S3 / API / JDBC 为 `ods_load`。不入湖为 `done_ready`。 |
+| 调度运行 | 类型筛选项为 `done_ready` / `schema_load` / `binlog_load` / `ods_load`。 |
+| 调度表头 | 调度 Tab 与调度运行列表表头为 DAG。失败重跑表头为 DAG类型。 |
+
+## 上一版变更（v2.20）
+
+| 面 | 本版要求 |
+| --- | --- |
+| 调度 Tab | 展示该接入已登记 DAG，不拉 DagRun。列：任务名、类型、暂停状态。操作仅「打开 Airflow」。查看运行与补数在 Airflow 完成。 |
+
+## 上一版变更（v2.19）
 
 | 面 | 本版要求 |
 | --- | --- |
@@ -282,7 +297,7 @@ S3 源对齐 MySQL 实例 / JDBC 源，做成可配置数据源。
 
 ```text
 1. CDC ingestion
-   MySQL —CDC→ S3 —Airflow（`{instance}.schema.ready` → `{instance}.schema` → `{binlog表}.binlog.ready` → `{binlog表}.binlog` → 数仓表名）→ Databricks ODS（binlog）/ ODS（数仓）
+   MySQL —CDC→ S3 —Airflow（入湖：`{instance}.schema` → `{binlog表}` → 数仓表名；不入湖：`{instance}.schema.ready` 与 `{binlog表}.binlog.ready`）→ Databricks ODS（binlog）/ ODS（数仓）
 
 2. S3 ingestion
    S3 —Airflow（done 就绪 → ODS 加载）→ Databricks ODS
@@ -532,7 +547,7 @@ SSO 回调：`POST /api/v1/auth/erp/current-user`。前端不直接解析 ERP �
 | 勾选 | S3 源范围 | 本区创建 | 说明 |
 | --- | --- | --- | --- |
 | 不勾选（入湖） | 仅本区源，默认本区 Landing | 按类型创建入湖 DAG | 本区完成落地与入湖 |
-| 勾选（不入湖） | 仅跨区源，须指定目标区域 Bucket | 四类均创建 `done_ready`；CDC 不创建 `schema_load` / `binlog_load` / `ods_load`；S3 / API 不创建 `ods_load`；JDBC 仍创建 `jdbc_extract` | 本区用 `done_ready` 对账跨区落地就绪；入湖由目的数据中心创建 |
+| 勾选（不入湖） | 仅跨区源，须指定目标区域 Bucket | 四类均创建 `done_ready`，不创建入湖 DAG | 本区用就绪 DAG 对账跨区落地就绪；入湖由目的数据中心创建 |
 
 不入湖任务列表 ODS 为「—」，详情链路条止于 `done_ready`，不展示 ODS 段。
 
@@ -546,7 +561,7 @@ SSO 回调：`POST /api/v1/auth/erp/current-user`。前端不直接解析 ERP �
 | S3 源 | 下拉已登记 S3 源。入湖任务只列本区源；勾选「不入湖」后只列指定跨区源。禁止手填 bucket |
 | Schema Sink | 全局复用 Schema Change 落地，JSON + 同目录 done |
 | 任务名 | 只读，自动生成为 `{instance}.{schema}`，创建后不可改 |
-| 调度 | 审批通过后按 §5.2.8 登记。勾选「不入湖」时仍创建 `done_ready`，不创建 `schema_load` / `binlog_load` / `ods_load` |
+| 调度 | 审批通过后按 §5.2.8 登记。勾选「不入湖」时只创建 `done_ready`，不创建 `schema_load` / `binlog_load` / `ods_load` |
 | ODS（binlog） | 入湖时必填。catalog 与 schema 由后端固化，只读。表名 `ods_{schema}__{table}_{instance}_hi`，只读预览。无主键表提示未建 |
 | ODS（数仓） | 入湖时每张表选 mode：`cur` / `chain` / `hi` / `di` / `hf` / `df` 或「无」，默认 `di`。「无」= 只接入不建数仓表。同一源表可再追加其它 mode。表名 `ods_cdc_{schema}__{table}_{instance}_{mode}`。`business_db` 从后端 schema 列表下拉选择。`pk_columns` 必填，默认源表主键；`track_columns` 仅 `chain`。不入湖不展示 |
 | Dataphin | 不出现 |
@@ -568,7 +583,7 @@ SSO 回调：`POST /api/v1/auth/erp/current-user`。前端不直接解析 ERP �
 
 **卡片 3 已选配置**（入湖时展示）：catalog 与 ODS（binlog）schema 只读，取后端固化值。ODS（binlog）表名只读预览。已选表逐行选数仓 mode 与 `business_db`，mode 默认 `di`，可选「无」。`business_db` 下拉来自 `GET /api/v1/schema/warehouse/schemas`，第一项为默认。无主键表跳过 ODS（数仓）创建并在成功消息中说明。不入湖时不展示。
 
-**卡片 4 调度与重跑**：频率固定 hourly；运行时间默认每小时第 5 分钟。入湖时失败重跑按 `done_ready` / `schema_load` / `binlog_load` / `ods_load` 分行；不入湖时只配置 `done_ready`。
+**卡片 4 调度与重跑**：频率固定 hourly；运行时间默认每小时第 5 分钟。入湖时失败重跑按 `schema_load` / `binlog_load` / `ods_load` 分行；不入湖时只配置 `done_ready`。
 
 不展示 Kafka / `topic_partitions` / `server_id`。S3 源必须提交。
 
@@ -615,13 +630,13 @@ S3 接入是 CDC / JDBC / API 的**源端解耦入湖**：不创建 Connector、
 | Schema | CDC 读取 topic 下某一 `hr=` 分区中的 Parquet；JDBC / API / Crawler 读取 `<incr\|full>/` 下某一分区中的 Parquet。经湖仓引擎解析列。无文件或引擎未配置则失败，展示 `detail` |
 | ODS `table` | 按 §5.2.7 生成，只读，不可修改 |
 
-**卡片 4 调度配置**：只读任务名（等于数仓 ODS 表名）、不入湖、调度频率、运行时间。不入湖为复选框，默认不勾选；勾选后仍创建 `done_ready`，不创建 `ods_load`，并切换 S3 源候选。频率与运行时间同 §5.2.5；`partition_key` 只读随频率变化。失败重跑按将创建的任务类型分行配置。不入湖时任务名仍按 §5.2.7 生成。
+**卡片 4 调度配置**：只读任务名（等于数仓 ODS 表名）、不入湖、调度频率、运行时间。不入湖为复选框，默认不勾选；勾选后仍创建 `done_ready`，不创建 `ods_load`，并切换 S3 源候选。频率与运行时间同 §5.2.5；`partition_key` 只读随频率变化。失败重跑按将创建的 DAG类型分行配置：入湖为 `ods_load`，不入湖为 `done_ready`。不入湖时任务名仍按 §5.2.7 生成。
 
 **卡片 5 完成约定**：done 文件名只读 `done.json`；责任分区窗口结束后等待 done；空分区须有 done 且 `file_count=0`。
 
 **卡片 6 ODS 目标**：入湖时展示。catalog 只读，取后端固化值。schema 下拉，候选与默认规则同 §5.2.9。`table` 按 §5.2.7 生成，只读置灰，不可修改；任务名与该表名一致。`pk_columns` 可空，`partition_live_number` 见 §5.2.10。不入湖时不展示。
 
-提交时 Manager 将解析得到的列写入后端库。提交后任务进入待标注。审批通过后：入湖任务登记 `done_ready` → `ods_load`；不入湖只登记 `done_ready`。入湖 `ods_load` 先按已注册 Schema 自动建模，再加载。
+提交时 Manager 将解析得到的列写入后端库。提交后任务进入待标注。审批通过后：入湖只登记数仓表名 DAG；不入湖只登记 `{数仓表名}.ready`。入湖 DAG 先读 done 并回写落地就绪，再按已注册 Schema 自动建模后加载。
 
 #### 5.2.3 JDBC
 
@@ -654,7 +669,7 @@ WHERE / SQL 校验失败留在本步，展示 `detail`。表单未校验 WHERE�
 | `weekly` | 当周周一 `yyyyMMdd` | 周一 `00:00:00` | 下周一 `00:00:00` |
 | `monthly` | `yyyyMM` | 当月 1 日 `00:00:00` | 下月 1 日 `00:00:00` |
 
-Airflow `jdbc_extract` 在执行前用该分区的 `partition_key` 计算 `window_start` / `window_end`，替换 SQL 宏后再连源库查询。控制台「立即抽取」只触发 DAG，注入由 DAG 完成。`full` 不注入窗口。
+Airflow JDBC DAG 在执行前用该分区的 `partition_key` 计算 `window_start` / `window_end`，替换 SQL 宏后再连源库查询。控制台「立即抽取」只触发该 DAG，注入由 DAG 完成。`full` 不注入窗口。
 
 **步骤 2 输出字段映射**
 
@@ -673,19 +688,19 @@ Airflow `jdbc_extract` 在执行前用该分区的 `partition_key` 计算 `windo
 | 数据源配置 | 接入方式 | 只读，等于步骤 1 所选 `incr` / `full` |
 | 数据源配置 | 增量字段 / 抽取 SQL | 只读。`incr` 同时展示按本步所选频率注入后的 SQL |
 | 调度配置 | 任务名 | 只读，等于数仓 ODS 表名。不入湖时仍按 §5.2.7 生成 |
-| 调度配置 | 不入湖 | 复选框，默认不勾选。勾选后仍创建 `done_ready`，不创建 `ods_load` |
+| 调度配置 | 不入湖 | 复选框，默认不勾选。勾选后登记 `{数仓表名}.ready`，不创建入湖 DAG |
 | 调度配置 | 调度频率 / 运行时间 | 同 §5.2.5，作用于本任务全部 Airflow DAG |
-| 调度配置 | 失败重跑 | 入湖按 `jdbc_extract` / `done_ready` / `ods_load` 分行；不入湖按 `jdbc_extract` / `done_ready` 分行 |
+| 调度配置 | 失败重跑 | 入湖按 `ods_load` 分行；不入湖按 `done_ready` 分行 |
 | ODS 目标 | ODS catalog / schema | 入湖时 catalog 只读固化；schema 下拉可选。不入湖不展示 |
 | ODS 目标 | ODS `table` | 入湖时只读 `ods_jdbc_{src_schema}__{src_table}_{src_instance}_{mod}`。`mod` 见 §5.2.7，不可修改 |
 | ODS 目标 | `pk_columns` / `partition_live_number` | 入湖时 `partition_live_number` 必填；`pk_columns` 可空，规则见 §5.2.10。表单模式主键默认源表主键，可改可清空；SQL 模式手填 |
 
-提交时 Manager 将输出字段写入后端库。提交后任务进入待标注。审批通过后后端登记：
+提交时 Manager 将输出字段写入后端库。提交后任务进入待标注。审批通过后后端登记一条 DAG：
 
-1. `jdbc_extract` DAG：按统一调度执行采集。`incr` 时先按 `partition_key` 注入 `window_start` / `window_end`，再执行抽取 SQL，写入所选 S3 源，完成后发布 done。
-2. 再登记 `{数仓表名}.ready`。入湖时该任务回写落地就绪后，数仓加载才可开始。加载任务先按已注册 Schema 自动建模，再加载。不入湖不登记加载 DAG，`done_ready` 用于跨区就绪对账。
+1. 入湖：数仓表名 DAG，依次 `run_jdbc_sql` → `publish_done` → `update_partition_ready` → `run_dbt_ods_load`。`incr` 时先按 `partition_key` 注入窗口。
+2. 不入湖：`{数仓表名}.ready`，依次 `run_jdbc_sql` → `publish_done` → `update_partition_ready`，用于跨区就绪对账。
 
-入湖 DAG 不得在抽取 DAG 未成功、done 未有效时放行。抽取 DAG 是该分区 done 的发布方；控制台「立即抽取」只触发 DAG，不写 done。
+该 DAG 是该分区 done 的发布方；控制台「立即抽取」只触发 DAG，不写 done。
 
 #### 5.2.4 API
 
@@ -705,12 +720,12 @@ Airflow `jdbc_extract` 在执行前用该分区的 `partition_key` 计算 `windo
 | 调度配置 | 任务名 | 只读，等于数仓 ODS 表名。不入湖时仍按 §5.2.7 生成 |
 | 调度配置 | 不入湖 | 复选框，默认不勾选。勾选后仍创建 `done_ready`，不创建 `ods_load` |
 | 调度配置 | 调度频率 / 运行时间 | 同 §5.2.5。若填入路径已含分区目录，或路径下已有分区子目录，按分区样例预填频率 |
-| 调度配置 | 失败重跑 | 入湖按 `done_ready` / `ods_load` 分行；不入湖只配置 `done_ready` |
+| 调度配置 | 失败重跑 | 入湖按 `ods_load` 分行；不入湖只配置 `done_ready` |
 | 路径预览 | 路径预览 | 只读。数据集只来自路径解析，不手改维度 |
 | Schema | Schema | **必填**。点「解析 Schema」：读取 `<incr\|full>/` 下某一分区子目录中的 Parquet，经湖仓引擎回填列。解析失败可手工登记。至少 1 列 |
 | ODS 目标 | ODS 目标 | 入湖时 catalog 只读固化；schema 下拉可选；`table` 按 §5.2.7 生成，只读不可改。`pk_columns` 可空，`partition_live_number` 见 §5.2.10。不入湖不展示 |
 
-提交时 Manager 将登记列写入后端库。提交后进入待标注。审批通过后：入湖任务登记 `done_ready` → `ods_load`；不入湖只登记 `done_ready`。入湖 `ods_load` 先按已注册 Schema 自动建模，再加载。不创建爬虫运行时调度。
+提交时 Manager 将登记列写入后端库。提交后进入待标注。审批通过后：入湖只登记数仓表名 DAG；不入湖只登记 `{数仓表名}.ready`。入湖 DAG 先读 done 并回写落地就绪，再按已注册 Schema 自动建模后加载。不创建爬虫运行时调度。
 
 #### 5.2.5 调度频率、运行时间与 partition_key
 
@@ -809,25 +824,23 @@ S3 / JDBC / API 的 `done_ready` 只读 S3 done，校验后回写落地就绪，
 | --- | --- |
 | S3 / JDBC / API 任务名 | 数仓 ODS 表名，见 §5.2.7。不入湖仍按该规则生成 |
 | CDC 接入任务名 | `{instance}.{schema}` |
-| CDC Schema 级调度任务 | 实例级。Airflow 任务名为 `{instance}.schema.ready` / `{instance}.schema` |
+| CDC Schema 级调度任务 | 实例级。入湖为 `{instance}.schema`；不入湖为 `{instance}.schema.ready` |
 | CDC binlog 表调度任务 | 表级。ODS 表名为 `ods_{schema}__{table}_{instance}_hi`，例如 `ods_orders__order_item_mysql_sg_a_hi` |
 | CDC 数仓表调度任务 | 表级。ODS 表名为 `ods_cdc_{schema}__{table}_{instance}_{mode}` |
-| S3 / JDBC / API 的 S3 done 检测 | `{数仓表名}.ready` |
-| 所有集成的数仓表加载 | 数仓表名 |
-| JDBC 源表抽取 | `{数仓表名}.jdbc.extract` |
-| CDC 实例 Schema 的 S3 done 检测 | `{instance}.schema.ready` |
-| CDC 实例 Schema 加载 | `{instance}.schema` |
-| CDC binlog 的 S3 done 检测 | `{数仓表名}.binlog.ready`。此处数仓表名为 ODS（binlog）表 `ods_{schema}__{table}_{instance}_hi` |
-| CDC binlog 加载 | `{数仓表名}.binlog`。此处数仓表名同上 |
-| CDC 数仓加载 | 数仓表名 `ods_cdc_{schema}__{table}_{instance}_{mode}` |
+| S3 / API 不入湖 | `{数仓表名}.ready` |
+| JDBC 不入湖 | `{数仓表名}.ready` |
+| 入湖加载 DAG | 数仓表名。S3 / JDBC / API 入湖只登记这一条 |
+| CDC 入湖 Schema | `{instance}.schema`，含 done 检测、落地就绪与 schema 加载 |
+| CDC 入湖 binlog | ODS（binlog）表名，含 done 检测、落地就绪、binlog 演进与加载 |
+| CDC 入湖数仓 | 数仓表名 `ods_cdc_{schema}__{table}_{instance}_{mode}` |
 
-| 接入 | 入湖时登记 | 依赖 |
-| --- | --- | --- |
-| CDC | `{instance}.schema.ready` → `{instance}.schema` → `{binlog表}.binlog.ready` → `{binlog表}.binlog` → 数仓表名 | Schema done 就绪后做 schema 加载；表级 done 就绪后做 binlog 加载；每个 mode 一条数仓加载，依赖对应表的 binlog 加载 |
-| JDBC | `{数仓表名}.jdbc.extract` → `{数仓表名}.ready` → 数仓表名 | 抽取发布 done 后，done 就绪再入湖。加载任务先按已注册 Schema 自动建模，再加载 |
-| S3 / API | `{数仓表名}.ready` → 数仓表名 | done 就绪后入湖。加载任务先按已注册 Schema 自动建模，再加载 |
+| 接入 | 入湖时登记 | DAG 内任务 | 依赖 |
+| --- | --- | --- | --- |
+| CDC | `{instance}.schema` → `{binlog表}` → 数仓表名 | Schema：`read_s3_done` → `update_partition_ready` → `run_dbt_schema_load`；binlog：`read_s3_done` → `update_partition_ready` → `run_binlog_schema_evolve` → `run_dbt_binlog_load`；数仓：`run_ods_schema_evolve` → `run_dbt_ods_load` | 数仓 DAG 等待 Schema DAG 与对应 binlog DAG |
+| JDBC | 数仓表名 | `run_jdbc_sql` → `publish_done` → `update_partition_ready` → `run_dbt_ods_load` | 单 DAG 内顺序执行 |
+| S3 / API | 数仓表名 | `read_s3_done` → `update_partition_ready` → `run_dbt_ods_load` | 单 DAG 内顺序执行 |
 
-不入湖仍登记 `done_ready`，不登记入湖 DAG。CDC 不入湖登记 `{instance}.schema.ready` 与 `{binlog表}.binlog.ready`。JDBC 不入湖登记 `{数仓表名}.jdbc.extract` → `{数仓表名}.ready`。S3 / API 不入湖登记 `{数仓表名}.ready`。CDC 表级 DAG 按已接入表展开；新增 mode 增一条数仓加载 DAG，不改 binlog 加载 DAG。
+不入湖不登记入湖 DAG。CDC 不入湖登记 `{instance}.schema.ready` 与 `{binlog表}.binlog.ready`，任务均为 `read_s3_done` → `update_partition_ready`。JDBC 不入湖登记 `{数仓表名}.ready`，任务为 `run_jdbc_sql` → `publish_done` → `update_partition_ready`。S3 / API 不入湖登记 `{数仓表名}.ready`。CDC 表级 DAG 按已接入表展开；新增 mode 增一条数仓 DAG，不改 binlog DAG。Schema DAG 为实例级，同一实例共用一条。
 
 #### 5.2.9 入湖目标 catalog / schema
 
@@ -884,13 +897,13 @@ S3 / JDBC / API 的 `done_ready` 只读 S3 done，校验后回写落地就绪，
 
 其下为责任分区链路条：CDC 为 `Connector → Schema done → schema 加载 → 业务 done → 表级 done 就绪 → binlog 加载 → 数仓加载`；其它类型为 `采集/登记 → S3 done → done 就绪 → ODS`。每段独立状态，禁止合成。不入湖时链路止于 done 就绪，不展示入湖段。
 
-**抽取 Tab**（仅 JDBC）：展示接入模式、接入方式、JDBC 源、增量字段、最终抽取 SQL、路径。SQL 跨列换行。`incr` 同时展示当前分区注入后的 SQL，并说明 Airflow 按 `partition_key` 注入窗口。最近抽取取 `jdbc_extract` 最近运行；无运行显示「未开始」，禁止写死状态。
+**抽取 Tab**（仅 JDBC）：展示接入模式、接入方式、JDBC 源、增量字段、最终抽取 SQL、路径。SQL 跨列换行。`incr` 同时展示当前分区注入后的 SQL，并说明 Airflow 按 `partition_key` 注入窗口。最近抽取取该 JDBC DAG 最近运行；无运行显示「未开始」，禁止写死状态。
 
 **字段映射 Tab**（仅 JDBC）：只读展示源字段、源类型、输出字段名、输出类型。
 
 **落地 Tab**：预滤该任务的落地就绪表，复用 5.8。CDC 展示原表就绪列，落地就绪取目录 done 状态。
 
-**调度 Tab**：展示是否入湖、S3 源、调度频率、运行时间、`partition_key`。失败重跑按任务类型分行。下列该任务关联运行。列与 §5.10 调度运行列表相同：任务名主文为 Airflow 任务名；表级副文为 ODS 表名；CDC Schema 任务为实例级，副文为 `{instance}`。操作：查看运行。不提供触发补数，不提供编辑 DAG 代码。可改运行时间与各类型重跑，提交后由 Manager 更新已登记 DAG。频率创建后不可改。不入湖任务展示 `done_ready`；JDBC 不入湖同时展示 `jdbc_extract`。
+**调度 Tab**：展示是否入湖、S3 源、调度频率、运行时间、`partition_key`。失败重跑按 DAG类型分行，表头为 DAG类型。下列该任务已登记 DAG，读 `GET /api/v1/dags?job_id=`，不拉 DagRun。列：DAG 主文为 `dag_id`，表级副文为 ODS 表名，CDC Schema 任务副文为 `{instance}`；类型 `run_kind`；状态为运行 / 已暂停。操作仅「打开 Airflow」，`ops_url` 由后端返回 DAG 级 Grid 外链；为空则不渲染。查看运行、补数、Clear 在 Airflow 完成。不提供「查看运行」，不提供触发补数，不提供编辑 DAG 代码。可改运行时间与各类型重跑，提交后由 Manager 更新已登记 DAG。频率创建后不可改。入湖 CDC 展示 `schema_load` / `binlog_load` / `ods_load`；入湖 S3 / API / JDBC 展示 `ods_load`。不入湖展示 `done_ready`。待标注 / 待审批或尚未发布时列表为空，空态「无已登记 DAG」。
 
 **ODS（数仓）Tab**（仅 CDC，入湖任务）：对齐原 CDC 5.12，差异仅为加载走 Airflow、不出现 Dataphin。列表上方搜索源表名或 ODS 表名，旁注「匹配 N / 共 M 条配置」。主按钮「新建 ODS（数仓）」。列：源表、模式、目标库 `business_db`、主键、跟踪列、分区保留、启用、最近 evolve、更新、对应数仓表名 DAG、操作（编辑 / 删除）。空态「无 ODS（数仓）配置」并提供新建入口。同表同 mode 409。停用或移出源表前须先删除其数仓配置。
 
@@ -901,7 +914,7 @@ S3 / JDBC / API 的 `done_ready` 只读 S3 done，校验后回写落地就绪，
 **CDC 专有 Tab**：Connector / 表 / 接入队列 / Schema / 落地就绪对齐国内接入详情。CDC 是原控制台扩展，除下列变更外一一对齐原实现：
 
 - S3 数据源可配置，原为控制台后端固化。
-- Dataphin 任务切换为 Airflow。入湖调度 DAG 为 `{instance}.schema.ready` → `{instance}.schema` → `{binlog表}.binlog.ready` → `{binlog表}.binlog` → 数仓表名（可多 mode）。
+- Dataphin 任务切换为 Airflow。入湖调度 DAG 为 `{instance}.schema` → `{binlog表}` → 数仓表名（可多 mode）。
 - 入湖调度可配置不创建，只保留就绪检测任务。
 - 后端 CDC 就绪检测除变更任务状态外，还推送 S3 done。落地就绪用目录 done 文件状态表示；原就绪判定通过且推送成功后更新落地就绪。
 - 增加任务名 `{instance}.{schema}`。
@@ -1139,27 +1152,26 @@ Binlog 列：`connector_name`、`connector_role`、`binlog_file`、`binlog_pos`�
 
 标题「调度运行」。展示本服务已登记 DAG 的 Airflow 运行，不是 Airflow 全集群浏览器。
 
-**筛选**：开始–结束、类型、任务、DAG、运行状态（queued / running / success / failed）。
+**筛选**：开始–结束、接入类型、任务、DAG、运行状态（queued / running / success / failed）、类型。类型筛选项为 `done_ready` / `schema_load` / `binlog_load` / `ods_load`。
 
 | 列 | 内容 |
 | --- | --- |
-| 任务名 | 主文 Airflow 任务名。表级任务副文为 ODS 表名。CDC Schema 任务是实例级任务，副文为 `{instance}` |
+| DAG | 主文 `dag_id`。表级任务副文为 ODS 表名。CDC Schema 任务是实例级任务，副文为 `{instance}` |
 | 运行 | `run_id` |
 | 责任分区 | `partition_key` → 分区时区窗口 |
-| 类型 | `done_ready` / `schema_load` / `binlog_load` / `ods_load` / `jdbc_extract` |
+| 类型 | `done_ready` / `schema_load` / `binlog_load` / `ods_load` |
 | 状态 | 色 + 文案 |
 | 开始 / 结束 | 分区时区 |
 | 操作 | 详情、打开 Airflow（`ops_url` 由后端返回，前端禁止硬编码域名） |
 
-任务类型：
+DAG类型：
 
 | `run_kind` | 覆盖范围 | DAG 命名 |
 | --- | --- | --- |
-| `done_ready` | 读取 done 并回写落地就绪，供下游依赖 | CDC Schema：`{instance}.schema.ready`；CDC 表：`{binlog表}.binlog.ready`；其它：`{数仓表名}.ready` |
-| `schema_load` | CDC Schema 采集 | `{instance}.schema`，依赖 `{instance}.schema.ready` |
-| `binlog_load` | 表级 Landing → ODS（binlog） | `{binlog表}.binlog`，依赖该表 `{binlog表}.binlog.ready` |
-| `ods_load` | S3 / JDBC / API 入湖（先按已注册 Schema 自动建模）；CDC 数仓加载，一 mode 一条 | 非 CDC：数仓表名，依赖 `{数仓表名}.ready`；CDC：数仓表名，依赖该表 `{binlog表}.binlog` |
-| `jdbc_extract` | JDBC → S3 抽取 | `{数仓表名}.jdbc.extract` |
+| `done_ready` | 不入湖：读取 done 并回写落地就绪。JDBC 不入湖同时抽取并发布 done | CDC Schema：`{instance}.schema.ready`；CDC 表：`{binlog表}.binlog.ready`；S3 / API / JDBC：`{数仓表名}.ready` |
+| `schema_load` | CDC 入湖 Schema：done 就绪后采集 | `{instance}.schema` |
+| `binlog_load` | CDC 入湖表级：done 就绪后演进并加载 ODS（binlog） | `{binlog表}` |
+| `ods_load` | 入湖加载。S3 / API：done 就绪后建模加载；JDBC：抽取、发布 done、就绪后建模加载；CDC 数仓：先 `run_ods_schema_evolve` 再 `run_dbt_ods_load`，一 mode 一条 | 数仓表名。CDC 数仓 DAG 依赖 `{instance}.schema` 与对应 `{binlog表}` |
 
 **运行详情**：DagRun 状态、conf 中的 `partition_key`；CDC 同时展示 `hour` 与 `schema_hour`（可与业务小时不同）。Task 列表（task_id、状态、try、起止、日志外链）。失败 Task 展示错误摘要，并展示该 run 的 try 次数是否已用尽配置的失败重跑。不提供「按该分区补数」。失败重跑由 Airflow 按任务配置自动执行，控制台不提供手工 Clear。
 
@@ -1489,12 +1501,12 @@ S3 / API：以最近分区 done + ODS 运行展示，不虚构 Connector 状态
 | --- | --- |
 | 新建接入 | CDC / S3 / JDBC / API 均可提交；CDC 走选表；入湖时 ODS 目标必填；S3 / API 不出现 Connector |
 | CDC S3 源 | CDC 新建须选择已登记 S3 源；默认本区 Landing |
-| 不入湖 | 勾选后仍创建 `done_ready` 做跨区就绪对账；CDC 不创建 `schema_load` / `binlog_load` / `ods_load`；S3 / API 不创建 `ods_load`；JDBC 仍创建 `jdbc_extract` |
+| 不入湖 | 四类均创建 `done_ready`，不创建入湖 DAG |
 | 任务名 | S3 / JDBC / API 无任务名输入，提交后任务名等于数仓 ODS 表名；CDC 任务名为 `{instance}.{schema}` |
 | Airflow 命名 | DAG id 符合 §5.2.8；调度运行列表副文展示新 DAG id |
-| done 就绪 | 四类接入均创建 `done_ready`。入湖时下游加载依赖其成功。CDC 原就绪判定通过后推送 done，推送成功更新落地就绪 |
+| done 就绪 | 不入湖由就绪 DAG 完成。入湖由合并 DAG 内的 done 检测与落地就绪任务完成。CDC 原就绪判定通过后推送 done，推送成功更新落地就绪 |
 | 分类型重跑 | 同一接入的频率与运行时间一致；各 `run_kind` 的重跑次数与间隔可不同 |
-| CDC 数仓 | 入湖 CDC 可为一表配置多个 mode；每个 mode 一条数仓表名 DAG；binlog 加载为 `{binlog表}.binlog` |
+| CDC 数仓 | 入湖 CDC 可为一表配置多个 mode；每个 mode 一条数仓表名 DAG；binlog 加载为 `{binlog表}` |
 | 管理接入表 | 已接入 / 排队中不可再勾；可手工应用表名；入湖时待添加表可配 ODS（数仓）；提交加入队列 |
 | 新建 ODS（数仓） | 可一次多表创建；已配置模式不可再选；编辑 / 删除对齐原 CDC；无 Dataphin 就绪列 |
 | S3 区域 | 本区任务只能选本区 Bucket；跨区传输只能选指定区域 Bucket；默认 Landing 必须是本区源 |
@@ -1508,7 +1520,8 @@ S3 / API：以最近分区 done + ODS 运行展示，不虚构 Connector 状态
 | 自动建模 | 入湖 `ods_load` 按已注册 Schema 建表或加列；仓内结构其它（ODS）Tab 可查看建模状态与列 |
 | 仓内结构 | Tab 为 CDC（Binlog）/ CDC（ODS）/ 其它（ODS）。CDC（Binlog）与 CDC（ODS）的实例、库必选，点查询才过滤；建模列为已建模 / 未建模 |
 | 落地就绪 Tab | 标签为 CDC 表就绪 / CDC Schema 就绪 / 其它就绪 |
-| 调度任务名 | 主文为 Airflow 任务名。表级副文为 ODS 表名。CDC Schema 任务为实例级，副文为 `{instance}` |
+| 调度任务名 | 调度 Tab 与调度运行列表主文为 `dag_id`。表级副文为 ODS 表名。CDC Schema 任务为实例级，副文为 `{instance}` |
+| 调度 Tab | 只展示已登记 DAG，不展示 DagRun。操作仅打开 Airflow。查看运行与补数在 Airflow 完成 |
 | API Schema | 未解析路径不得提交；数据集只读且只能由路径解析；未登记至少 1 列 Schema 不得提交 |
 | 路径 | JDBC / API / Crawler 路径含 `incr|full`；S3 / API 可填分区路径并按样例自动选择频率；解析后接入方式独立展示；`partition_key` 随调度频率变化 |
 | 周调度 | 可选 weekly，须配置星期与时刻；周 `partition_key` 为当周周一 `yyyyMMdd` |
@@ -1518,12 +1531,12 @@ S3 / API：以最近分区 done + ODS 运行展示，不虚构 Connector 状态
 | 湖仓引擎 | 未配置湖仓引擎时 Parquet Schema 解析失败并提示 |
 | JDBC 多账号 | 同一 JDBC 实例可建两个不同 user 的源，探测与接入互不影响 |
 | S3 源登记 | 数据源可新建 / 编辑 / 探测 / 删除 S3 源；四类接入只能选择已登记源，不能手填 bucket |
-| 调度重跑 | 四类接入的频率与运行时间作用于全部 Airflow DAG；失败重跑按任务类型配置；失败 run 详情可见 try 与该类型配置次数 |
+| 调度重跑 | 四类接入的频率与运行时间作用于全部 Airflow DAG；失败重跑按 DAG类型配置；失败 run 详情可见 try 与该类型配置次数 |
 | 列表双状态 | 运行状态与上一分区落地分列；CDC Schema Sink 失败不把运行打成失败 |
 | CDC 启用 | 已停用库启用须重新选表；实例与库名锁定 |
 | 落地就绪 | CDC 表就绪 / Schema 就绪保留原 Signal 列，落地就绪显示目录 done 状态；其它就绪缺 done 显示等待或缺失，不显示空分区成功 |
 | CDC 入湖 | Schema done 缺失或未核验时，ODS 不得显示成功 |
-| 调度运行 | 类型含 `done_ready` / `schema_load` / `binlog_load` / `ods_load` / `jdbc_extract`；列表表头为任务名；能看到 `partition_key`、CDC `hour` / `schema_hour`、状态、Airflow 外链。调度 Tab 与运行详情不提供触发补数 |
+| 调度运行 | 类型筛选项为 `done_ready` / `schema_load` / `binlog_load` / `ods_load`；列表表头为 DAG；能看到 `partition_key`、CDC `hour` / `schema_hour`、状态、Airflow 外链。调度 Tab 不提供查看运行与触发补数，运行详情不提供触发补数 |
 | CDC 表初始化 | 详情右上角无「触发初始化」；表 Tab 可勾选源表后批量触发，行内仍可单表触发；列表「更多」的触发初始化须确认后入队；队列中的表不可再触发 |
 | 接入排版 | S3 / JDBC / API 新建按数据源、数据集、调度分段；JDBC 步骤 1 另有基础信息。不入湖在调度配置；三列对齐，接入路径与抽取 SQL 跨列 |
 | 接入筛选 | 选定类型后数据源下拉只保留对应源；换类型清空不匹配的数据源 |
