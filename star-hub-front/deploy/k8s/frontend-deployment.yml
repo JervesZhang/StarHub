@@ -1,0 +1,92 @@
+# CDC 前端 Deployment 与 Service。
+# Jenkins 使用 envsubst 替换 IMAGE_FULL、IMAGE_TAG、NAMESPACE、REPLICAS。
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: rootdata-cdc-frontend
+  namespace: ${NAMESPACE}
+  labels:
+    app: rootdata-cdc-frontend
+    app.kubernetes.io/name: rootdata-cdc-frontend
+    app.kubernetes.io/component: frontend
+spec:
+  replicas: ${REPLICAS}
+  progressDeadlineSeconds: 300
+  selector:
+    matchLabels:
+      app: rootdata-cdc-frontend
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxSurge: 1
+      maxUnavailable: 0
+  template:
+    metadata:
+      labels:
+        app: rootdata-cdc-frontend
+        app.kubernetes.io/name: rootdata-cdc-frontend
+        app.kubernetes.io/component: frontend
+      annotations:
+        rootdata.io/image-tag: "${IMAGE_TAG}"
+    spec:
+      containers:
+        - name: rootdata-cdc-frontend
+          image: ${IMAGE_FULL}
+          imagePullPolicy: IfNotPresent
+          ports:
+            - name: http
+              containerPort: 80
+              protocol: TCP
+          env:
+            - name: TZ
+              value: Asia/Shanghai
+          resources:
+            requests:
+              cpu: 50m
+              memory: 64Mi
+            limits:
+              cpu: 200m
+              memory: 128Mi
+          startupProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            periodSeconds: 2
+            timeoutSeconds: 1
+            failureThreshold: 15
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            periodSeconds: 5
+            timeoutSeconds: 3
+            failureThreshold: 3
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            periodSeconds: 10
+            timeoutSeconds: 3
+            failureThreshold: 3
+      imagePullSecrets:
+        - name: acr-secret
+
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: rootdata-cdc-frontend-service
+  namespace: ${NAMESPACE}
+  labels:
+    app: rootdata-cdc-frontend
+    app.kubernetes.io/name: rootdata-cdc-frontend
+    app.kubernetes.io/component: frontend
+spec:
+  type: ClusterIP
+  selector:
+    app: rootdata-cdc-frontend
+  ports:
+    - name: http
+      protocol: TCP
+      port: 80
+      targetPort: http

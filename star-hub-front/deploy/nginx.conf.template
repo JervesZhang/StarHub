@@ -1,0 +1,69 @@
+server {
+    listen 80;
+    server_name _;
+
+    root /usr/share/nginx/html;
+    absolute_redirect off;
+
+    gzip on;
+    gzip_min_length 1024;
+    gzip_types text/plain text/css application/json application/javascript image/svg+xml text/xml application/xml;
+
+    # K8s 探针只检查静态服务，不依赖前端路由或后端 API。
+    location = /healthz {
+        access_log off;
+        add_header Cache-Control "no-store" always;
+        default_type text/plain;
+        return 200 "ok\n";
+    }
+
+    # CDC 后端不在 ACK：通过前端 Nginx 同源代理，避免浏览器 CORS。
+    # proxy_pass 末尾 / 会移除 /cdc-api/ 前缀。
+    location = /cdc-api {
+        return 308 /cdc-api/;
+    }
+
+    location ^~ /cdc-api/ {
+        proxy_http_version 1.1;
+        proxy_ssl_server_name on;
+        proxy_ssl_name {{CDC_API_HOST}};
+
+        proxy_set_header Host {{CDC_API_HOST}};
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Host $host;
+        proxy_set_header X-Forwarded-Proto https;
+        proxy_set_header X-Forwarded-Prefix /cdc-api;
+        proxy_set_header Connection "";
+
+        proxy_connect_timeout 10s;
+        proxy_send_timeout 960s;
+        proxy_read_timeout 960s;
+
+        proxy_redirect {{CDC_API_UPSTREAM}}/ /cdc-api/;
+        proxy_cookie_domain {{CDC_API_HOST}} $host;
+        proxy_pass {{CDC_API_UPSTREAM}}/;
+    }
+
+    # 统一补齐尾部斜杠，避免相对路径与 Router base 不一致。
+    location = {{BASE_PATH_NO_TRAILING_SLASH}} {
+        return 301 {{BASE_PATH}};
+    }
+
+    # 带内容哈希的静态资源长期缓存；不存在时直接 404，避免返回 HTML。
+    location ^~ {{BASE_PATH}}assets/ {
+        add_header Cache-Control "public, max-age=31536000, immutable" always;
+        try_files $uri =404;
+    }
+
+    # 入口文件不缓存，发布后及时切换到新资源。
+    location = {{BASE_PATH}}index.html {
+        add_header Cache-Control "no-cache, no-store, must-revalidate" always;
+    }
+
+    # History 路由未命中文件时回退到应用入口。
+    location {{BASE_PATH}} {
+        add_header Cache-Control "no-cache, no-store, must-revalidate" always;
+        try_files $uri $uri/ {{BASE_PATH}}index.html;
+    }
+}

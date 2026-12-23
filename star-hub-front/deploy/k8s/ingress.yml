@@ -1,0 +1,35 @@
+# CDC 同域路径路由。
+# /cdc → 前端；/cdc-api → 前端 Nginx，再反向代理到 ACK 外部的 CDC 后端。
+# HTTPS 证书由集群 AlbConfig 统一管理。
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: rootdata-cdc
+  namespace: ${NAMESPACE}
+  labels:
+    app: rootdata-cdc
+    app.kubernetes.io/name: rootdata-cdc
+  annotations:
+    alb.ingress.kubernetes.io/ssl-redirect: 'true'
+    alb.ingress.kubernetes.io/listen-ports: '[{"HTTP":80},{"HTTPS":443}]'
+spec:
+  ingressClassName: alb
+  rules:
+    - host: ${HOST}
+      http:
+        paths:
+          - path: /cdc-api
+            pathType: Prefix
+            backend:
+              service:
+                name: rootdata-cdc-frontend-service
+                port:
+                  number: 80
+
+          - path: /cdc
+            pathType: Prefix
+            backend:
+              service:
+                name: rootdata-cdc-frontend-service
+                port:
+                  number: 80
