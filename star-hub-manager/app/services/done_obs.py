@@ -1,0 +1,353 @@
+"""S3 done.json 观测与 CDC 就绪通过后推送。"""
+
+from __future__ import annotations
+
+import logging
+from datetime import datetime, timedelta
+from typing import Any
+
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from app.config import get_settings
+from app.models import CdcPartitionReadiness, CdcSchema, CdcSchemaReadiness, CdcTable, HubDoneObservation, HubJob
+from app.serialize import dt_iso
+from app.services.s3_client import get_json, list_keys, put_json
+from app.services.s3_path import cdc_data_prefix, cdc_schema_prefix, done_key
+from app.services.s3_sources import default_landing, get_source
+from app.soft_delete import not_deleted
+from app.templating import topic_name
+from app.tz import hour_end_utc_naive, now_utc_naive, partition_tz_name, previous_partition_hour_key
+
+LOG = logging.getLogger("star-hub-manager.done")
+
+
+def _job_source(db: Session, job: HubJob | None):
+    if job and job.s3_source:
+        return get_source(db, job.s3_source)
+    landing = default_landing(db)
+    if landing is None:
+        raise ValueError("no default landing S3 source")
+    return landing
+
+
+def _status_for_missing(partition_key: str, hourly: bool) -> str:
+    timeout = get_settings().done_wait_timeout_sec
+    now = now_utc_naive()
+    if hourly and len(partition_key) == 10:
+        end = hour_end_utc_naive(partition_key)
+    else:
+        end = now
+    if now < end:
+        return "not_applicable"
+    if now <= end + timedelta(seconds=timeout):
+        return "waiting"
+    return "missing"
+
+
+def _validate_done(payload: dict[str, Any], partition_key: str) -> tuple[str, str]:
+    tz = str(payload.get("timezone") or "")
+    if tz and tz != partition_tz_name():
+        return "invalid", f"timezone mismatch: {tz}"
+    pk = str(payload.get("partition_key") or payload.get("hour") or "")
+    if pk and pk != partition_key and pk != f"hr={partition_key}":
+        return "invalid", f"partition_key mismatch: {pk}"
+    file_count = payload.get("file_count")
+    if file_count is None:
+        return "invalid", "file_count missing"
+    try:
+        n = int(file_count)
+    except (TypeError, ValueError):
+        return "invalid", "file_count invalid"
+    if n == 0:
+        return "empty_valid", "empty partition"
+    return "valid", "ok"
+
+
+def observe_key(
+    db: Session,
+    *,
+    job: HubJob | None,
+    job_id: str,
+    kind: str,
+    ingest_type: str,
+    instance: str | None,
+    schema: str | None,
+    table: str,
+    partition_key: str,
+    prefix: str,
+    hourly: bool = True,
+) -> dict[str, Any]:
+    source = _job_source(db, job)
+    key = done_key(prefix, partition_key, hourly=hourly)
+    now = now_utc_naive()
+    payload = None
+    etag = None
+    status = "waiting"
+    message = ""
+    try:
+        payload, etag = get_json(source, key)
+    except Exception as exc:
+        status = "invalid"
+        message = str(exc)
+        payload = None
+    if payload is None and status != "invalid":
+        status = _status_for_missing(partition_key, hourly)
+        message = "done.json not found"
+    elif payload is not None:
+        status, message = _validate_done(payload, partition_key)
+    row = db.scalar(
+        select(HubDoneObservation).where(
+            HubDoneObservation.job_id == job_id,
+            HubDoneObservation.kind == kind,
+            HubDoneObservation.partition_key == partition_key,
+            HubDoneObservation.table_name == (table or ""),
+        )
+    )
+    values = dict(
+        ingest_type=ingest_type,
+        instance_name=instance,
+        schema_name=schema,
+        status=status,
+        bucket=source.bucket,
+        object_key=key,
+        revision=int(payload.get("revision") or 1) if payload else None,
+        file_count=int(payload["file_count"]) if payload and payload.get("file_count") is not None else None,
+        total_bytes=int(payload["total_bytes"]) if payload and payload.get("total_bytes") is not None else None,
+        timezone=str(payload.get("timezone") or partition_tz_name()) if payload else partition_tz_name(),
+        etag=etag,
+        message=message,
+        observed_at=now,
+    )
+    if row is None:
+        row = HubDoneObservation(
+            job_id=job_id,
+            kind=kind,
+            table_name=table or "",
+            partition_key=partition_key,
+            **values,
+        )
+        db.add(row)
+    else:
+        if row.etag and etag and row.etag != etag and row.status in ("valid", "empty_valid"):
+            values["status"] = "invalid"
+            values["message"] = "etag changed after observation"
+        for k, v in values.items():
+            setattr(row, k, v)
+    db.flush()
+    return observation_out(row)
+
+
+def observation_out(row: HubDoneObservation) -> dict[str, Any]:
+    return {
+        "job_id": row.job_id,
+        "kind": row.kind,
+        "ingest_type": row.ingest_type,
+        "instance": row.instance_name,
+        "schema": row.schema_name,
+        "table": row.table_name,
+        "partition_key": row.partition_key,
+        "status": row.status,
+        "bucket": row.bucket,
+        "key": row.object_key,
+        "revision": row.revision,
+        "file_count": row.file_count,
+        "total_bytes": row.total_bytes,
+        "completed_at": dt_iso(row.completed_at),
+        "timezone": row.timezone,
+        "etag": row.etag,
+        "message": row.message,
+        "dag_id": row.dag_id,
+        "run_id": row.run_id,
+        "observed_at": dt_iso(row.observed_at),
+    }
+
+
+def publish_cdc_table_done(db: Session, instance: str, schema: str, table: str, hour: str) -> None:
+    """原 Signal 判定通过后写业务目录 done.json。失败只记日志，不伪造落地。"""
+    job_id = f"{instance}.{schema}"
+    job = db.scalar(select(HubJob).where(HubJob.job_id == job_id, not_deleted(HubJob)))
+    try:
+        source = _job_source(db, job)
+        topic = topic_name(instance, schema, table)
+        prefix = cdc_data_prefix(get_settings().workspace_name, instance, schema, topic)
+        key = done_key(prefix, hour, hourly=True)
+        objects = list_keys(source, prefix + f"hr={hour}/")
+        files = [o for o in objects if not str(o.get("Key", "")).endswith("done.json")]
+        payload = {
+            "partition_key": hour,
+            "timezone": partition_tz_name(),
+            "revision": 1,
+            "file_count": len(files),
+            "total_bytes": sum(int(o.get("Size") or 0) for o in files),
+            "completed_at": datetime.utcnow().isoformat() + "Z",
+            "producer": "star-hub-manager",
+        }
+        existing, _ = get_json(source, key)
+        if existing:
+            payload["revision"] = int(existing.get("revision") or 1)
+        put_json(source, key, payload)
+        observe_key(
+            db,
+            job=job,
+            job_id=job_id,
+            kind="data",
+            ingest_type="cdc",
+            instance=instance,
+            schema=schema,
+            table=table,
+            partition_key=hour,
+            prefix=prefix,
+            hourly=True,
+        )
+    except Exception:
+        LOG.exception("publish CDC table done failed %s.%s.%s %s", instance, schema, table, hour)
+
+
+def publish_cdc_schema_done(db: Session, instance: str, hour: str) -> None:
+    try:
+        job = None
+        source = _job_source(db, job)
+        prefix = cdc_schema_prefix(get_settings().workspace_name, instance)
+        key = done_key(prefix, hour, hourly=True)
+        objects = list_keys(source, prefix + f"hr={hour}/")
+        files = [o for o in objects if not str(o.get("Key", "")).endswith("done.json")]
+        payload = {
+            "partition_key": hour,
+            "timezone": partition_tz_name(),
+            "revision": 1,
+            "file_count": len(files),
+            "total_bytes": sum(int(o.get("Size") or 0) for o in files),
+            "completed_at": datetime.utcnow().isoformat() + "Z",
+            "producer": "star-hub-manager",
+        }
+        put_json(source, key, payload)
+        observe_key(
+            db,
+            job=job,
+            job_id=f"{instance}.schema",
+            kind="schema",
+            ingest_type="cdc",
+            instance=instance,
+            schema=None,
+            table="",
+            partition_key=hour,
+            prefix=prefix,
+            hourly=True,
+        )
+    except Exception:
+        LOG.exception("publish CDC schema done failed %s %s", instance, hour)
+
+
+def after_table_eval(db: Session, payloads: list[dict[str, Any]]) -> None:
+    for row in payloads:
+        if int(row.get("landing_ready") or 0) != 1:
+            continue
+        publish_cdc_table_done(
+            db,
+            row["src_instance"],
+            row["src_schema"],
+            row["src_table"],
+            row["biz_hour_key"],
+        )
+
+
+def after_schema_eval(db: Session, instance: str, hour: str, is_ready: int) -> None:
+    if int(is_ready) == 1:
+        publish_cdc_schema_done(db, instance, hour)
+
+
+def query_done(
+    db: Session,
+    *,
+    from_partition: str | None,
+    to_partition: str | None,
+    kind: str | None,
+    job_id: str | None,
+    instance: str | None,
+    schema: str | None,
+    table: str | None,
+    status: str | None,
+) -> list[dict[str, Any]]:
+    q = select(HubDoneObservation)
+    if from_partition:
+        q = q.where(HubDoneObservation.partition_key >= from_partition)
+    if to_partition:
+        q = q.where(HubDoneObservation.partition_key <= to_partition)
+    if kind:
+        q = q.where(HubDoneObservation.kind == kind)
+    if job_id:
+        q = q.where(HubDoneObservation.job_id == job_id)
+    if instance:
+        q = q.where(HubDoneObservation.instance_name == instance)
+    if schema:
+        q = q.where(HubDoneObservation.schema_name == schema)
+    if table:
+        q = q.where(HubDoneObservation.table_name == table)
+    if status:
+        q = q.where(HubDoneObservation.status == status)
+    rows = db.scalars(q.order_by(HubDoneObservation.partition_key.desc())).all()
+    return [observation_out(r) for r in rows]
+
+
+def refresh_done(db: Session, job_id: str | None = None) -> int:
+    """只读 S3 并校验，不写 done。"""
+    jobs = db.scalars(select(HubJob).where(not_deleted(HubJob), HubJob.enabled == 1)).all()
+    n = 0
+    hour = previous_partition_hour_key()
+    for job in jobs:
+        if job_id and job.job_id != job_id:
+            continue
+        landing = job.landing_json or {}
+        path = landing.get("path") or ""
+        hourly = (job.schedule_json or {}).get("frequency", "hourly") == "hourly"
+        part = hour if hourly else hour[:8]
+        observe_key(
+            db,
+            job=job,
+            job_id=job.job_id,
+            kind="data",
+            ingest_type=job.ingest_type,
+            instance=job.source_ref if job.ingest_type == "cdc" else None,
+            schema=job.schema_name,
+            table=job.table_name or "",
+            partition_key=part,
+            prefix=path or "",
+            hourly=hourly,
+        )
+        n += 1
+    return n
+
+
+def overlay_cdc_readiness(db: Session, items: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """CDC 落地就绪展示改为目录 done 状态。"""
+    for item in items:
+        job_id = f"{item.get('src_instance')}.{item.get('src_schema')}"
+        row = db.scalar(
+            select(HubDoneObservation).where(
+                HubDoneObservation.job_id == job_id,
+                HubDoneObservation.kind == "data",
+                HubDoneObservation.table_name == (item.get("src_table") or ""),
+                HubDoneObservation.partition_key == item.get("biz_hour_key"),
+            )
+        )
+        item["done_status"] = row.status if row else "waiting"
+        item["landing_ready"] = 1 if row and row.status in ("valid", "empty_valid") else 0
+    return items
+
+
+def overlay_cdc_schema_readiness(db: Session, items: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """CDC Schema 落地就绪展示改为 Schema 目录 done 状态。"""
+    for item in items:
+        instance = item.get("src_instance") or ""
+        row = db.scalar(
+            select(HubDoneObservation).where(
+                HubDoneObservation.job_id == f"{instance}.schema",
+                HubDoneObservation.kind == "schema",
+                HubDoneObservation.table_name == "",
+                HubDoneObservation.partition_key == item.get("biz_hour_key"),
+            )
+        )
+        item["done_status"] = row.status if row else "waiting"
+        item["landing_ready"] = 1 if row and row.status in ("valid", "empty_valid") else 0
+    return items
