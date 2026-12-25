@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>StarHub 控制台 · 前端 PRD v2.21</title>
+  <title>StarHub 控制台 · 前端 PRD v2.32</title>
   <style>
     :root {
       --brand: #1f7a4d; --brand-soft: #e7f4ec; --sidebar: #f4f6f5; --page: #f5f7f6;
@@ -79,7 +79,7 @@
     .toolbar .hint { white-space: nowrap; }
     .toolbar .btn { margin-left: auto; }
     tbody tr:hover td { background: #f7fbf8; }
-    .pipe { display: grid; grid-template-columns: repeat(auto-fit, minmax(148px, 1fr)); gap: 8px; margin: 8px 0 16px; }
+    .pipe { display: grid; grid-template-columns: repeat(auto-fit, minmax(108px, 1fr)); gap: 8px; margin: 0 0 12px; }
     .pipe .step { flex: none; min-width: 0; }
     button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible { outline: 2px solid var(--brand); outline-offset: 1px; }
     @media (max-width: 1100px) { .form-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
@@ -153,6 +153,9 @@
     .menu button { display: block; width: 100%; text-align: left; border: 0; background: none; padding: 8px 14px; cursor: pointer; }
     .menu button:hover { background: var(--brand-soft); }
     .menu button.bad { color: #b91c1c; }
+    .menu .user-region { padding: 8px 14px; display: flex; flex-direction: column; gap: 4px; }
+    .menu .user-region span { font-size: 12px; color: var(--muted); }
+    .menu .user-region select { width: 100%; height: 28px; border: 1px solid var(--line); border-radius: 4px; padding: 0 8px; background: #fff; }
     .toast { position: fixed; bottom: 24px; left: 50%; transform: translateX(-50%); background: #1a1a1a; color: #fff; padding: 8px 16px; border-radius: 6px; z-index: 80; display: none; font-size: 13px; max-width: min(560px, calc(100vw - 32px)); text-align: center; }
     .toast.show { display: block; }
     .pre { background: #fafafa; border: 1px solid var(--line); padding: 10px; border-radius: 6px; white-space: pre-wrap; overflow: auto; font-family: ui-monospace, Consolas, monospace; font-size: 12px; max-width: 100%; }
@@ -176,8 +179,9 @@
     .source-mode input:checked + span { color: #fff; background: var(--brand); border-color: var(--brand); }
     .source-mode-info { display: flex; gap: 12px; margin-top: 8px; padding: 16px 24px; border: 1px solid #91caff; border-radius: 4px; background: #e6f4ff; }
     .source-mode-info > span { color: var(--info); font-size: 22px; }
-    .pipe .step { background: #fff; border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; }
+    .pipe .step { background: #fff; border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; }
     .pipe .step .k { font-size: 12px; color: var(--muted); }
+    .pipe .step .t1 { font-size: 14px; font-weight: 700; line-height: 1.35; }
     .diff td.add, .diff tr.add td { background: #ecfdf5; } .diff td.chg { background: #fff7ed; }
     .hidden { display: none; }
     .tab.dis { opacity: .45; cursor: not-allowed; }
@@ -221,7 +225,7 @@
 
 <script>
 const TZ = "Asia/Singapore";
-const REGION = "singapore";
+let REGION = "singapore";
 const LOCAL_S3_REGION = "ap-southeast-1";
 const ENV = "prod";
 const HOUR = "2026122110";
@@ -232,7 +236,6 @@ const NAV = [
   { g: "接入", items: [["console","控制台"],["sources","数据源"],["jobs","接入任务"]] },
   { g: "运行", items: [["connectors","CDC Connector"],["offsets","CDC 消费延迟"],["readiness","落地就绪"],["runs","调度运行"],["alerts","告警通知"]] },
   { g: "Schema", items: [["sch-mysql","CDC 源表结构"],["sch-hist","CDC 变更历史"],["sch-wh","仓内结构"]] },
-  { g: "治理", items: [["classify","分级分类标注"]] },
   { g: "系统", items: [["approvals","操作审批"],["roleAccess","角色与权限",true],["audit","审计日志"],["health","服务健康"],["sqlEngine","湖仓引擎",true],["templates","CDC Connector 模板"]] },
 ];
 const SQL_ENGINE = { type: "databricks_warehouse", url: "https://dbc-sg.cloud.databricks.com", warehouse: "wh-sg-schema", configured: true };
@@ -240,17 +243,17 @@ const INST = [
   { name: "mysql_sg_a", host: "10.20.1.12", port: 3306, user: "cdc", schemas: 2, tables: 5, updated: "2026-12-21 10:12:08" },
   { name: "mysql_sg_b", host: "10.20.1.18", port: 3306, user: "cdc", schemas: 1, tables: 2, updated: "2026-12-21 09:40:11" },
 ];
-const JDBC_INST = [
-  { name: "mysql_sg_order", engine: "mysql", host: "10.20.1.30", port: 3306, sources: 2, updated: "2026-12-21 09:18:00" },
-  { name: "sr_sg_dw", engine: "starrocks", host: "10.20.8.10", port: 9030, sources: 1, updated: "2026-12-20 18:02:00" },
+const DC_LIST = [
+  { region: "singapore", name: "新加坡", manager: "sg-manager" },
+  { region: "us-east", name: "美东", manager: "us-manager" },
+  { region: "eu", name: "欧盟", manager: "eu-manager" },
 ];
 const JDBC = [
-  { name: "mysql_order_etl", instance: "mysql_sg_order", engine: "mysql", host: "10.20.1.30", port: 3306, db: "order", user: "etl_rw", jobs: 1, updated: "2026-12-21 09:18:00" },
-  { name: "mysql_order_ro", instance: "mysql_sg_order", engine: "mysql", host: "10.20.1.30", port: 3306, db: "order", user: "etl_ro", jobs: 0, updated: "2026-12-21 09:20:00" },
-  { name: "sr_ads_etl", instance: "sr_sg_dw", engine: "starrocks", host: "10.20.8.10", port: 9030, db: "ads", user: "etl", jobs: 0, updated: "2026-12-20 18:02:00" },
+  { region: "us-east", name: "us-east", engine: "starrocks", host: "10.30.8.10", port: 9030, db: "pub", user: "lake_ro", jobs: 2, updated: "2026-12-21 09:18:00" },
+  { region: "eu", name: "eu", engine: "starrocks", host: "10.40.8.10", port: 9030, db: "pub", user: "lake_ro", jobs: 0, updated: "2026-12-20 18:02:00" },
 ];
 const JDBC_TABLES = {
-  mysql_order_etl: { order: [{ name: "orders", pk: "order_id", cols: [
+  "us-east": { pub: [{ name: "orders", pk: "order_id", cols: [
     { src: "order_id", type: "bigint", out: "order_id", expr: false },
     { src: "status", type: "varchar", out: "status", expr: false },
     { src: "updated_at", type: "datetime", out: "updated_at", expr: false },
@@ -260,31 +263,25 @@ const JDBC_TABLES = {
     { src: "sku", type: "varchar", out: "sku", expr: false },
     { src: "updated_at", type: "datetime", out: "updated_at", expr: false },
   ]}] },
-  mysql_order_ro: { order: [{ name: "orders", pk: "order_id", cols: [
-    { src: "order_id", type: "bigint", out: "order_id", expr: false },
-    { src: "status", type: "varchar", out: "status", expr: false },
-  ]}] },
-  sr_ads_etl: { ads: [{ name: "order_cur", pk: "order_id", cols: [
+  eu: { pub: [{ name: "orders", pk: "order_id", cols: [
     { src: "order_id", type: "bigint", out: "order_id", expr: false },
     { src: "status", type: "varchar", out: "status", expr: false },
     { src: "updated_at", type: "datetime", out: "updated_at", expr: false },
   ]}] },
 };
 let S3SRC = [
-  { name: "sg_landing", region: "ap-southeast-1", bucket: "starhub-sg-prod", auth: "iam_role", role: "arn:aws:iam::111122223333:role/starhub-sg-landing", owner: "111122223333", kms: "", landing: true, jobs: 4, updated: "2026-12-21 09:00:00" },
-  { name: "cs_partner_s3", region: "ap-southeast-1", bucket: "partner-cs-sg", auth: "iam_role", role: "arn:aws:iam::444455556666:role/starhub-read-partner", owner: "444455556666", kms: "", landing: false, jobs: 1, updated: "2026-12-10 11:00:00" },
-  { name: "us_east_landing", region: "us-east-1", bucket: "starhub-use1-xfer", auth: "iam_role", role: "arn:aws:iam::111122223333:role/starhub-use1-xfer", owner: "111122223333", kms: "", landing: false, jobs: 1, updated: "2026-12-21 09:10:00" },
+  { name: "sg_landing", region: "ap-southeast-1", bucket: "starhub-sg-prod", auth: "iam_role", role: "arn:aws:iam::111122223333:role/starhub-sg-landing", owner: "111122223333", kms: "", landing: true, jobs: 6, updated: "2026-12-21 09:00:00" },
 ];
 let JOBS = [
   { id: "cdc_orders", name: "mysql_sg_a.orders", type: "cdc", obj: "mysql_sg_a.orders", inst: "mysql_sg_a", schema: "orders", n: 3, enabled: true, run: "运行中", done: "valid", ods: 3, s3Source: "sg_landing", createLake: true, freq: "hourly", runAt: "05", retries: 3, retryDelay: 300, retryByKind: { schema_load: { retries: 3, delay: 300 }, binlog_load: { retries: 3, delay: 300 }, ods_load: { retries: 2, delay: 600 } }, created: "2026-12-01 03:12:08", updated: "2026-12-21 10:12:08", createdBy: "admin", updatedBy: "admin" },
   { id: "cdc_pay", name: "mysql_sg_a.pay", type: "cdc", obj: "mysql_sg_a.pay", inst: "mysql_sg_a", schema: "pay", n: 2, enabled: true, run: "失败", done: "missing", ods: 2, s3Source: "sg_landing", createLake: true, freq: "hourly", retries: 3, retryDelay: 300, created: "2026-12-04 07:01:22", updated: "2026-12-21 10:08:40", createdBy: "admin", updatedBy: "system" },
-  { id: "s3_cs_ticket", name: "ods_api_cs_gateway__cs_ticket_report_hi", type: "s3", obj: "api.cs_gateway.report.cs_ticket", table: "cs_ticket", odsCatalog: "starhub", odsSchema: "ingest", odsTable: "ods_api_cs_gateway__cs_ticket_report_hi", odsPk: "ticket_id", odsLive: 720, modeled: true, s3Source: "sg_landing", createLake: true, enabled: true, run: "已登记", done: "valid", ods: 1, bucket: "starhub-sg-prod", freq: "hourly", runAt: "05", retries: 3, retryDelay: 300, schemaCols: [{ name: "ticket_id", type: "bigint", nullable: false, comment: "" }], loadMode: "incr", path: WORKSPACE+"/data_integration/api/sdk/cs_gateway/report/cs_ticket/incr/", created: "2026-12-10 11:00:00", updated: "2026-12-21 10:05:00", createdBy: "admin", updatedBy: "admin" },
-  { id: "jdbc_order", name: "ods_jdbc_order__orders_mysql_sg_order_hi", type: "jdbc", obj: "mysql_sg_order.order.orders", source: "mysql_order_etl", instance: "mysql_sg_order", schema: "order", table: "orders", odsCatalog: "starhub", odsSchema: "ingest", odsTable: "ods_jdbc_order__orders_mysql_sg_order_hi", odsPk: "order_id", odsLive: 720, modeled: true, mode: "form", where: "status <> 'deleted'", sql: "SELECT order_id, status, updated_at FROM `order`.orders WHERE (status <> 'deleted') AND updated_at >= '{{ window_start }}' AND updated_at < '{{ window_end }}'", inc: "updated_at", cols: [{ src: "order_id", type: "bigint", out: "order_id" }, { src: "status", type: "varchar", out: "status" }, { src: "updated_at", type: "datetime", out: "updated_at" }], schemaCols: [{ name: "order_id", type: "bigint", nullable: false, comment: "主键" }, { name: "status", type: "varchar", nullable: true, comment: "状态" }, { name: "updated_at", type: "datetime", nullable: true, comment: "更新时间" }], s3Source: "sg_landing", createLake: true, enabled: true, run: "运行中", done: "waiting", ods: 1, bucket: "starhub-sg-prod", freq: "hourly", runAt: "05", retries: 3, retryDelay: 300, loadMode: "incr", path: WORKSPACE+"/data_integration/jdbc/mysql_sg_order/order/orders/incr/"+HOUR+"/", created: "2026-12-12 14:20:00", updated: "2026-12-21 10:02:11", createdBy: "admin", updatedBy: "admin" },
-  { id: "api_cs_chat", name: "ods_api_cs_gateway__cs_chat_report_hi", type: "api", sourceType: "api", obj: "api.cs_gateway.report.cs_chat", collectMethod: "sdk", sourceName: "cs_gateway", module: "report", table: "cs_chat", odsCatalog: "starhub", odsSchema: "ingest", odsTable: "ods_api_cs_gateway__cs_chat_report_hi", odsPk: "chat_id", odsLive: 720, modeled: true, s3Source: "sg_landing", createLake: true, enabled: true, run: "已登记", done: "empty_valid", ods: 1, bucket: "starhub-sg-prod", freq: "hourly", runAt: "05", retries: 3, retryDelay: 300, schemaCols: [{ name: "chat_id", type: "string", nullable: false, comment: "会话 ID" }, { name: "content", type: "string", nullable: true, comment: "内容" }], loadMode: "incr", path: WORKSPACE+"/data_integration/api/sdk/cs_gateway/report/cs_chat/incr/", created: "2026-12-15 09:00:00", updated: "2026-12-21 10:06:00", createdBy: "user", updatedBy: "user" },
-  { id: "api_amz", name: "ods_crawler_amazon_us__product_product_df", type: "api", sourceType: "crawler", obj: "crawler.amazon_us.product.product", collectMethod: "html", sourceName: "amazon_us", module: "product", table: "product", odsCatalog: "starhub", odsSchema: "ingest", odsTable: "ods_crawler_amazon_us__product_product_df", odsPk: "asin", odsLive: 90, modeled: true, s3Source: "sg_landing", createLake: true, enabled: true, run: "已登记", done: "valid", ods: 1, bucket: "starhub-sg-prod", freq: "daily", runAt: "01:00", retries: 2, retryDelay: 600, schemaCols: [{ name: "asin", type: "string", nullable: false, comment: "ASIN" }, { name: "title", type: "string", nullable: true, comment: "标题" }], loadMode: "full", path: WORKSPACE+"/data_integration/crawler/html/amazon_us/product/product/full/", created: "2026-12-16 09:00:00", updated: "2026-12-21 10:07:00", createdBy: "admin", updatedBy: "admin" },
-  { id: "jdbc_pending", name: "ods_jdbc_order__order_item_mysql_sg_order_df", type: "jdbc", obj: "mysql_sg_order.order.order_item", source: "mysql_order_etl", instance: "mysql_sg_order", schema: "order", table: "order_item", odsCatalog: "starhub", odsSchema: "ingest", odsTable: "ods_jdbc_order__order_item_mysql_sg_order_df", odsPk: "id", odsLive: 90, modeled: false, mode: "form", sql: "SELECT id, order_id, sku FROM `order`.order_item", cols: [{ src: "id", type: "bigint", out: "id" }], schemaCols: [{ name: "id", type: "bigint", nullable: false, comment: "主键" }], s3Source: "sg_landing", createLake: true, enabled: false, run: "待标注", done: "not_applicable", ods: 1, freq: "daily", runAt: "01:00", retries: 3, retryDelay: 300, loadMode: "full", path: WORKSPACE+"/data_integration/jdbc/mysql_sg_order/order/order_item/full/", created: "2026-12-21 11:20:00", updated: "2026-12-21 11:20:00", createdBy: "user", updatedBy: "user" },
+  { id: "s3_cs_ticket", name: "ods_api_cs_gateway__cs_ticket_report_hi", type: "api", sourceType: "api", collectMethod: "sdk", sourceName: "cs_gateway", module: "report", obj: "api.cs_gateway.report.cs_ticket", table: "cs_ticket", odsCatalog: "starhub", odsSchema: "ods", odsTable: "ods_api_cs_gateway__cs_ticket_report_hi", odsPk: "ticket_id", odsLive: 720, modeled: true, s3Source: "sg_landing", createLake: true, enabled: true, run: "已登记", done: "valid", ods: 1, bucket: "starhub-sg-prod", freq: "hourly", runAt: "05", retries: 3, retryDelay: 300, schemaCols: [{ name: "ticket_id", type: "bigint", nullable: false, comment: "" }], loadMode: "incr", path: WORKSPACE+"/data_integration/api/sdk/cs_gateway/report/cs_ticket/incr/", created: "2026-12-10 11:00:00", updated: "2026-12-21 10:05:00", createdBy: "admin", updatedBy: "admin" },
+  { id: "jdbc_order", name: "ods_jdbc_pub__orders_us_east_hi", type: "jdbc", obj: "us-east.pub.orders", source: "us-east", sourceRegion: "us-east", instance: "us-east", schema: "pub", table: "orders", odsCatalog: "starhub", odsSchema: "ods", odsTable: "ods_jdbc_pub__orders_us_east_hi", odsPk: "order_id", odsLive: 720, modeled: true, mode: "form", where: "status <> 'deleted'", sql: "SELECT order_id, status, updated_at FROM `pub`.orders WHERE (status <> 'deleted') AND updated_at >= '{{ window_start }}' AND updated_at < '{{ window_end }}'", inc: "updated_at", cols: [{ src: "order_id", type: "bigint", out: "order_id" }, { src: "status", type: "varchar", out: "status" }, { src: "updated_at", type: "datetime", out: "updated_at" }], schemaCols: [{ name: "order_id", type: "bigint", nullable: false, comment: "主键" }, { name: "status", type: "varchar", nullable: true, comment: "状态" }, { name: "updated_at", type: "datetime", nullable: true, comment: "更新时间" }], s3Source: "sg_landing", createLake: true, enabled: true, run: "运行中", done: "waiting", ods: 1, bucket: "starhub-sg-prod", freq: "hourly", runAt: "05", retries: 3, retryDelay: 300, loadMode: "incr", path: WORKSPACE+"/data_integration/jdbc/us-east/pub/orders/incr/"+HOUR+"/", created: "2026-12-12 14:20:00", updated: "2026-12-21 10:02:11", createdBy: "admin", updatedBy: "admin" },
+  { id: "api_cs_chat", name: "ods_api_cs_gateway__cs_chat_report_hi", type: "api", sourceType: "api", obj: "api.cs_gateway.report.cs_chat", collectMethod: "sdk", sourceName: "cs_gateway", module: "report", table: "cs_chat", odsCatalog: "starhub", odsSchema: "ods", odsTable: "ods_api_cs_gateway__cs_chat_report_hi", odsPk: "chat_id", odsLive: 720, modeled: true, s3Source: "sg_landing", createLake: true, enabled: true, run: "已登记", done: "empty_valid", ods: 1, bucket: "starhub-sg-prod", freq: "hourly", runAt: "05", retries: 3, retryDelay: 300, schemaCols: [{ name: "chat_id", type: "string", nullable: false, comment: "会话 ID" }, { name: "content", type: "string", nullable: true, comment: "内容" }], loadMode: "incr", path: WORKSPACE+"/data_integration/api/sdk/cs_gateway/report/cs_chat/incr/", created: "2026-12-15 09:00:00", updated: "2026-12-21 10:06:00", createdBy: "user", updatedBy: "user" },
+  { id: "api_amz", name: "ods_crawler_amazon_us__product_product_df", type: "api", sourceType: "crawler", obj: "crawler.amazon_us.product.product", collectMethod: "html", sourceName: "amazon_us", module: "product", table: "product", odsCatalog: "starhub", odsSchema: "ods", odsTable: "ods_crawler_amazon_us__product_product_df", odsPk: "asin", odsLive: 90, modeled: true, s3Source: "sg_landing", createLake: true, enabled: true, run: "已登记", done: "valid", ods: 1, bucket: "starhub-sg-prod", freq: "daily", runAt: "01:00", retries: 2, retryDelay: 600, schemaCols: [{ name: "asin", type: "string", nullable: false, comment: "ASIN" }, { name: "title", type: "string", nullable: true, comment: "标题" }], loadMode: "full", path: WORKSPACE+"/data_integration/crawler/html/amazon_us/product/product/full/", created: "2026-12-16 09:00:00", updated: "2026-12-21 10:07:00", createdBy: "admin", updatedBy: "admin" },
+  { id: "jdbc_pending", name: "ods_jdbc_pub__order_item_us_east_df", type: "jdbc", obj: "us-east.pub.order_item", source: "us-east", sourceRegion: "us-east", instance: "us-east", schema: "pub", table: "order_item", odsCatalog: "starhub", odsSchema: "ods", odsTable: "ods_jdbc_pub__order_item_us_east_df", odsPk: "id", odsLive: 90, modeled: false, mode: "form", sql: "SELECT id, order_id, sku FROM `pub`.order_item", cols: [{ src: "id", type: "bigint", out: "id" }], schemaCols: [{ name: "id", type: "bigint", nullable: false, comment: "主键" }], s3Source: "sg_landing", createLake: true, enabled: false, run: "待审批", done: "not_applicable", ods: 1, freq: "daily", runAt: "01:00", retries: 3, retryDelay: 300, loadMode: "full", path: WORKSPACE+"/data_integration/jdbc/us-east/pub/order_item/full/", created: "2026-12-21 11:20:00", updated: "2026-12-21 11:20:00", createdBy: "user", updatedBy: "user" },
   { id: "cdc_legacy", name: "mysql_sg_b.legacy", type: "cdc", obj: "mysql_sg_b.legacy", inst: "mysql_sg_b", schema: "legacy", n: 0, enabled: false, run: "已停用", done: "not_applicable", ods: 0, s3Source: "sg_landing", createLake: true, freq: "hourly", retries: 3, retryDelay: 300, created: "2026-11-02 02:00:00", updated: "2026-12-01 08:11:00", createdBy: "admin", updatedBy: "admin" },
-  { id: "cdc_xfer_us", name: "mysql_sg_b.crm", type: "cdc", obj: "mysql_sg_b.crm", inst: "mysql_sg_b", schema: "crm", n: 1, enabled: true, run: "运行中", done: "valid", ods: 0, s3Source: "us_east_landing", createLake: false, freq: "hourly", runAt: "05", retries: 3, retryDelay: 300, retryByKind: { done_ready: { retries: 12, delay: 300 } }, created: "2026-12-18 04:00:00", updated: "2026-12-21 10:01:00", createdBy: "admin", updatedBy: "admin" },
+  { id: "cdc_crm", name: "mysql_sg_b.crm", type: "cdc", obj: "mysql_sg_b.crm", inst: "mysql_sg_b", schema: "crm", n: 1, enabled: true, run: "运行中", done: "valid", ods: 1, s3Source: "sg_landing", createLake: true, freq: "hourly", runAt: "05", retries: 3, retryDelay: 300, created: "2026-12-18 04:00:00", updated: "2026-12-21 10:01:00", createdBy: "admin", updatedBy: "admin" },
 ];
 let CONNS = [
   { name: "cdc2kafka-mysql_sg_a-orders", role: "source", instance: "mysql_sg_a", schema: "orders", run: "RUNNING", healthy: true, desired: "RUNNING", done: "valid", landing: "已落地", created: "2026-12-01 03:12:08", checked: "2026-12-21 10:12:08", worker: "connect-1:8083", error: "", cfg: { "connector.class": "io.debezium.connector.mysql.MySqlConnector", "database.hostname": "10.20.1.12", "database.password": "***" } },
@@ -320,8 +317,8 @@ const DONES = [
   { job: "cdc_orders", obj: "mysql_sg_a.orders.order_item", type: "cdc", kind: "data", hour: HOUR, status: "valid", rev: 1, files: 12, bytes: 73400320, at: "2026-12-21 11:05:00", ods: "success", bucket: "starhub-sg-prod", key: "data_integration/cdc/mysql_sg_a/orders/cdc.mysql_sg_a.orders.order_item/hr=2026122110/done.json", etag: "\"a1b2\"", msg: "校验通过" },
   { job: "cdc_orders", obj: "mysql_sg_a.orders.refund", type: "cdc", kind: "data", hour: HOUR, status: "valid", rev: 1, files: 4, bytes: 1200331, at: "2026-12-21 11:05:02", ods: "success", bucket: "starhub-sg-prod", key: "data_integration/cdc/mysql_sg_a/orders/cdc.mysql_sg_a.orders.refund/hr=2026122110/done.json", etag: "\"c3d4\"", msg: "校验通过" },
   { job: "cdc_pay", obj: "mysql_sg_a.pay.txn", type: "cdc", kind: "data", hour: HOUR, status: "missing", rev: "—", files: "—", bytes: "—", at: "—", ods: "queued", bucket: "starhub-sg-prod", key: "data_integration/cdc/mysql_sg_a/pay/cdc.mysql_sg_a.pay.txn/hr=2026122110/done.json", etag: "—", msg: "超时仍无 done" },
-  { job: "s3_cs_ticket", obj: "cs_ticket", type: "s3", kind: "data", hour: HOUR, pk: HOUR, status: "valid", rev: 1, files: 8, bytes: 22001100, at: "2026-12-21 11:04:18", ods: "success", bucket: "starhub-sg-prod", key: WORKSPACE+"/data_integration/api/sdk/cs_gateway/report/cs_ticket/incr/"+HOUR+"/done.json", etag: "\"e5f6\"", msg: "校验通过" },
-  { job: "jdbc_order", obj: "orders", type: "jdbc", kind: "data", hour: HOUR, pk: HOUR, status: "waiting", rev: "—", files: "—", bytes: "—", at: "—", ods: "queued", bucket: "starhub-sg-prod", key: WORKSPACE+"/data_integration/jdbc/mysql_sg_order/order/orders/incr/"+HOUR+"/done.json", etag: "—", msg: "分区窗口已结束，done 尚不存在" },
+  { job: "s3_cs_ticket", obj: "cs_ticket", type: "api", kind: "data", hour: HOUR, pk: HOUR, status: "valid", rev: 1, files: 8, bytes: 22001100, at: "2026-12-21 11:04:18", ods: "success", bucket: "starhub-sg-prod", key: WORKSPACE+"/data_integration/api/sdk/cs_gateway/report/cs_ticket/incr/"+HOUR+"/done.json", etag: "\"e5f6\"", msg: "校验通过" },
+  { job: "jdbc_order", obj: "orders", type: "jdbc", kind: "data", hour: HOUR, pk: HOUR, status: "waiting", rev: "—", files: "—", bytes: "—", at: "—", ods: "queued", bucket: "starhub-sg-prod", key: WORKSPACE+"/data_integration/jdbc/us-east/pub/orders/incr/"+HOUR+"/done.json", etag: "—", msg: "分区窗口已结束，done 尚不存在" },
   { job: "api_cs_chat", obj: "cs_chat", type: "api", kind: "data", hour: HOUR, pk: HOUR, status: "empty_valid", rev: 1, files: 0, bytes: 0, at: "2026-12-21 11:03:40", ods: "success", bucket: "starhub-sg-prod", key: WORKSPACE+"/data_integration/api/sdk/cs_gateway/report/cs_chat/incr/"+HOUR+"/done.json", etag: "\"7788\"", msg: "空分区完成" },
   { job: "api_amz", obj: "product", type: "api", kind: "data", hour: DAY, pk: DAY, status: "valid", rev: 1, files: 2, bytes: 440012, at: "2026-12-21 01:10:00", ods: "success", bucket: "starhub-sg-prod", key: WORKSPACE+"/data_integration/crawler/html/amazon_us/product/product/full/"+DAY+"/done.json", etag: "\"99aa\"", msg: "校验通过" },
 ];
@@ -333,29 +330,28 @@ const CDC_READY = [
   { job: "cdc_orders", k: "mysql_sg_a.orders.order_item", hour: HOUR, c0: true, c1: true, c2: true, land: true, done: "valid", part: true, n: 3, snap: false, notes: "" },
   { job: "cdc_orders", k: "mysql_sg_a.orders.refund", hour: HOUR, c0: true, c1: true, c2: true, land: true, done: "valid", part: true, n: 2, snap: false, notes: "" },
   { job: "cdc_pay", k: "mysql_sg_a.pay.txn", hour: HOUR, c0: false, c1: false, c2: false, land: false, done: "missing", part: false, n: 4, snap: false, notes: "Connector 未过，未推送 done" },
-  { job: "cdc_xfer_us", k: "mysql_sg_b.crm.customer", hour: HOUR, c0: true, c1: true, c2: true, land: true, done: "valid", part: false, n: 2, snap: false, notes: "不入湖，仅落地就绪" },
+  { job: "cdc_crm", k: "mysql_sg_b.crm.customer", hour: HOUR, c0: true, c1: true, c2: true, land: true, done: "valid", part: false, n: 2, snap: false, notes: "" },
 ];
 const SCHEMA_READY = [
   { inst: "mysql_sg_a", hour: HOUR, c0: true, c1: true, c2: true, ready: true, done: "valid", n: 3 },
   { inst: "mysql_sg_b", hour: HOUR, c0: true, c1: true, c2: false, ready: false, done: "waiting", n: 2 },
 ];
 const RUNS = [
-  { dag: "mysql_sg_b.schema.ready", job: "cdc_xfer_us", jobName: "mysql_sg_b.crm", run: "scheduled__2026-12-21T10:00:00+08:00", hour: HOUR, schemaHour: HOUR, kind: "done_ready", state: "success", start: "2026-12-21 11:04:40", end: "2026-12-21 11:04:52", url: "https://airflow.example/dags/mysql_sg_b.schema.ready" },
-  { dag: "ods_crm__customer_mysql_sg_b_hi.binlog.ready", job: "cdc_xfer_us", jobName: "ods_crm__customer_mysql_sg_b_hi", run: "scheduled__2026-12-21T10:00:00+08:00", hour: HOUR, schemaHour: HOUR, kind: "done_ready", state: "success", start: "2026-12-21 11:05:10", end: "2026-12-21 11:05:22", url: "https://airflow.example/dags/ods_crm__customer_mysql_sg_b_hi.binlog.ready" },
+  { dag: "mysql_sg_b.schema", job: "cdc_crm", jobName: "mysql_sg_b.crm", run: "scheduled__2026-12-21T10:00:00+08:00", hour: HOUR, schemaHour: HOUR, kind: "schema_load", state: "success", start: "2026-12-21 11:04:40", end: "2026-12-21 11:04:52", url: "https://airflow.example/dags/mysql_sg_b.schema" },
+  { dag: "ods_crm__customer_mysql_sg_b_hi", job: "cdc_crm", jobName: "ods_crm__customer_mysql_sg_b_hi", run: "scheduled__2026-12-21T10:00:00+08:00", hour: HOUR, schemaHour: HOUR, kind: "binlog_load", state: "success", start: "2026-12-21 11:05:10", end: "2026-12-21 11:05:22", url: "https://airflow.example/dags/ods_crm__customer_mysql_sg_b_hi" },
   { dag: "mysql_sg_a.schema", job: "cdc_orders", jobName: "mysql_sg_a.orders", run: "scheduled__2026-12-21T10:00:00+08:00", hour: HOUR, schemaHour: HOUR, kind: "schema_load", state: "success", start: "2026-12-21 11:05:10", end: "2026-12-21 11:05:48", url: "https://airflow.example/dags/mysql_sg_a.schema" },
   { dag: "ods_orders__order_item_mysql_sg_a_hi", job: "cdc_orders", jobName: "ods_orders__order_item_mysql_sg_a_hi", run: "scheduled__2026-12-21T10:00:00+08:00", hour: HOUR, schemaHour: HOUR, kind: "binlog_load", state: "success", start: "2026-12-21 11:06:02", end: "2026-12-21 11:12:40", url: "https://airflow.example/dags/ods_orders__order_item_mysql_sg_a_hi" },
   { dag: "ods_cdc_orders__order_item_mysql_sg_a_di", job: "cdc_orders", jobName: "ods_cdc_orders__order_item_mysql_sg_a_di", run: "scheduled__2026-12-21T10:00:00+08:00", hour: HOUR, schemaHour: HOUR, kind: "ods_load", state: "success", start: "2026-12-21 11:12:50", end: "2026-12-21 11:14:10", url: "https://airflow.example/dags/ods_cdc_orders__order_item_mysql_sg_a_di" },
   { dag: "ods_cdc_orders__order_item_mysql_sg_a_hi", job: "cdc_orders", jobName: "ods_cdc_orders__order_item_mysql_sg_a_hi", run: "scheduled__2026-12-21T10:00:00+08:00", hour: HOUR, schemaHour: HOUR, kind: "ods_load", state: "success", start: "2026-12-21 11:12:50", end: "2026-12-21 11:13:40", url: "https://airflow.example/dags/ods_cdc_orders__order_item_mysql_sg_a_hi" },
   { dag: "ods_pay__txn_mysql_sg_a_hi", job: "cdc_pay", jobName: "ods_pay__txn_mysql_sg_a_hi", run: "scheduled__2026-12-21T10:00:00+08:00", hour: HOUR, schemaHour: "2026122111", kind: "binlog_load", state: "failed", start: "2026-12-21 11:20:00", end: "2026-12-21 11:35:00", url: "https://airflow.example/dags/ods_pay__txn_mysql_sg_a_hi" },
-  { dag: "ods_jdbc_order__orders_mysql_sg_order_hi", job: "jdbc_order", jobName: "ods_jdbc_order__orders_mysql_sg_order_hi", run: "scheduled__2026-12-21T10:00:00+08:00", hour: HOUR, pk: HOUR, kind: "ods_load", state: "running", start: "2026-12-21 11:01:00", end: "—", url: "https://airflow.example/dags/ods_jdbc_order__orders_mysql_sg_order_hi" },
+  { dag: "ods_jdbc_pub__orders_us_east_hi", job: "jdbc_order", jobName: "ods_jdbc_pub__orders_us_east_hi", run: "scheduled__2026-12-21T10:00:00+08:00", hour: HOUR, pk: HOUR, kind: "ods_load", state: "running", start: "2026-12-21 11:01:00", end: "—", url: "https://airflow.example/dags/ods_jdbc_pub__orders_us_east_hi" },
   { dag: "ods_api_cs_gateway__cs_ticket_report_hi", job: "s3_cs_ticket", jobName: "ods_api_cs_gateway__cs_ticket_report_hi", run: "scheduled__2026-12-21T10:00:00+08:00", hour: HOUR, pk: HOUR, kind: "ods_load", state: "success", start: "2026-12-21 11:05:20", end: "2026-12-21 11:09:02", url: "https://airflow.example/dags/ods_api_cs_gateway__cs_ticket_report_hi" },
   { dag: "ods_api_cs_gateway__cs_chat_report_hi", job: "api_cs_chat", jobName: "ods_api_cs_gateway__cs_chat_report_hi", run: "scheduled__2026-12-21T10:00:00+08:00", hour: HOUR, pk: HOUR, kind: "ods_load", state: "success", start: "2026-12-21 11:04:10", end: "2026-12-21 11:04:55", url: "https://airflow.example/dags/ods_api_cs_gateway__cs_chat_report_hi" },
   { dag: "ods_crawler_amazon_us__product_product_df", job: "api_amz", jobName: "ods_crawler_amazon_us__product_product_df", run: "scheduled__2026-12-21T00:00:00+08:00", hour: DAY, pk: DAY, kind: "ods_load", state: "success", start: "2026-12-21 01:12:00", end: "2026-12-21 01:18:00", url: "https://airflow.example/dags/ods_crawler_amazon_us__product_product_df" },
 ];
 const WH_CATALOG = "starhub";
 const CDC_BINLOG_SCHEMA = "cdc";
-const WH_SCHEMAS = ["ods", "ingest"];
-const WH_DBS = WH_SCHEMAS;
+const ODS_SCHEMA = "ods";
 const DWD = [
   { job: "cdc_orders", table: "order_item", mode: "di", db: "ods", live: 90, pk: "id", track: "", enabled: true, evolved: "2026-12-21 11:14:10", updated: "2026-12-21 10:12:08", updatedBy: "admin", dag: "ods_cdc_orders__order_item_mysql_sg_a_di" },
   { job: "cdc_orders", table: "order_item", mode: "hi", db: "ods", live: 720, pk: "id", track: "", enabled: true, evolved: "2026-12-21 11:13:40", updated: "2026-12-21 10:12:08", updatedBy: "admin", dag: "ods_cdc_orders__order_item_mysql_sg_a_hi" },
@@ -364,15 +360,12 @@ const DWD = [
   { job: "cdc_pay", table: "txn", mode: "di", db: "ods", live: 90, pk: "id", track: "", enabled: true, exists: false, evolved: "", updated: "2026-12-19 08:00:00", updatedBy: "admin", dag: "ods_cdc_pay__txn_mysql_sg_a_di" },
   { job: "cdc_pay", table: "wallet", mode: "chain", db: "ods", live: "", pk: "id", track: "balance", enabled: true, evolved: "2026-12-21 11:11:00", updated: "2026-12-19 08:10:00", updatedBy: "admin", dag: "ods_cdc_pay__wallet_mysql_sg_a_chain" },
 ];
-const CLASSIFY = [
-  { id: "cf_jdbc_pending", job: "jdbc_pending", jobName: "ods_jdbc_order__order_item_mysql_sg_order_df", type: "jdbc", table: "order_item", tableLevel: "", cols: [{ name: "id", type: "bigint", level: "" }, { name: "order_id", type: "bigint", level: "" }, { name: "sku", type: "varchar", level: "" }], status: "pending" },
-];
 const TASKS_RUN = {
   "ods_pay__txn_mysql_sg_a_hi|scheduled__2026-12-21T10:00:00+08:00": [
     { id: "read_s3_done", state: "failed", try: 3, start: "2026-12-21 11:20:00", end: "2026-12-21 11:35:00", err: "done missing" },
     { id: "run_dbt_binlog_load", state: "queued", try: 0, start: "—", end: "—", err: "" },
   ],
-  "ods_jdbc_order__orders_mysql_sg_order_hi|scheduled__2026-12-21T10:00:00+08:00": [
+  "ods_jdbc_pub__orders_us_east_hi|scheduled__2026-12-21T10:00:00+08:00": [
     { id: "run_jdbc_sql", state: "running", try: 1, start: "2026-12-21 11:01:00", end: "—", err: "" },
     { id: "publish_done", state: "queued", try: 0, start: "—", end: "—", err: "" },
   ],
@@ -401,6 +394,7 @@ const AUDIT = [
   { ts: "2026-12-01 03:12:08", operator: "admin", action: "create_job", target: "cdc_orders", detail: '{"ingest_type":"cdc"}' },
 ];
 const APPROVALS = [
+  { id: 12, status: "pending", op: "接入发布", target: "ods_jdbc_pub__order_item_us_east_df", requester: "user", at: "2026-12-21 11:20:00" },
   { id: 11, status: "pending", op: "停用接入", target: "cdc_pay", requester: "user", at: "2026-12-21 10:40:00" },
   { id: 10, status: "approved", op: "新建接入", target: "cs_ticket_s3", requester: "admin", at: "2026-12-10 11:00:00" },
 ];
@@ -425,10 +419,10 @@ const HIST = [
 const S = {
   user: null, page: "console", loginLocal: null,
   jobId: "", detailTab: "overview", connName: "", runKey: "",
-  srcTab: "mysql", jdbcTab: "instance", connTab: "all", readyTab: "table", offTab: "kafka", histTab: "src", histLayer: "binlog", histFrom: "", diffFrom: "sch-wh", tech: false,
+  srcTab: "mysql", connTab: "all", readyTab: "table", offTab: "kafka", histTab: "src", histLayer: "binlog", histFrom: "", diffFrom: "sch-wh", tech: false,
   moreJob: false, createType: "cdc", pick: [], modes: {}, enableId: "", tbQ: "", tablePick: [], dwdQ: "", mgJob: "", dwdPick: [], dwdCfg: {}, mgOds: {}, whTab: "binlog",
   jdbcStep: 1, jdbcMode: "form", jdbcCols: [], jdbcDescribed: false, apiCols: [{ name: "", type: "string", nullable: true, comment: "" }],
-  formCols: [], jdbcWhereOk: false, sqlOk: false, pathParsed: false, deferClassify: false, classifyId: "",
+  formCols: [], jdbcWhereOk: false, sqlOk: false, pathParsed: false,
   fJob: { q: "", type: "", src: "", run: "", miss: false },
   fReady: { type: "", status: "", job: "", inst: "", schema: "", table: "", land: "", fromDate: "2026-12-21", fromHour: "10", toDate: "2026-12-21", toHour: "10" },
   fRun: { state: "", kind: "", fromDate: "2026-12-21", fromHour: "10", toDate: "2026-12-21", toHour: "10" },
@@ -474,7 +468,7 @@ function hidePops() {
   document.getElementById("notifyPop").classList.remove("show");
   document.getElementById("menu").classList.remove("show");
 }
-function typeLabel(t) { return { cdc: "CDC", s3: "S3", jdbc: "JDBC", api: "API" }[t] || t; }
+function typeLabel(t) { return { cdc: "CDC 同步", jdbc: "湖仓同步", api: "二三方采集" }[t] || t; }
 function freqMod(freq, loadMode) {
   const full = normalizeLoadMode(loadMode) === "full";
   const map = full ? { hourly: "hf", daily: "df", weekly: "wf", monthly: "mf" } : { hourly: "hi", daily: "di", weekly: "wi", monthly: "mi" };
@@ -548,8 +542,8 @@ function refreshJdbcSql() {
   const inj = document.getElementById("crJdbcSqlInj");
   if (inj) inj.textContent = injectJdbcWindow(sql, dval("freq", "hourly"), pkOf(dval("freq", "hourly")));
 }
-function jdbcOf(name) { return JDBC.find(x => x.name === name); }
-function instOfJdbc(name) { const s = jdbcOf(name); return s ? JDBC_INST.find(i => i.name === s.instance) : null; }
+function jdbcOf(name) { return JDBC.find(x => x.name === name || x.region === name); }
+function instOfJdbc(name) { return jdbcOf(name); }
 function runMeta(s) {
   return { success: ["成功", "st-ok"], running: ["运行中", "st-info"], queued: ["排队中", "st-muted"], failed: ["失败", "st-warn"] }[s] || [s, "st-muted"];
 }
@@ -559,13 +553,13 @@ function hourLabel(h) {
 }
 function jobOf(id) { return JOBS.find(j => j.id === id); }
 function lastRunOf(jobId, kind) { return RUNS.find(r => r.job === jobId && r.kind === kind); }
-function jdbcExtractKind(j) { return j && j.createLake === false ? "done_ready" : "ods_load"; }
+function jdbcExtractKind(j) { return "ods_load"; }
 function extractRunOf(j) {
   const r = lastRunOf(j && j.id, jdbcExtractKind(j));
   return r ? runMeta(r.state) : ["未开始", "st-muted"];
 }
 function lakeRunCard(j, kind) {
-  if (j.createLake === false && kind === "ods_load") return ["不入湖", "st-muted"];
+  
   const r = lastRunOf(j.id, kind);
   return r ? runMeta(r.state) : ["未开始", "st-muted"];
 }
@@ -577,7 +571,7 @@ function jobSchemaCols(j) {
   if (j.type === "jdbc") return (j.cols || []).map(c => ({ name: c.out || c.src, type: c.type, nullable: true, comment: "" }));
   return [];
 }
-function whTypeName(t) { return t === "cdc" ? "CDC" : t === "jdbc" ? "JDBC" : t === "s3" ? "S3" : t === "api" ? "API" : t; }
+function whTypeName(t) { return t === "cdc" ? "CDC 同步" : t === "jdbc" ? "湖仓同步" : t === "api" ? "二三方采集" : t; }
 function whModelText(j) {
   if (!j || j.createLake === false) return "—";
   return j.modeled ? "已建模" : "未建模";
@@ -602,7 +596,7 @@ function renderNav() {
     `<div class="g-title">${g.g}</div>` + g.items
       .filter(([, , adminOnly]) => !adminOnly || (S.user && S.user.role === "admin"))
       .map(([id, l]) => {
-        const on = S.page===id || (S.page==="job-detail"&&id==="jobs") || (S.page==="conn-detail"&&id==="connectors") || (S.page==="run-detail"&&id==="runs") || (S.page==="tpl-detail"&&id==="templates") || (S.page==="sch-diff"&&id==="sch-wh") || (S.page==="classify-detail"&&id==="classify");
+        const on = S.page===id || (S.page==="job-detail"&&id==="jobs") || (S.page==="conn-detail"&&id==="connectors") || (S.page==="run-detail"&&id==="runs") || (S.page==="tpl-detail"&&id==="templates") || (S.page==="sch-diff"&&id==="sch-wh");
         return `<button class="nav ${on?"on":""}" onclick="go('${id}')">${l}</button>`;
       }).join("")
   ).join("");
@@ -631,7 +625,7 @@ function render() {
     connectors: pageConns, "conn-detail": pageConnDetail, readiness: pageReady, offsets: pageOff,
     runs: pageRuns, "run-detail": pageRunDetail, alerts: pageAlerts,
     "sch-mysql": pageSchMysql, "sch-wh": pageSchWh, "sch-diff": pageDiff, "sch-hist": pageHist,
-    classify: pageClassify, "classify-detail": pageClassifyDetail, sqlEngine: pageSqlEngine,
+    sqlEngine: pageSqlEngine,
     templates: pageTpl, "tpl-detail": pageTplDetail, approvals: pageApprovals, roleAccess: pageRoleAccess,
     audit: pageAudit, health: pageHealth,
   };
@@ -642,9 +636,9 @@ function render() {
 
 function jobSrcOptions(type) {
   if (type === "cdc") return INST.map(i => i.name);
-  if (type === "jdbc") return JDBC.map(i => i.name);
-  if (type === "s3" || type === "api") return S3SRC.map(i => i.name);
-  return INST.map(i => i.name).concat(JDBC.map(i => i.name), S3SRC.map(i => i.name));
+  if (type === "jdbc") return JDBC.filter(i => i.region !== REGION).map(i => i.region);
+  if (type === "api") return [];
+  return INST.map(i => i.name).concat(JDBC.filter(i => i.region !== REGION).map(i => i.region));
 }
 function onJobTypeChange(type) {
   S.fJob.type = type;
@@ -655,32 +649,31 @@ function pageJobs() {
   let rows = JOBS.slice();
   if (S.fJob.q) rows = rows.filter(j => (j.name + " " + j.obj).toLowerCase().includes(S.fJob.q.toLowerCase()));
   if (S.fJob.type) rows = rows.filter(j => j.type === S.fJob.type);
-  if (S.fJob.src) rows = rows.filter(j => j.inst === S.fJob.src || j.source === S.fJob.src || j.s3Source === S.fJob.src);
+  if (S.fJob.src) rows = rows.filter(j => j.inst === S.fJob.src || j.sourceRegion === S.fJob.src || j.source === S.fJob.src);
   if (S.fJob.run) rows = rows.filter(j => j.run === S.fJob.run);
   if (S.fJob.miss) rows = rows.filter(j => j.enabled && (j.done === "missing" || j.done === "invalid"));
   const srcOpts = jobSrcOptions(S.fJob.type);
   return head("接入", "接入任务", `<button class="btn primary" onclick="openCreate()">新建接入</button>`) +
     `<div class="filters">
       <div class="f"><span>关键词</span><input id="jq" placeholder="任务名 / 对象" value="${S.fJob.q}" /></div>
-      <div class="f"><span>类型</span><select id="jt" onchange="onJobTypeChange(this.value)"><option value="">全部</option>${["cdc","s3","jdbc","api"].map(t=>`<option value="${t}" ${S.fJob.type===t?"selected":""}>${typeLabel(t)}</option>`).join("")}</select></div>
+      <div class="f"><span>类型</span><select id="jt" onchange="onJobTypeChange(this.value)"><option value="">全部</option>${["cdc","jdbc","api"].map(t=>`<option value="${t}" ${S.fJob.type===t?"selected":""}>${typeLabel(t)}</option>`).join("")}</select></div>
       <div class="f"><span>数据源</span><select id="js"><option value="">全部</option>${srcOpts.map(n=>`<option value="${n}" ${S.fJob.src===n?"selected":""}>${n}</option>`).join("")}</select></div>
-      <div class="f"><span>运行状态</span><select id="jr"><option value="">全部</option>${["待标注","待审批","运行中","部分运行","状态不一致","失败","已暂停","已停止","已停用","已登记"].map(t=>`<option ${S.fJob.run===t?"selected":""}>${t}</option>`).join("")}</select></div>
+      <div class="f"><span>运行状态</span><select id="jr"><option value="">全部</option>${["待审批","已驳回","运行中","部分运行","状态不一致","失败","已暂停","已停止","已停用","已登记"].map(t=>`<option ${S.fJob.run===t?"selected":""}>${t}</option>`).join("")}</select></div>
       <button class="btn ghost" onclick="S.fJob={q:'',type:'',src:'',run:'',miss:false};render()">重置</button>
       <button class="btn primary" onclick="applyJobF()">查询</button>
     </div>
     <div class="more"><a onclick="S.moreJob=!S.moreJob;render()">更多筛选</a></div>
     ${S.moreJob?`<div class="filters"><label class="hint"><input type="checkbox" ${S.fJob.miss?"checked":""} onchange="S.fJob.miss=this.checked;render()" /> 仅看上一分区 done 缺失</label></div>`:""}
-    <table><thead><tr><th>任务</th><th>对象</th><th>运行状态</th><th>上一分区落地</th><th>入湖</th><th>ODS</th><th>创建时间</th><th>更新时间</th><th>创建人</th><th>更新人</th><th class="ops">操作</th></tr></thead><tbody>
+    <table><thead><tr><th>任务</th><th>对象</th><th>运行状态</th><th>上一分区落地</th><th>ODS</th><th>创建时间</th><th>更新时间</th><th>创建人</th><th>更新人</th><th class="ops">操作</th></tr></thead><tbody>
     ${rows.map(j => { const [dl, dc] = doneMeta(j.done); return `<tr>
       <td><div class="t1">${j.name}</div><div class="t2">${typeLabel(j.type)}</div></td>
       <td class="mono">${j.obj}</td>
       <td class="${j.run==="运行中"||j.run==="已登记"?"st-ok":j.run==="已停用"?"st-muted":"st-warn"}">${j.run}</td>
       <td class="${dc}">${dl}</td>
-      <td>${j.createLake===false?"否":"是"}</td>
-      <td>${j.createLake===false?"—":(j.ods || "—")}</td>
+      <td>${j.ods || "—"}</td>
       <td>${j.created}</td><td>${j.updated}</td><td>${j.createdBy}</td><td>${j.updatedBy}</td>
-      <td class="ops"><a onclick="openJob('${j.id}')">详情</a>${j.run==="待标注"?`<a onclick="openClassifyJob('${j.id}')">去标注</a>`:j.enabled?`<a onclick="jobMenu(event,'${j.id}')">更多</a>`:`<a onclick="enableJob('${j.id}')">启用</a>`}</td>
-    </tr>`; }).join("") || `<tr><td colspan="11" class="st-muted">无匹配接入。<a onclick="openCreate()">新建接入</a></td></tr>`}
+      <td class="ops"><a onclick="openJob('${j.id}')">详情</a>${j.enabled?`<a onclick="jobMenu(event,'${j.id}')">更多</a>`:(j.run==="待审批"||j.run==="已驳回"?"":`<a onclick="enableJob('${j.id}')">启用</a>`)}</td>
+    </tr>`; }).join("") || `<tr><td colspan="10" class="st-muted">无匹配接入。<a onclick="openCreate()">新建接入</a></td></tr>`}
     </tbody></table>${pager(rows.length)}`;
 }
 function applyJobF() {
@@ -797,6 +790,7 @@ function resetHistF() {
 }
 function enableJob(id) {
   const j = jobOf(id);
+  if (j.run === "待审批" || j.run === "已驳回") { toast("待审批 / 已驳回任务不可启用"); return; }
   if (j.type === "cdc") { openEnable(id); return; }
   modal(`<div class="dialog"><h3>启用接入</h3><div class="body">确认恢复 ${j.name} 的调度 DAG？</div>
     <div class="foot"><button class="btn" onclick="closeModal()">取消</button><button class="btn primary" onclick="doEnable('${id}')">确认</button></div></div>`);
@@ -811,7 +805,6 @@ function openEnable(id) {
   resetCreateState();
   S.enableId = id;
   S.draft.s3 = j.s3Source || "";
-  S.draft.skipLake = j.createLake === false;
   overlay(createHtml(true, j));
   bindCreate(j);
 }
@@ -824,6 +817,7 @@ function jobMenu(ev, id) {
     ? `<button onclick="openManage('${id}')">管理接入表</button><button onclick="confirmJobSnapshot('${id}')">触发初始化</button>`
     : j.type === "jdbc" ? `<button onclick="confirmExtract('${id}')">立即抽取</button>` : "";
   el.innerHTML = extra + `<button class="bad" onclick="confirmDisable('${id}')">停用</button>`;
+  el.style.right = "auto";
   el.style.left = ev.clientX + "px"; el.style.top = ev.clientY + "px"; el.classList.add("show");
 }
 
@@ -833,42 +827,41 @@ function pipeline(j) {
   const ods = RUNS.find(r => r.job === j.id && r.kind === loadKindOf(j.type));
   const [ol, oc] = ods ? runMeta(ods.state) : ["未开始", "st-muted"];
   const steps = [];
-  if (j.type === "cdc") steps.push(["Connector", j.run, j.run==="运行中"?"st-ok":"st-warn"]);
+  if (j.type === "cdc") {
+    const sink = CONNS.find(c => c.role === "schema_sink");
+    const sinkOk = sink && sink.run === "RUNNING";
+    let connLab = j.run;
+    let connCls = j.run==="运行中"?"st-ok":"st-warn";
+    if (j.run === "运行中" && !sinkOk) {
+      connLab = sink ? sink.run : "未知";
+      connCls = "st-warn";
+    }
+    steps.push(["Connector", connLab, connCls]);
+    steps.push(["enabled 表", String(j.n || 0), ""]);
+  }
   if (j.type === "jdbc") {
     const ex = RUNS.find(r => r.job === j.id && r.kind === jdbcExtractKind(j));
     const [el, ec] = ex ? runMeta(ex.state) : ["未开始", "st-muted"];
     steps.push(["抽取", el, ec]);
   }
-  if (j.type === "s3" || j.type === "api") steps.push(["登记", j.enabled ? "已登记" : (j.run==="待标注"||j.run==="待审批"?j.run:"已停用"), j.enabled ? "st-ok" : "st-info"]);
-  steps.push(["业务 done", dl, dc]);
+  if (j.type === "api") steps.push(["登记", j.enabled ? "已登记" : (j.run==="待审批"||j.run==="已驳回"?j.run:"已停用"), j.enabled ? "st-ok" : "st-info"]);
+  if (j.type !== "cdc") steps.push(["数据抽取", dl, dc]);
   if (j.type === "cdc") {
     const sd = SCHEMA_DONES.find(x => x.inst === j.inst);
     const [sl, sc] = doneMeta(sd ? sd.status : "waiting");
     steps.push(["Schema done", sl, sc]);
-  }
-  const readyKind = j.createLake === false ? "done_ready" : (j.type === "cdc" ? "binlog_load" : "ods_load");
-  const ready = RUNS.find(r => r.job === j.id && r.kind === readyKind);
-  const [rl, rc] = ready ? runMeta(ready.state) : ["未开始", "st-muted"];
-  if (j.createLake === false) {
-    steps.push([j.type === "cdc" ? "表级 done 就绪" : "done 就绪", rl, rc]);
-    return `<div class="pipe">${steps.map(([k,v,c]) => `<div class="step"><div class="k">${k}</div><div class="${c} t1">${v}</div></div>`).join("")}</div>`;
-  }
-  if (j.type === "cdc") {
     const slRun = RUNS.find(r => r.job === j.id && r.kind === "schema_load");
     const [sll, slc] = slRun ? runMeta(slRun.state) : ["未开始", "st-muted"];
-    steps.push(["schema_ingestion", sll, slc]);
-    steps.push(["表级 done 就绪", rl, rc]);
-    const sd = SCHEMA_DONES.find(x => x.inst === j.inst);
+    steps.push(["Schema 加载", sll, slc]);
     const schemaOk = sd && (sd.status === "valid" || sd.status === "empty_valid");
-    if (!schemaOk && ol === "成功") { steps.push(["ODS（binlog）", "等待 Schema", "st-info"]); return `<div class="pipe">${steps.map(([k,v,c]) => `<div class="step"><div class="k">${k}</div><div class="${c} t1">${v}</div></div>`).join("")}</div>`; }
-    steps.push(["ODS（binlog）", ol, oc]);
+    if (!schemaOk && ol === "成功") steps.push(["Binlog 加载", "等待 Schema", "st-info"]);
+    else steps.push(["Binlog 加载", ol, oc]);
     const wh = RUNS.find(r => r.job === j.id && r.kind === "ods_load");
     const [wl, wc] = wh ? runMeta(wh.state) : ["未开始", "st-muted"];
-    steps.push(["ODS（数仓）", wl, wc]);
-    return `<div class="pipe">${steps.map(([k,v,c]) => `<div class="step"><div class="k">${k}</div><div class="${c} t1">${v}</div></div>`).join("")}</div>`;
+    steps.push(["ODS 加载", wl, wc]);
+  } else {
+    steps.push(["ODS 加载", ol, oc]);
   }
-  steps.push(["done 就绪", rl, rc]);
-  steps.push(["ODS", ol, oc]);
   return `<div class="pipe">${steps.map(([k,v,c]) => `<div class="step"><div class="k">${k}</div><div class="${c} t1">${v}</div></div>`).join("")}</div>`;
 }
 
@@ -880,63 +873,36 @@ function pageJobDetail() {
   if (j.type === "jdbc") tabs.push(["extract","抽取"],["mapping","字段映射"]);
   tabs.push(["ready","落地"],["sched","调度"]);
   if (j.type === "cdc") tabs.push(["dwd","ODS（数仓）"]);
-  if (j.type === "cdc" || j.type === "s3" || j.type === "jdbc" || j.type === "api") tabs.push(["schema","Schema"]);
-  tabs.push(["classify","分级分类"]);
+  if (j.type === "cdc" || j.type === "jdbc" || j.type === "api") tabs.push(["schema","Schema"]);
   tabs.push(["log","日志"]);
   if (!tabs.some(([id]) => id === S.detailTab)) S.detailTab = "overview";
-  const cards = j.type === "cdc"
-    ? `<div class="cards cards-6">
-        <div class="card"><div class="v ${j.run==="运行中"?"st-ok":"st-warn"}">${j.run}</div><div class="l">库级运行 Connector</div></div>
-        <div class="card"><div class="v st-ok">Schema Sink 正常</div><div class="l">Schema Sink 运行</div></div>
-        <div class="card"><div class="v">${j.n}</div><div class="l">enabled 表</div></div>
-        <div class="card"><div class="v ${doneMeta(j.done)[1]}">${doneMeta(j.done)[0]}</div><div class="l">上一小时业务 done</div></div>
-        <div class="card"><div class="v ${doneMeta((SCHEMA_DONES.find(x=>x.inst===j.inst)||{}).status)[1]}">${doneMeta((SCHEMA_DONES.find(x=>x.inst===j.inst)||{}).status)[0]}</div><div class="l">上一小时 Schema done</div></div>
-        <div class="card"><div class="v">${j.createLake===false?"不入湖":RUNS.filter(r=>r.job===j.id&&r.kind==="binlog_load"&&r.state==="success").length}</div><div class="l">上一小时 ODS 成功</div></div>
-      </div>`
-    : j.type === "jdbc"
-    ? `<div class="cards cards-3">
-        <div class="card"><div class="v ${extractRunOf(j)[1]}">${extractRunOf(j)[0]}</div><div class="l">上一分区抽取</div></div>
-        <div class="card"><div class="v ${doneMeta(j.done)[1]}">${doneMeta(j.done)[0]}</div><div class="l">上一分区 done</div></div>
-        <div class="card"><div class="v ${lakeRunCard(j, "ods_load")[1]}">${lakeRunCard(j, "ods_load")[0]}</div><div class="l">上一分区 ODS</div></div>
-      </div>`
-    : `<div class="cards">
-        <div class="card"><div class="v ${doneMeta(j.done)[1]}">${doneMeta(j.done)[0]}</div><div class="l">上一分区 done</div></div>
-        <div class="card"><div class="v ${lakeRunCard(j, "ods_load")[1]}">${lakeRunCard(j, "ods_load")[0]}</div><div class="l">上一分区 ODS</div></div>
-      </div>`;
   const body = {
-    overview: cards + pipeline(j) + loadModePanel(j) + lakePanel(j),
+    overview: pipeline(j) + loadModePanel(j) + lakePanel(j),
     conn: connTable(CONNS.filter(c => (c.instance===j.inst && c.schema===j.schema) || c.role==="schema_sink" || (c.role==="source_instance" && c.instance===j.inst)), true, true),
     tables: tableTab(j),
     queue: queueTable(),
     extract: `<div class="form-grid">
       <div class="f"><span>模式</span><div class="ro">${j.mode==="sql"?"SQL":"表单"}</div></div>
       <div class="f"><span>接入方式</span><div class="ro">${loadModeLabel(j.loadMode)} · ${j.loadMode||"—"}</div></div>
-      <div class="f"><span>JDBC 源</span><div class="ro">${j.source}</div></div>
+      <div class="f"><span>源数据中心</span><div class="ro">${j.sourceRegion || j.source}</div></div>
       ${isIncrMode(j.loadMode)?`<div class="f"><span>增量字段</span><div class="ro mono">${j.inc||"—"}</div></div>`:""}
       <div class="f span-2"><span>抽取 SQL</span><div class="ro path">${j.sql||"—"}</div></div>
-      ${isIncrMode(j.loadMode)?`<div class="f span-2"><span>当前分区注入 SQL</span><div class="ro path">${injectJdbcWindow(j.sql, j.freq, pkOf(j.freq))}</div></div>`:""}
-      <div class="f span-2"><span>路径</span><div class="ro path">${j.path||"—"}</div></div>
-    </div>
-    ${isIncrMode(j.loadMode)?`<p class="hint">Airflow JDBC DAG 按 partition_key 与 PARTITION_TIMEZONE 注入 {{ window_start }} / {{ window_end }}，窗口为 [start, end)。</p>`:""}
-    <table><thead><tr><th>最近抽取</th><th>路径</th></tr></thead><tbody>
-      <tr><td class="${extractRunOf(j)[1]}">${extractRunOf(j)[0]}</td><td class="mono">${j.path||"—"}</td></tr>
-    </tbody></table>`,
+      ${isIncrMode(j.loadMode)?`<div class="f span-2"><span>分区抽取样例</span><div class="ro path">${injectJdbcWindow(j.sql, j.freq, pkOf(j.freq))}</div></div>`:""}
+    </div>`,
     mapping: `<table><thead><tr><th>源字段</th><th>源类型</th><th>输出字段名</th><th>输出类型</th></tr></thead><tbody>
       ${(j.cols||[]).map(c=>`<tr><td class="mono">${c.src}</td><td>${c.type}</td><td class="mono">${c.out}</td><td>${c.type}</td></tr>`).join("") || `<tr><td colspan="4" class="st-muted">无映射</td></tr>`}
     </tbody></table>`,
     ready: j.type === "cdc" ? cdcReadyTable(CDC_READY.filter(r => r.job === j.id)) : doneTable(DONES.filter(d => d.job === j.id)),
     dwd: dwdTab(j),
-    sched: `<div class="cards"><div class="card"><div class="v">${j.createLake===false?"否":"是"}</div><div class="l">入湖</div></div>
-      <div class="card"><div class="v">${j.s3Source||"—"}</div><div class="l">S3 源</div></div>
+    sched: `<div class="cards"><div class="card"><div class="v">${j.s3Source||"—"}</div><div class="l">S3 源</div></div>
       <div class="card"><div class="v">${j.freq||"hourly"}</div><div class="l">调度频率</div></div>
       <div class="card"><div class="v">${j.runAt||"—"}</div><div class="l">运行时间</div></div>
       <div class="card"><div class="v">${pkFmt(j.freq)}</div><div class="l">partition_key</div></div></div>` + retryTable(j) + `<p class="hint">查看运行与补数请打开 Airflow。</p>` + dagTable(j),
-    classify: classifyTab(j),
     schema: j.type === "cdc"
       ? `<p><button class="btn" onclick="S.fSch={inst:'${j.inst}',schema:'${j.schema}',table:'',q:''};S.fSchQ={inst:'${j.inst}',schema:'${j.schema}',table:'',q:''};go('sch-mysql')">源表清单</button>
       <button class="btn" onclick="S.histFrom='job-detail';S.fHist={inst:'${j.inst}',schema:'${j.schema}',table:'',ddl:'',evolved:'',appliedOnly:true};S.fHistQ={inst:'${j.inst}',schema:'${j.schema}',table:'',ddl:'',evolved:'',appliedOnly:true};go('sch-hist')">变更历史</button></p>`
       : `<p class="hint">已注册到后端库${j.type==="jdbc"?" · 输出字段":""}</p>
-      ${j.createLake===false?"":`<p><button class="btn" onclick="S.whTab='other';S.fWh={type:'${j.type}',job:'${j.id}'};S.fWhQ={type:'${j.type}',job:'${j.id}'};go('sch-wh')">仓内结构</button></p>`}
+      <p><button class="btn" onclick="S.whTab='other';S.fWh={type:'${j.type}',job:'${j.id}'};S.fWhQ={type:'${j.type}',job:'${j.id}'};go('sch-wh')">仓内结构</button></p>
       <table><thead><tr><th>字段名</th><th>类型</th><th>可空</th><th>注释</th></tr></thead><tbody>
         ${jobSchemaCols(j).map(c=>`<tr><td class="mono">${c.name}</td><td>${c.type}</td><td>${c.nullable?"是":"否"}</td><td>${c.comment||"—"}</td></tr>`).join("") || `<tr><td colspan="4" class="st-muted">无已注册 Schema</td></tr>`}
       </tbody></table>`,
@@ -946,7 +912,7 @@ function pageJobDetail() {
   }[S.detailTab];
   return crumb("接入", `接入任务 / ${j.name}`) +
     `<div class="page-h"><button class="btn ghost" onclick="go('jobs')">返回</button><h1>${j.name}</h1><span class="tag">${typeLabel(j.type)}</span><div class="spacer"></div>
-      ${j.enabled ? `${j.type==="cdc"?`<button class="btn primary" onclick="openManage('${j.id}')">管理接入表</button>`:""}${j.type==="jdbc"?`<button class="btn" onclick="confirmExtract('${j.id}')">立即抽取</button>`:""}<button class="btn danger" onclick="confirmDisable('${j.id}')">停用</button>` : j.run==="待标注"||j.run==="待审批" ? `<span class="tag warn">${j.run}</span>${j.run==="待标注"?`<button class="btn primary" onclick="openClassifyJob('${j.id}')">去标注</button>`:""}` : `<button class="btn primary" onclick="enableJob('${j.id}')">启用</button><span class="tag warn">${j.type==="cdc"?"已停用 · 启用需重新选表接入":"已停用"}</span>`}
+      ${j.enabled ? `${j.type==="cdc"?`<button class="btn primary" onclick="openManage('${j.id}')">管理接入表</button>`:""}${j.type==="jdbc"?`<button class="btn" onclick="confirmExtract('${j.id}')">立即抽取</button>`:""}<button class="btn danger" onclick="confirmDisable('${j.id}')">停用</button>` : j.run==="待审批"||j.run==="已驳回" ? `<span class="tag warn">${j.run}</span>` : `<button class="btn primary" onclick="enableJob('${j.id}')">启用</button><span class="tag warn">${j.type==="cdc"?"已停用 · 启用需重新选表接入":"已停用"}</span>`}
     </div>
     <div class="tabs">${tabs.map(([id,l])=>`<button class="tab ${S.detailTab===id?"on":""}" onclick="S.detailTab='${id}';render()">${l}</button>`).join("")}</div>
     ${body}`;
@@ -1052,7 +1018,7 @@ function pageConsole() {
   const miss = MOCK_MINUTES_AFTER_HOUR >= DONE_ALERT_GRACE_MINUTES ? enabled.filter(j => j.done === "missing" || j.done === "invalid") : [];
   return head("接入", "控制台", `<button class="btn" onclick="toast('已刷新快照')">刷新</button><button class="btn primary" onclick="openCreate()">新建接入</button>`) +
     `<div class="cards">
-      <div class="card"><div class="v">${enabled.length}</div><div class="l">接入任务 · CDC ${enabled.filter(j=>j.type==="cdc").length} / S3 ${enabled.filter(j=>j.type==="s3").length} / JDBC ${enabled.filter(j=>j.type==="jdbc").length} / API ${enabled.filter(j=>j.type==="api").length}</div></div>
+      <div class="card"><div class="v">${enabled.length}</div><div class="l">接入任务 · CDC 同步 ${enabled.filter(j=>j.type==="cdc").length} / 湖仓同步 ${enabled.filter(j=>j.type==="jdbc").length} / 二三方采集 ${enabled.filter(j=>j.type==="api").length}</div></div>
       <div class="card"><div class="v ${doneOk===enabled.length?"st-ok":"st-info"}">${doneOk}/${enabled.length}</div><div class="l">上一分区业务 done</div></div>
       <div class="card"><div class="v">${RUNS.filter(r=>(r.kind==="ods_load"||r.kind==="binlog_load")&&r.state==="success").length}</div><div class="l">上一分区 ODS 成功</div></div>
       <div class="card"><div class="v ${failRuns.length?"st-warn":"st-ok"}">${failRuns.length}</div><div class="l">失败 DAG</div></div>
@@ -1083,18 +1049,15 @@ function pageConsole() {
     </div>`;
 }
 
-function isLocalS3(s) { return s && s.region === LOCAL_S3_REGION; }
-function skipLake() { return !!(S.draft && S.draft.skipLake); }
-const RUN_KINDS = ["done_ready","schema_load","binlog_load","ods_load"];
+function s3Readonly() { const s = S3SRC[0]; return s ? `${s.name} · ${s.region} · ${s.bucket}` : "本区 S3 源未配置"; }
+const RUN_KINDS = ["schema_load","binlog_load","ods_load"];
 const DWD_MODES = ["cur","chain","hi","di","hf","df"];
 function jobKinds(j) {
   if (!j) return [];
-  if (j.createLake === false) return ["done_ready"];
   if (j.type === "cdc") return ["schema_load","binlog_load","ods_load"];
   return ["ods_load"];
 }
 function createKinds() {
-  if (skipLake()) return ["done_ready"];
   if (S.createType === "cdc") return ["schema_load","binlog_load","ods_load"];
   return ["ods_load"];
 }
@@ -1114,28 +1077,46 @@ function defaultLive(mode) { if (mode === "hi" || mode === "hf") return 720; if 
 function liveByFreq(freq) { return freq === "hourly" ? 720 : 90; }
 function jdbcTableOf(srcName, schema, table) {
   const src = jdbcOf(srcName);
-  if (!src || !JDBC_TABLES[src.name] || !JDBC_TABLES[src.name][schema]) return null;
-  return JDBC_TABLES[src.name][schema].find(t => t.name === table) || null;
+  const key = src ? src.region : "";
+  if (!src || !JDBC_TABLES[key] || !JDBC_TABLES[key][schema]) return null;
+  return JDBC_TABLES[key][schema].find(t => t.name === table) || null;
 }
 function sourcePkOf() {
   const src = jdbcOf(dval("jdbc"));
-  const schemas = src && JDBC_TABLES[src.name] ? Object.keys(JDBC_TABLES[src.name]) : [];
+  const key = src ? src.region : "";
+  const schemas = src && JDBC_TABLES[key] ? Object.keys(JDBC_TABLES[key]) : [];
   const schema = dval("schema", schemas[0] || (src ? src.db : ""));
   const found = jdbcTableOf(dval("jdbc"), schema, dval("srcTable"));
   return found && found.pk ? found.pk : "";
 }
+function jobStoragePath(j) {
+  if (!j) return "—";
+  if (j.type === "cdc") return `${WORKSPACE}/data_integration/cdc/${j.inst}/${j.schema}/`;
+  if (j.type === "jdbc") return stripPartitionPath(j.path) || "—";
+  return j.path || "—";
+}
+function cdcSchemaStoragePath(j) {
+  if (!j || !j.inst) return "—";
+  return `${WORKSPACE}/data_integration/cdc/schema_changes/cdc.${j.inst}/`;
+}
 function loadModePanel(j) {
-  if (!j || j.type === "cdc") return "";
+  if (!j) return "";
+  const mode = j.type === "cdc" ? "" : `<div class="f"><span>接入方式</span><div class="ro">${loadModeLabel(j.loadMode)} · ${j.loadMode||"—"}</div></div>`;
+  const paths = j.type === "cdc"
+    ? `<div class="f span-2"><span>Schema 存储路径</span><div class="ro path">${cdcSchemaStoragePath(j)}</div></div>
+      <div class="f span-2"><span>数据存储路径</span><div class="ro path">${jobStoragePath(j)}</div></div>`
+    : `<div class="f span-2"><span>存储路径</span><div class="ro path">${jobStoragePath(j)}</div></div>`;
   return `<div class="panel"><h3>落地属性</h3><div class="form-grid">
-      <div class="f"><span>接入方式</span><div class="ro">${loadModeLabel(j.loadMode)} · ${j.loadMode||"—"}</div></div>
-      <div class="f span-2"><span>接入路径</span><div class="ro path">${j.path||"—"}</div></div>
+      ${mode}
+      <div class="f"><span>存储 Bucket</span><div class="ro">${j.s3Source||s3Readonly()}</div></div>
+      ${paths}
     </div></div>`;
 }
 function lakePanel(j) {
   if (!j || j.type === "cdc" || j.createLake === false) return "";
   return `<div class="panel"><h3>湖仓表</h3><div class="form-grid">
       <div class="f"><span>catalog</span><div class="ro">${j.odsCatalog || WH_CATALOG}</div></div>
-      <div class="f"><span>schema</span><div class="ro">${j.odsSchema || WH_SCHEMAS[0]}</div></div>
+      <div class="f"><span>schema</span><div class="ro">${j.odsSchema || ODS_SCHEMA}</div></div>
       <div class="f"><span>table</span><div class="ro mono">${j.odsTable || "—"}</div></div>
       <div class="f"><span>pk_columns</span><div class="ro mono">${j.odsPk || "—"}</div></div>
       <div class="f"><span>partition_live_number</span><div class="ro">${j.odsLive || "—"}</div></div>
@@ -1148,7 +1129,7 @@ function openLakeEdit(id) {
   drawer(`<div class="hd"><button class="btn ghost" onclick="closeDrawer()">返回</button><h3 style="margin:0">编辑湖仓表</h3></div>
     <div class="bd">
       <div class="f"><span>catalog</span><div class="ro">${j.odsCatalog || WH_CATALOG}</div></div>
-      <div class="f"><span>schema</span><select id="lkSch">${WH_SCHEMAS.map(s=>`<option ${((j.odsSchema||WH_SCHEMAS[0])===s)?"selected":""}>${s}</option>`).join("")}</select></div>
+      <div class="f"><span>schema</span><div class="ro">${j.odsSchema || ODS_SCHEMA}</div></div>
       <div class="f"><span>table</span><div class="ro mono">${j.odsTable || "—"}</div></div>
       <div class="f"><span>pk_columns</span><input id="lkPk" value="${j.odsPk || ""}" placeholder="可空，逗号分隔" /></div>
       <div class="f"><span>partition_live_number</span><input id="lkLive" value="${j.odsLive || ""}" /></div>
@@ -1160,11 +1141,9 @@ function saveLakeEdit(id) {
   if (!j) return;
   const pk = ((document.getElementById("lkPk") || {}).value || "").trim();
   const live = Number((document.getElementById("lkLive") || {}).value);
-  const schema = ((document.getElementById("lkSch") || {}).value || "").trim();
-  if (!WH_SCHEMAS.includes(schema)) { toast("schema 须从列表选择"); return; }
   if (!Number.isInteger(live) || live < 1) { toast("partition_live_number 须为正整数"); return; }
   j.odsCatalog = WH_CATALOG;
-  j.odsSchema = schema;
+  j.odsSchema = ODS_SCHEMA;
   j.odsPk = pk;
   j.odsLive = live;
   closeDrawer();
@@ -1183,13 +1162,13 @@ function odsModeSelect(id, mode, withNone) {
   return `<select id="${id}">${withNone?`<option value="" ${!mode?"selected":""}>无</option>`:""}${DWD_MODES.map(m=>`<option value="${m}" ${mode===m?"selected":""}>${m}</option>`).join("")}</select>`;
 }
 function dwdTab(j) {
-  if (j.createLake === false) return `<table><tbody><tr><td class="st-muted">不入湖，不创建 ODS（数仓）</td></tr></tbody></table>`;
+  
   const q = (S.dwdQ || "").trim().toLowerCase();
   const all = dwdOf(j.id);
   const rows = all.filter(r => !q || (r.table + " ods_cdc_" + j.schema + "__" + r.table + "_" + j.inst + "_" + r.mode).toLowerCase().includes(q));
   return `<div class="toolbar"><input id="dwdTabQ" value="${S.dwdQ||""}" placeholder="搜索源表名或 ODS 表名" oninput="S.dwdQ=this.value;clearTimeout(dwdTab._t);dwdTab._t=setTimeout(render,300)" /><span class="hint">匹配 ${rows.length} / 共 ${all.length} 条配置</span><button class="btn primary" onclick="openDwdCreate('${j.id}')">新建 ODS（数仓）</button></div>
-    <table><thead><tr><th>源表</th><th>模式</th><th>目标库</th><th>主键</th><th>跟踪列</th><th>分区保留</th><th>启用</th><th>最近 evolve</th><th>更新</th><th>cdc_ods_load</th><th class="ops">操作</th></tr></thead><tbody>
-    ${rows.map(r => `<tr><td class="mono">${r.table}<div class="t2">${j.inst}.${j.schema}</div></td><td class="mono">${r.mode}</td><td class="mono">${r.db||"ods"}</td><td class="mono">${r.pk}</td><td>${r.track||"—"}</td><td>${r.live||"—"}</td>
+    <table><thead><tr><th>源表</th><th>模式</th><th>schema</th><th>主键</th><th>跟踪列</th><th>分区保留</th><th>启用</th><th>最近 evolve</th><th>更新</th><th>cdc_ods_load</th><th class="ops">操作</th></tr></thead><tbody>
+    ${rows.map(r => `<tr><td class="mono">${r.table}<div class="t2">${j.inst}.${j.schema}</div></td><td class="mono">${r.mode}</td><td class="mono">${r.db||ODS_SCHEMA}</td><td class="mono">${r.pk}</td><td>${r.track||"—"}</td><td>${r.live||"—"}</td>
       <td>${r.enabled===false?'<span class="tag">停用</span>':'<span class="tag ok">启用</span>'}</td><td>${r.evolved||"从未"}</td><td>${r.updated||"—"}<div class="t2">${r.updatedBy||"—"}</div></td><td class="mono">${r.dag}</td>
       <td class="ops"><a onclick="openDwdEdit('${j.id}','${r.table}','${r.mode}')">编辑</a><a onclick="confirmDelDwd('${j.id}','${r.table}','${r.mode}')">删除</a></td></tr>`).join("") || `<tr><td colspan="11" class="st-muted">${all.length?"未找到匹配的表，请调整或清空搜索条件":`无 ODS（数仓）配置。<a onclick="openDwdCreate('${j.id}')">新建 ODS（数仓）</a>`}</td></tr>`}
     </tbody></table>`;
@@ -1198,53 +1177,31 @@ function removeCdcTable(jobId, table) {
   if (dwdOf(jobId).some(x => x.table === table)) { toast("仍有 ODS（数仓）配置，请先删除"); return; }
   toast("已移出 " + table);
 }
-function s3ScopeList() { return S3SRC.filter(s => skipLake() ? !isLocalS3(s) : isLocalS3(s)); }
-function s3Options(selected) {
-  const list = s3ScopeList();
-  const fallback = list.find(s => s.landing) || list[0];
-  const cur = selected && list.some(s => s.name===selected) ? selected : (fallback ? fallback.name : "");
-  return list.map(s => `<option value="${s.name}" ${cur===s.name?"selected":""}>${s.name} · ${s.region} · ${s.bucket}</option>`).join("") || `<option value="">无可用 S3 源</option>`;
-}
-function lakeCard() {
-  return `<div class="panel"><h3>落地与入湖</h3><div class="filters">
-      <div class="f"><span>S3 源</span><select id="crS3">${s3Options(dval("s3"))}</select></div>
-      <div class="f"><span>不入湖</span><label><input id="crSkipLake" type="checkbox" ${skipLake()?"checked":""} onchange="captureDraft();S.draft.skipLake=this.checked;S.draft.s3='';overlay(createHtml());bindCreate()" /> 仍创建 done 就绪，入湖由目的数据中心创建</label></div>
-    </div></div>`;
-}
+function canManageSources() { return S.user && (S.user.role === "admin" || S.user.role === "data_governance"); }
 function pageSources() {
   const tab = S.srcTab;
   const extra = tab === "mysql" ? `<button class="btn primary" onclick="openInst()">新建实例</button>`
-    : tab === "jdbc" ? (S.jdbcTab === "instance"
-      ? `<button class="btn primary" onclick="openJdbcInst()">新建 JDBC 实例</button>`
-      : `<button class="btn primary" onclick="openJdbc()">新建 JDBC 源</button>`)
-    : `<button class="btn primary" onclick="openS3()">新建 S3 源</button>`;
-  const jdbcBody = S.jdbcTab === "instance"
-    ? `<table><thead><tr><th>实例</th><th>引擎</th><th>连接</th><th>数据源</th><th>更新</th><th class="ops">操作</th></tr></thead><tbody>
-        ${JDBC_INST.map(i=>`<tr><td class="t1">${i.name}</td><td>${i.engine==="starrocks"?"StarRocks":"MySQL"}</td><td class="mono">${i.host}:${i.port}</td><td>${JDBC.filter(s=>s.instance===i.name).length}</td><td>${i.updated}</td>
-          <td class="ops"><a onclick="openJdbcInst('${i.name}')">编辑</a><a onclick="confirmDelJdbcInst('${i.name}')">删除</a></td></tr>`).join("")}
-        </tbody></table>${pager(JDBC_INST.length)}`
-    : `<table><thead><tr><th>源</th><th>实例</th><th>引擎</th><th>连接</th><th>任务</th><th>更新</th><th class="ops">操作</th></tr></thead><tbody>
-        ${JDBC.map(i=>`<tr><td class="t1">${i.name}</td><td>${i.instance}</td><td>${i.engine==="starrocks"?"StarRocks":"MySQL"}</td><td class="mono">${i.user}@${i.host}:${i.port}/${i.db}</td><td>${i.jobs}</td><td>${i.updated}</td>
-          <td class="ops"><a onclick="openJdbc('${i.name}')">编辑</a><a onclick="toast('连接成功')">探测</a><a onclick="confirmDelJdbc('${i.name}')">删除</a></td></tr>`).join("")}
-        </tbody></table>${pager(JDBC.length)}`;
+    : !canManageSources() ? ""
+    : tab === "jdbc" ? `<button class="btn primary" onclick="openJdbc()">新建公共数仓</button>`
+    : (S3SRC.length ? "" : `<button class="btn primary" onclick="openS3()">新建 S3 源</button>`);
   const body = tab === "mysql"
     ? `<table><thead><tr><th>实例</th><th>连接</th><th>库</th><th>表</th><th>更新</th><th class="ops">操作</th></tr></thead><tbody>
         ${INST.map(i=>`<tr><td class="t1">${i.name}</td><td class="mono">${i.user}@${i.host}:${i.port}</td><td>${i.schemas}</td><td>${i.tables}</td><td>${i.updated}</td>
           <td class="ops"><a onclick="S.fJob.src='${i.name}';go('jobs')">详情</a><a onclick="openInst('${i.name}')">编辑</a><a onclick="confirmDelInst('${i.name}')">删除</a></td></tr>`).join("")}
         </tbody></table>${pager(INST.length)}`
     : tab === "jdbc"
-    ? `<div class="tabs">
-        <button class="tab ${S.jdbcTab==="instance"?"on":""}" onclick="S.jdbcTab='instance';render()">实例</button>
-        <button class="tab ${S.jdbcTab==="source"?"on":""}" onclick="S.jdbcTab='source';render()">数据源</button>
-      </div>` + jdbcBody
-    : `<table><thead><tr><th>源</th><th>位置</th><th>区域归属</th><th>认证</th><th>默认 Landing</th><th>任务</th><th>更新</th><th class="ops">操作</th></tr></thead><tbody>
-        ${S3SRC.map(i=>`<tr><td class="t1">${i.name}</td><td class="mono">${i.region} / ${i.bucket}</td><td>${isLocalS3(i)?"本区":"跨区"}</td><td>${i.auth}</td><td>${i.landing?"是":"否"}</td><td>${i.jobs}</td><td>${i.updated}</td>
-          <td class="ops"><a onclick="S.fJob.src='${i.name}';go('jobs')">详情</a><a onclick="openS3('${i.name}')">编辑</a><a onclick="toast('连接成功')">探测</a><a onclick="confirmDelS3('${i.name}')">删除</a></td></tr>`).join("")}
+    ? `<table><thead><tr><th>数据中心</th><th>连接</th><th>任务</th><th>更新</th><th class="ops">操作</th></tr></thead><tbody>
+        ${JDBC.map(i=>`<tr><td class="t1">${i.region}</td><td class="mono">${i.user}@${i.host}:${i.port}/${i.db}</td><td>${i.jobs}</td><td>${i.updated}</td>
+          <td class="ops">${canManageSources()?`<a onclick="openJdbc('${i.region}')">编辑</a><a onclick="toast('连接成功')">探测</a><a onclick="confirmDelJdbc('${i.region}')">删除</a>`:"—"}</td></tr>`).join("")}
+        </tbody></table>${pager(JDBC.length)}`
+    : `<table><thead><tr><th>源</th><th>位置</th><th>认证</th><th>任务</th><th>更新</th><th class="ops">操作</th></tr></thead><tbody>
+        ${S3SRC.map(i=>`<tr><td class="t1">${i.name}</td><td class="mono">${i.region} / ${i.bucket}</td><td>${i.auth}</td><td>${i.jobs}</td><td>${i.updated}</td>
+          <td class="ops">${canManageSources()?`<a onclick="openS3('${i.name}')">编辑</a><a onclick="toast('连接成功')">探测</a>${i.jobs?"":`<a onclick="confirmDelS3('${i.name}')">删除</a>`}`:"—"}</td></tr>`).join("") || `<tr><td colspan="6" class="st-muted">本区 S3 源未配置</td></tr>`}
         </tbody></table>${pager(S3SRC.length)}`;
   return head("接入", "数据源", extra) +
     `<div class="tabs">
       <button class="tab ${tab==="mysql"?"on":""}" onclick="S.srcTab='mysql';render()">MySQL 实例</button>
-      <button class="tab ${tab==="jdbc"?"on":""}" onclick="S.srcTab='jdbc';render()">JDBC 源</button>
+      <button class="tab ${tab==="jdbc"?"on":""}" onclick="S.srcTab='jdbc';render()">公共数仓</button>
       <button class="tab ${tab==="s3"?"on":""}" onclick="S.srcTab='s3';render()">S3 源</button>
     </div>` + body;
 }
@@ -1337,6 +1294,7 @@ function connMenu(ev, name) {
   ev.stopPropagation();
   const el = document.getElementById("menu");
   el.innerHTML = `<button onclick="doConn('pause','${name}')">暂停</button><button onclick="doConn('resume','${name}')">恢复</button><button onclick="doConn('stop','${name}')">停止</button><button onclick="doConn('restart','${name}')">重启</button><button class="bad" onclick="confirmDelConn('${name}')">删除</button>`;
+  el.style.right = "auto";
   el.style.left = ev.clientX + "px"; el.style.top = ev.clientY + "px"; el.classList.add("show");
 }
 function doConn(op, name) {
@@ -1427,7 +1385,7 @@ function pageReady() {
     const odsN = rows.filter(r => r.ods==="success").length;
     return head("运行", "落地就绪", `<button class="btn primary" onclick="toast('POST /status/done/refresh · 已重新读取 S3 done')">刷新观测</button>`) + tabs +
       `<div class="filters">${hourFilters(S.fReady)}
-        <div class="f"><span>类型</span><select id="rdType"><option value="">全部</option>${["s3","jdbc","api"].map(t=>`<option value="${t}" ${S.fReady.type===t?"selected":""}>${typeLabel(t)}</option>`).join("")}</select></div>
+        <div class="f"><span>类型</span><select id="rdType"><option value="">全部</option>${["jdbc","api"].map(t=>`<option value="${t}" ${S.fReady.type===t?"selected":""}>${typeLabel(t)}</option>`).join("")}</select></div>
         <div class="f"><span>done 状态</span><select id="rdStatus"><option value="">全部</option>${["valid","empty_valid","waiting","missing","invalid"].map(t=>`<option value="${t}" ${S.fReady.status===t?"selected":""}>${doneMeta(t)[0]}</option>`).join("")}</select></div>
         <div class="f"><span>任务 / 对象</span><input id="rdJob" value="${S.fReady.job||""}" placeholder="任务 / 表" /></div>
         <button class="btn ghost" onclick="S.fReady.type='';S.fReady.status='';S.fReady.job='';render()">重置</button>
@@ -1552,7 +1510,7 @@ function pageOff() {
       <button class="btn primary" onclick="S.fOff.inst=document.getElementById('oi').value;S.fOff.schema=document.getElementById('os').value;S.fOff.role=document.getElementById('orole').value;render()">查询</button>
     </div>` + (ready
       ? `<table><thead><tr><th>connector_name</th><th>connector_role</th><th>binlog_file</th><th>binlog_pos</th><th>ts_sec</th><th>snapshot_in_progress</th><th>master_file</th><th>master_pos</th><th>behind_bytes</th><th>caught_up</th><th>collect_ts</th></tr></thead><tbody>
-        ${rows.map(r=>`<tr><td class="mono">${r.name}</td><td>${r.role}</td><td class="mono">${r.file}</td><td>${r.pos}</td><td>${r.ts}</td><td>${r.snap?"是":"否"}</td><td class="mono">${r.master}</td><td>${r.mpos}</td><td class="${r.behind>0?"st-warn":""}">${r.role==="source_init"?"—":r.behind}</td><td class="${r.caught?"st-ok":"st-warn"}">${r.caught?"是":"否"}</td><td>${r.collect}</td></tr>`).join("") || `<tr><td colspan="11" class="st-muted">无位点数据</td></tr>`}
+        ${rows.map(r=>`<tr><td class="mono">${r.name}</td><td>${r.role}</td><td class="mono">${r.file}</td><td>${r.pos}</td><td>${r.ts}</td><td>${r.snap?"是":"否"}</td><td class="mono">${r.master}</td><td>${r.mpos}</td><td class="${r.behind>0?"st-warn":""}">${r.role==="source_init"?"—":r.behind}</td><td class="${r.caught?"st-ok":"st-warn"}">${r.caught?"是":"否"}</td><td>${r.collect}</td></tr>`).join("") || `<tr><td colspan="10" class="st-muted">无位点数据</td></tr>`}
         </tbody></table>`
       : `<table><tbody><tr><td class="st-muted">请选择实例和库后点击查询</td></tr></tbody></table>`);
   } else {
@@ -1645,13 +1603,11 @@ function pageRunDetail() {
   if (!r) return head("运行", "运行不存在");
   const job = JOBS.find(j=>j.id===r.job) || {};
   const rt = retryOf(job, r.kind);
-  const tasks = TASKS_RUN[S.runKey] || (r.kind === "done_ready" ? [
+  const tasks = TASKS_RUN[S.runKey] || [
     { id: "read_s3_done", state: r.state==="success"?"success":r.state, try: 1, start: r.start, end: r.end, err: "" },
     { id: "update_partition_ready", state: r.state, try: 1, start: r.start, end: r.end, err: r.state==="failed"?"done invalid":"" },
-  ] : [
-    { id: "wait_upstream_done_ready", state: r.state==="success"?"success":r.state, try: 1, start: r.start, end: r.end, err: "" },
-    { id: "run_dbt_ods", state: r.state, try: 1, start: r.start, end: r.end, err: r.state==="failed"?"upstream failed":"" },
-  ]);
+    { id: "run_dbt_ods_load", state: r.state, try: 1, start: r.start, end: r.end, err: r.state==="failed"?"upstream failed":"" },
+  ];
   return crumb("运行", "调度运行 / 详情") +
     `<div class="page-h"><button class="btn ghost" onclick="go('runs')">返回</button><h1 class="mono" style="font-size:18px">${r.dag}</h1><div class="spacer"></div>
       ${r.url?`<a class="btn" href="${r.url}" target="_blank" rel="noopener noreferrer">打开 Airflow</a>`:""}
@@ -1802,7 +1758,7 @@ function pageSchWh() {
       return `<tr>
         <td><div class="t1 mono">${d.table}</div><div class="t2">${comment}</div></td>
         <td class="mono">${d.mode}</td>
-        <td class="mono">${whFullName(WH_CATALOG, d.db || WH_SCHEMAS[0], `ods_cdc_${j.schema}__${d.table}_${j.inst}_${d.mode}`)}</td>
+        <td class="mono">${whFullName(WH_CATALOG, d.db || ODS_SCHEMA, `ods_cdc_${j.schema}__${d.table}_${j.inst}_${d.mode}`)}</td>
         <td>${exists?'<span class="st-ok">已建模</span>':'<span class="st-warn">未建模</span>'}</td>
         <td>${d.enabled?'<span class="tag ok">启用</span>':'<span class="tag">停用</span>'}</td>
         <td class="ops"><a onclick="openWhCdcCols('${j.id}','${d.table}',${exists})">列详情</a>
@@ -1816,9 +1772,8 @@ function pageSchWh() {
     return head("Schema", "仓内结构") + tabs + `<div class="filters">
       <div class="f"><span>类型</span><select id="whType" onchange="onWhTypeChange(this.value)">
         <option value="" ${!S.fWh.type?"selected":""}>全部</option>
-        <option value="jdbc" ${S.fWh.type==="jdbc"?"selected":""}>JDBC</option>
-        <option value="s3" ${S.fWh.type==="s3"?"selected":""}>S3</option>
-        <option value="api" ${S.fWh.type==="api"?"selected":""}>API</option>
+        <option value="jdbc" ${S.fWh.type==="jdbc"?"selected":""}>湖仓同步</option>
+        <option value="api" ${S.fWh.type==="api"?"selected":""}>二三方采集</option>
       </select></div>
       <div class="f"><span>任务</span><select id="whJob">
         <option value="" ${!S.fWh.job?"selected":""}>全部</option>
@@ -1829,7 +1784,7 @@ function pageSchWh() {
     </div>
     <table><thead><tr><th>任务</th><th>类型</th><th>仓内表</th><th>建模</th><th>主键</th><th>分区保留</th><th class="ops">操作</th></tr></thead><tbody>
     ${otherRows.map(j => `<tr><td><div class="t1">${j.name}</div><div class="t2">${j.id}</div></td><td>${whTypeName(j.type)}</td>
-        <td class="mono">${whFullName(j.odsCatalog, j.odsSchema || WH_SCHEMAS[0], j.odsTable || "—")}</td>
+        <td class="mono">${whFullName(j.odsCatalog, j.odsSchema || ODS_SCHEMA, j.odsTable || "—")}</td>
         <td class="${j.modeled?"st-ok":"st-warn"}">${whModelText(j)}</td>
         <td class="mono">${j.odsPk||"—"}</td><td>${j.odsLive||"—"}</td>
         <td class="ops"><a onclick="openWhJobCols('${j.id}')">列详情</a></td></tr>`).join("") || `<tr><td colspan="7" class="st-muted">无其它 ODS 仓表</td></tr>`}
@@ -1871,7 +1826,7 @@ function openWhJobCols(id) {
   if (!j) return;
   const modeled = j.modeled && j.createLake !== false;
   drawer(`<div class="hd"><button class="btn ghost" onclick="closeDrawer()">返回</button><h3 style="margin:0">${j.odsTable || j.name}</h3></div>
-    <div class="bd"><p class="hint">${whModelText(j)} · ${whFullName(j.odsCatalog, j.odsSchema || WH_SCHEMAS[0], j.odsTable || "—")}</p>
+    <div class="bd"><p class="hint">${whModelText(j)} · ${whFullName(j.odsCatalog, j.odsSchema || ODS_SCHEMA, j.odsTable || "—")}</p>
     <table><thead><tr><th>字段名</th><th>注册类型</th><th>仓内类型</th><th>可空</th><th>注释</th></tr></thead><tbody>
       ${jobSchemaCols(j).map(c=>`<tr><td class="mono">${c.name}</td><td>${c.type}</td><td>${modeled?whColType(c.type):"—"}</td><td>${c.nullable?"是":"否"}</td><td>${c.comment||"—"}</td></tr>`).join("") || `<tr><td colspan="5" class="st-muted">无已注册 Schema</td></tr>`}
     </tbody></table></div>`);
@@ -1963,68 +1918,6 @@ function pageTplDetail() {
     </div>
     <div class="panel" style="margin-top:12px"><h3>配置 JSON</h3><div class="pre">{ "format.class": "io.confluent.connect.s3.format.parquet.ParquetFormat", "timezone": "${TZ}" }</div></div>`;
 }
-function classifyTab(j) {
-  const rows = CLASSIFY.filter(t => t.job === j.id);
-  if (!rows.length) return `<p class="st-muted">暂无分级分类记录</p>`;
-  return `<table><thead><tr><th>表</th><th>表分级</th><th>字段进度</th><th>状态</th><th class="ops">操作</th></tr></thead><tbody>
-    ${rows.map(t => `<tr><td class="mono">${t.table}</td><td>${t.tableLevel || "未标注"}</td><td>${t.cols.filter(c=>c.level).length}/${t.cols.length}</td><td>${t.status==="done"?"已完成":"待标注"}</td>
-      <td class="ops"><a onclick="openClassify('${t.id}')">${S.user.role==="data_governance"||S.user.role==="admin"?"标注":"查看"}</a></td></tr>`).join("")}
-  </tbody></table>`;
-}
-function openClassify(id) { S.classifyId = id; go("classify-detail"); }
-function openClassifyJob(jobId) {
-  const t = CLASSIFY.find(x => x.job === jobId && x.status !== "done") || CLASSIFY.find(x => x.job === jobId);
-  if (!t) { toast("无标注任务"); return; }
-  openClassify(t.id);
-}
-function pageClassify() {
-  const rows = CLASSIFY.filter(t => t.status !== "done" || t.cols.some(c => !c.level) || !t.tableLevel);
-  return head("治理", "分级分类标注", `<button class="btn" disabled title="后续支持 AI 自动标注">自动标注</button>`) +
-    `<table><thead><tr><th>任务</th><th>对象</th><th>表分级</th><th>字段进度</th><th>接入状态</th><th class="ops">操作</th></tr></thead><tbody>
-    ${rows.map(t => { const j = jobOf(t.job); return `<tr>
-      <td><div class="t1">${t.jobName}</div><div class="t2">${typeLabel(t.type)}</div></td>
-      <td class="mono">${t.table}</td>
-      <td>${t.tableLevel || "未标注"}</td>
-      <td>${t.cols.filter(c=>c.level).length}/${t.cols.length}</td>
-      <td>${j ? j.run : "—"}</td>
-      <td class="ops"><a onclick="openClassify('${t.id}')">标注</a></td></tr>`; }).join("") || `<tr><td colspan="6" class="st-muted">无待标注任务</td></tr>`}
-    </tbody></table>${pager(rows.length)}`;
-}
-function pageClassifyDetail() {
-  const t = CLASSIFY.find(x => x.id === S.classifyId);
-  if (!t) return head("治理", "标注任务不存在");
-  const canEdit = S.user.role === "data_governance" || S.user.role === "admin";
-  const levels = ["L1","L2","L3","L4","L5"];
-  return crumb("治理", "分级分类标注 / " + t.jobName) +
-    `<div class="page-h"><button class="btn ghost" onclick="go('classify')">返回</button><h1>${t.jobName} · ${t.table}</h1><div class="spacer"></div>
-      <button class="btn" disabled title="后续支持 AI 自动标注">自动标注</button>
-      ${canEdit?`<button class="btn" onclick="saveClassify(false)">保存草稿</button><button class="btn primary" onclick="saveClassify(true)">提交标注</button>`:""}</div>
-    <p class="hint">L1 公开 · L2 内部 · L3 敏感 · L4 重要 · L5 核心</p>
-    <div class="panel"><h3>表分级</h3>
-      <select id="cfTableLv" ${canEdit?"":"disabled"}><option value="">未标注</option>${levels.map(l=>`<option ${t.tableLevel===l?"selected":""}>${l}</option>`).join("")}</select>
-    </div>
-    <table><thead><tr><th>字段名</th><th>类型</th><th>分级</th></tr></thead><tbody>
-    ${t.cols.map((c,i)=>`<tr><td class="mono">${c.name}</td><td>${c.type}</td>
-      <td><select id="cfCol${i}" ${canEdit?"":"disabled"}><option value="">未标注</option>${levels.map(l=>`<option ${c.level===l?"selected":""}>${l}</option>`).join("")}</select></td></tr>`).join("")}
-    </tbody></table>`;
-}
-function saveClassify(submit) {
-  const t = CLASSIFY.find(x => x.id === S.classifyId);
-  if (!t) return;
-  t.tableLevel = (document.getElementById("cfTableLv") || {}).value || "";
-  t.cols = t.cols.map((c, i) => ({ ...c, level: (document.getElementById("cfCol"+i) || {}).value || "" }));
-  if (!submit) { toast("已保存草稿"); render(); return; }
-  if (!t.tableLevel || t.cols.some(c => !c.level)) { toast("表与字段均须完成 L1–L5 标注"); return; }
-  t.status = "done";
-  const job = jobOf(t.job);
-  const left = CLASSIFY.filter(x => x.job === t.job && x.status !== "done");
-  if (job && !left.length) {
-    job.run = "待审批";
-    APPROVALS.unshift({ id: Date.now(), status: "pending", op: "接入发布", target: job.name, requester: job.createdBy, at: "2026-12-21 11:45:00" });
-    toast("标注完成，已进入接入审批");
-  } else toast("本表标注已提交");
-  go("classify");
-}
 function pageSqlEngine() {
   return head("系统", "湖仓引擎") +
     `${SQL_ENGINE.configured?"":`<div class="panel st-warn">湖仓引擎未配置</div>`}
@@ -2056,7 +1949,7 @@ function rejectIngest(id) {
   if (!a) return;
   a.status = "rejected";
   const j = JOBS.find(x => x.name === a.target);
-  if (j && a.op === "接入发布") j.run = "待标注";
+  if (j && a.op === "接入发布") j.run = "已驳回";
   toast("已驳回"); render();
 }
 function pageApprovals() {
@@ -2109,10 +2002,10 @@ function pageHealth() {
 function resetCreateState() {
   S.pick = []; S.modes = {}; S.enableId = ""; S.jdbcStep = 1; S.jdbcMode = "form"; S.jdbcCols = []; S.jdbcDescribed = false;
   S.apiCols = [{ name: "", type: "string", nullable: true, comment: "" }];
-  S.jdbcWhereOk = false; S.sqlOk = false; S.pathParsed = false; S.deferClassify = false;
+  S.jdbcWhereOk = false; S.sqlOk = false; S.pathParsed = false;
   S.formCols = [];
   S.odsPkTouched = false; S.odsLiveTouched = false;
-  S.draft = { name: "", table: "", s3: "", skipLake: false, freq: "hourly", runAt: "05", retries: "3", delay: "300", retryByKind: {}, jdbc: JDBC[0] ? JDBC[0].name : "", schema: "", srcTable: "", sql: "", inc: "", loadMode: "full", where: "", path: "", sourceType: "api", collectMethod: "sdk", sourceName: "", module: "product", odsTable: "", odsPk: "", odsLive: "" };
+  S.draft = { name: "", table: "", s3: "", skipLake: false, freq: "hourly", runAt: "05", retries: "3", delay: "300", retryByKind: {}, jdbc: (JDBC.find(x => x.region !== REGION) || {}).region || "", schema: "", srcTable: "", sql: "", inc: "", loadMode: "full", where: "", path: "", sourceType: "api", collectMethod: "sdk", sourceName: "", module: "product", odsTable: "", odsPk: "", odsLive: "" };
 }
 function openCreate() {
   S.createType = "cdc"; resetCreateState();
@@ -2127,15 +2020,15 @@ function createHtml(enable, job) {
     <div class="ov-b">
       ${enable?"":`<div class="panel"><h3>接入类型</h3>
         <div class="source-mode">
-          ${["cdc","s3","jdbc","api"].map(x=>`<label><input type="radio" name="ctype" value="${x}" ${t===x?"checked":""} onchange="S.createType=this.value;resetCreateState();overlay(createHtml());bindCreate()" /><span>${typeLabel(x)}</span></label>`).join("")}
+          ${["cdc","jdbc"].map(x=>`<label><input type="radio" name="ctype" value="${x}" ${t===x?"checked":""} onchange="S.createType=this.value;resetCreateState();overlay(createHtml());bindCreate()" /><span>${typeLabel(x)}</span></label>`).join("")}
         </div>
       </div>`}
-      ${t==="cdc"?cdcCreate(enable, job):t==="s3"?s3Create():t==="jdbc"?jdbcCreate():apiCreate()}
+      ${t==="cdc"?cdcCreate(enable, job):jdbcCreate()}
     </div>
     <div class="ov-f"><div class="spacer"></div>
       <button class="btn" onclick="closeOverlay()">取消</button>
       ${jdbcNav && S.jdbcStep>1?`<button class="btn" onclick="jdbcPrev()">上一步</button>`:""}
-      ${jdbcNav && S.jdbcStep<3?`<button class="btn primary" onclick="jdbcNext()">下一步</button>`:`${enable?"":`<label class="hint" style="margin-right:12px"><input id="crDefer" type="checkbox" ${S.deferClassify?"checked":""} onchange="S.deferClassify=this.checked" /> 延后标注</label>`}<button class="btn primary" onclick="submitCreate()">${enable?"确认启用":"提交接入"}</button>`}
+      ${jdbcNav && S.jdbcStep<3?`<button class="btn primary" onclick="jdbcNext()">下一步</button>`:`<button class="btn primary" onclick="submitCreate()">${enable?"确认启用":"提交接入"}</button>`}
     </div>`;
 }
 function cdcCreate(enable, job) {
@@ -2150,22 +2043,21 @@ function cdcCreate(enable, job) {
           <label><input type="radio" name="sm" value="schema" checked onchange="setMode(this.value)" /><span>库级独立</span></label>
           <label><input type="radio" name="sm" value="instance" onchange="setMode(this.value)" /><span>实例共享</span></label>
         </div></div>
-        <div class="f"><span>S3 源</span><select id="crS3">${s3Options(enable && job ? job.s3Source : dval("s3"))}</select></div>
-        <div class="f span-2"><span>不入湖</span><label><input id="crSkipLake" type="checkbox" ${skipLake() || (enable && job && job.createLake===false)?"checked":""} ${enable?"disabled":""} onchange="captureDraft();S.draft.skipLake=this.checked;S.draft.s3='';overlay(createHtml(enable, job));bindCreate(job)" /> 仍创建 done 就绪，不创建入湖 DAG</label></div>
       </div>
       <div class="source-mode-info"><span>ⓘ</span><div><b id="smTitle">库级独立 Source</b><p id="smDesc">本库独立消费 binlog，隔离吞吐与反压；适合表多、高流量或需要独立运维的库。</p></div></div>
     </div>
     <div class="panel"><h3>选表 <span class="tag" id="crN">已选 0 张</span></h3>
       <table><thead><tr><th></th><th>表名</th><th>表描述</th></tr></thead><tbody id="crChk"></tbody></table>
     </div>
-    ${skipLake() || (enable && job && job.createLake===false) ? "" : `<div class="panel"><h3>已选配置 <span class="tag" id="crDwdN">已选 0 张</span></h3>
+    <div class="panel"><h3>已选配置 <span class="tag" id="crDwdN">已选 0 张</span></h3>
       <div class="form-grid">
         <div class="f"><span>catalog</span><div class="ro">${WH_CATALOG}</div></div>
-        <div class="f"><span>schema</span><div class="ro">${CDC_BINLOG_SCHEMA}</div></div>
+        <div class="f"><span>ODS（binlog）schema</span><div class="ro">${CDC_BINLOG_SCHEMA}</div></div>
+        <div class="f"><span>ODS schema</span><div class="ro">${ODS_SCHEMA}</div></div>
       </div>
       <div class="f"><span>ODS（binlog）预览</span><div class="ro" id="crOdsPrev">选表后按 ods_{schema}__{table}_{instance}_hi 生成</div></div>
-      <table><thead><tr><th>表</th><th>ODS（binlog）</th><th>模式</th><th>business_db</th><th>partition_live_number</th><th>pk_columns</th><th>track_columns</th></tr></thead><tbody id="crDwd"></tbody></table>
-    </div>`}${scheduleCard()}`;
+      <table><thead><tr><th>表</th><th>ODS（binlog）</th><th>模式</th><th>partition_live_number</th><th>pk_columns</th><th>track_columns</th></tr></thead><tbody id="crDwd"></tbody></table>
+    </div>${scheduleCard()}`;
 }
 function dval(k, fallback="") { return (S.draft && S.draft[k] != null && S.draft[k] !== "") ? S.draft[k] : fallback; }
 function runAtFields(freq) {
@@ -2177,9 +2069,6 @@ function runAtFields(freq) {
       <div class="f"><span>运行时刻</span><input id="crRunAt" value="${runAt.includes(":")?runAt:"01:00"}" /></div>`;
   return `<div class="f"><span>运行时间</span><input id="crRunAt" value="${runAt.includes(":")?runAt:"01:00"}" /></div>`;
 }
-function skipLakeField() {
-  return `<div class="f span-2"><span>不入湖</span><label><input id="crSkipLake" type="checkbox" ${skipLake()?"checked":""} onchange="captureDraft();S.draft.skipLake=this.checked;S.draft.s3='';overlay(createHtml());bindCreate()" /> 仍创建 done 就绪，入湖由目的数据中心创建</label></div>`;
-}
 function scheduleCard() {
   const cdc = S.createType === "cdc";
   const freq = cdc ? "hourly" : dval("freq", "hourly");
@@ -2187,13 +2076,13 @@ function scheduleCard() {
   const map = (S.draft && S.draft.retryByKind) || {};
   return `<div class="panel"><h3>${cdc?"调度与重跑":"调度配置"}</h3><div class="form-grid">
       ${cdc?"":jobNamePreview()}
-      ${cdc?"":skipLakeField()}
+      
       <div class="f"><span>调度频率</span>${cdc?`<div class="ro">hourly</div>`:`<select id="crFreq" onchange="onFreqChange(this.value)"><option value="hourly" ${freq==="hourly"?"selected":""}>hourly</option><option value="daily" ${freq==="daily"?"selected":""}>daily</option><option value="weekly" ${freq==="weekly"?"selected":""}>weekly</option><option value="monthly" ${freq==="monthly"?"selected":""}>monthly</option></select>`}</div>
       <div class="f"><span>partition_key</span><div class="ro" id="crPk">${pkFmt(freq)}</div></div>
       ${runAtFields(freq)}
     </div>
     ${kinds.length ? `<table><thead><tr><th>DAG类型</th><th>失败重跑次数</th><th>重跑间隔（秒）</th></tr></thead><tbody>
-      ${kinds.map(k => { const r = map[k] || { retries: k==="done_ready"?10:3, delay: 300 }; return `<tr><td class="mono">${k}</td><td><input id="rt_${k}" value="${r.retries}" style="width:88px" /></td><td><input id="rd_${k}" value="${r.delay}" style="width:88px" /></td></tr>`; }).join("")}
+      ${kinds.map(k => { const r = map[k] || { retries: 3, delay: 300 }; return `<tr><td class="mono">${k}</td><td><input id="rt_${k}" value="${r.retries}" style="width:88px" /></td><td><input id="rd_${k}" value="${r.delay}" style="width:88px" /></td></tr>`; }).join("")}
     </tbody></table>` : `<p class="st-muted">无调度任务</p>`}
     </div>`;
 }
@@ -2216,15 +2105,11 @@ function previewPath() {
   const pk = pkOf(freq);
   const table = ((document.getElementById("crTable") || document.getElementById("crOdsTbl") || {}).value || dval("table")).trim();
   const loadMode = loadModeOfDraft();
-  if (S.createType === "s3") {
-    const base = stripPartitionPath(dval("path"));
-    return (base || "<接入路径>") + (base ? pk + "/" : "");
-  }
   if (S.createType === "jdbc") {
     const src = jdbcOf((document.getElementById("crJdbc") || {}).value || dval("jdbc"));
-    const schema = ((document.getElementById("crSchema") || {}).value || dval("schema") || (src && src.db) || "<schema>");
+    const schema = dval("schema") || (src && src.db) || "<schema>";
     const srcTable = dval("srcTable") || "<table>";
-    return `${WORKSPACE}/data_integration/jdbc/${src?src.instance:"<instance>"}/${schema}/${srcTable}/${loadMode}/${pk}/`;
+    return `${WORKSPACE}/data_integration/jdbc/${src?src.region:"<region>"}/${schema}/${srcTable}/${loadMode}/${pk}/`;
   }
   if (dval("path")) return stripPartitionPath(dval("path")).replace(/\/?$/, "/") + pk + "/";
   const method = (document.getElementById("crMethod") || {}).value || dval("collectMethod");
@@ -2238,16 +2123,7 @@ function defaultOdsTable() {
   if (S.createType === "jdbc") {
     const src = jdbcOf(dval("jdbc"));
     const mod = freqMod(freq, dval("loadMode", "full"));
-    return `ods_jdbc_${dval("schema")||"schema"}__${dval("srcTable")||"table"}_${src?src.instance:"instance"}_${mod}`;
-  }
-  if (S.createType === "s3") {
-    const p = parseLandingPath(dval("path"));
-    if (!p) return "";
-    const mod = freqMod(freq, p.loadMode || dval("loadMode"));
-    if (p.kind === "jdbc") return `ods_jdbc_${p.schema}__${p.table}_${p.instance}_${mod}`;
-    if (p.kind === "cdc") return `ods_cdc_${p.schema}__${p.table}_${p.instance}_hi`;
-    if (p.kind === "crawler") return `ods_crawler_${p.sourceName}__${p.table}_${p.module}_${mod}`;
-    return `ods_api_${p.sourceName}__${p.table}_${p.module}_${mod}`;
+    return `ods_jdbc_${dval("schema")||"schema"}__${dval("srcTable")||"table"}_${src?src.region:"region"}_${mod}`;
   }
   if (!S.pathParsed) return "";
   const st = dval("sourceType", "api");
@@ -2329,13 +2205,11 @@ function refreshPath() {
 }
 function captureDraft() {
   if (!S.draft) resetCreateState();
-  ["name","table","s3","freq","runAt","retries","delay","jdbc","schema","srcTable","sql","inc","loadMode","where","path","sourceType","collectMethod","sourceName","module","odsTable","odsSchema","odsPk","odsLive","weekday","monthDay"].forEach(k => {
-    const id = { name:"crName", table:"crTable", s3:"crS3", freq:"crFreq", runAt:"crRunAt", retries:"crRetry", delay:"crDelay", jdbc:"crJdbc", schema:"crSchema", srcTable:"crSrcTable", sql:"crSql", inc:"crInc", loadMode:"crLoadMode", where:"crWhere", path:"crPathIn", sourceType:"crSourceType", collectMethod:"crMethod", sourceName:"crSourceName", module:"crModule", odsTable:"crOdsTbl", odsSchema:"crOdsSch", odsPk:"crOdsPk", odsLive:"crOdsLive", weekday:"crWeekday", monthDay:"crMonthDay" }[k];
+  ["name","table","s3","freq","runAt","retries","delay","jdbc","schema","srcTable","sql","inc","loadMode","where","path","sourceType","collectMethod","sourceName","module","odsTable","odsPk","odsLive","weekday","monthDay"].forEach(k => {
+    const id = { name:"crName", table:"crTable", s3:"crS3", freq:"crFreq", runAt:"crRunAt", retries:"crRetry", delay:"crDelay", jdbc:"crJdbc", schema:"crSchema", srcTable:"crSrcTable", sql:"crSql", inc:"crInc", loadMode:"crLoadMode", where:"crWhere", path:"crPathIn", sourceType:"crSourceType", collectMethod:"crMethod", sourceName:"crSourceName", module:"crModule", odsTable:"crOdsTbl", odsPk:"crOdsPk", odsLive:"crOdsLive", weekday:"crWeekday", monthDay:"crMonthDay" }[k];
     const el = document.getElementById(id);
     if (el && (el.tagName === "INPUT" || el.tagName === "SELECT" || el.tagName === "TEXTAREA")) S.draft[k] = el.value;
   });
-  const skipEl = document.getElementById("crSkipLake");
-  if (skipEl) S.draft.skipLake = skipEl.checked;
   S.draft.retryByKind = S.draft.retryByKind || {};
   createKinds().forEach(k => {
     const rt = document.getElementById("rt_"+k);
@@ -2360,62 +2234,18 @@ function captureDraft() {
     }));
   }
 }
-function s3Create() {
-  const parsed = parseLandingPath(dval("path"));
-  return `<div class="panel"><h3>数据源配置</h3><div class="form-grid">
-      <div class="f"><span>S3 源</span><select id="crS3">${s3Options(dval("s3"))}</select></div>
-      <div class="f span-2"><span>接入路径（可含分区目录）</span><input id="crPathIn" value="${dval("path")}" placeholder="${WORKSPACE}/data_integration/crawler/html/amazon_us/product/product/incr/20261222/" /></div>
-    </div>
-    <p><button class="btn" onclick="parseS3Path()">解析路径</button> ${S.pathParsed?`<span class="st-ok">已解析 ${parsed?parsed.kind:""}</span>`:`<span class="st-muted">未解析</span>`}</p>
-    </div>
-    <div class="panel"><h3>数据集配置</h3>
-    ${parsed?`<div class="form-grid"><div class="f"><span>源类型</span><div class="ro">${parsed.kind}</div></div>
-      <div class="f"><span>维度</span><div class="ro">${parsed.kind==="jdbc"?parsed.instance+"."+parsed.schema+"."+parsed.table:parsed.kind==="cdc"?parsed.instance+"."+parsed.schema+"."+parsed.topic:parsed.sourceName+"."+parsed.module+"."+parsed.table}</div></div>
-      ${parsed.kind==="cdc"?"":`<div class="f"><span>接入方式</span><div class="ro">${loadModeLabel(parsed.loadMode)+" · "+parsed.loadMode}</div></div>`}</div>`:`<p class="st-muted">解析接入路径后回填源类型、维度与接入方式</p>`}
-    </div>
-    ${scheduleCard()}
-    <div class="panel"><h3>Schema</h3>
-      <p><button class="btn" onclick="parseParquetSchema()">解析 Schema</button></p>
-      <table><thead><tr><th>字段名</th><th>类型</th><th>可空</th><th>注释</th></tr></thead><tbody>
-      ${S.apiCols.filter(c=>c.name).map(c=>`<tr><td class="mono">${c.name}</td><td>${c.type}</td><td>${c.nullable?"是":"否"}</td><td>${c.comment||"—"}</td></tr>`).join("") || `<tr><td colspan="4" class="st-muted">尚未解析</td></tr>`}
-      </tbody></table>
-    </div>
-    <div class="panel"><h3>完成约定</h3><div class="form-grid">
-      <div class="f"><span>done 文件名</span><div class="ro">done.json</div></div>
-      <div class="f"><span>责任分区</span><div class="ro">分区窗口结束后等待 done</div></div>
-      <div class="f"><span>空分区</span><div class="ro">无数据也须 done，且 file_count=0</div></div>
-    </div></div>
-    ${pathCard()}${skipLake()?"":odsCard(true)}`;
-}
-function parseS3Path() {
-  captureDraft();
-  const parsed = parseLandingPath(dval("path"));
-  if (!parsed) { toast("接入路径不符合 CDC / JDBC / API / Crawler 规范"); return; }
-  S.pathParsed = true;
-  if (!applyFreqFromPath(dval("path"))) S.draft.freq = dval("freq", "hourly");
-  S.draft.table = parsed.table;
-  S.draft.loadMode = parsed.loadMode || "";
-  S.draft.odsTable = defaultOdsTable();
-  overlay(createHtml()); bindCreate();
-  toast(detectFreqFromPath(dval("path")) ? "已解析路径并按分区样例预填频率、接入方式与 ODS 表名" : "已解析路径并预填接入方式与 ODS 表名");
-}
-function parseParquetSchema() {
-  captureDraft();
-  if (!SQL_ENGINE.configured) { toast("湖仓引擎未配置"); return; }
-  if (!S.pathParsed && S.createType === "s3") { toast("请先解析路径"); return; }
-  S.apiCols = [{ name: "order_id", type: "bigint", nullable: false, comment: "" }, { name: "status", type: "string", nullable: true, comment: "" }];
-  overlay(createHtml()); bindCreate();
-  toast("已通过湖仓引擎解析 Parquet Schema");
-}
 function jdbcCreate() {
-  const srcName = dval("jdbc", JDBC[0] ? JDBC[0].name : "");
+  const srcName = dval("jdbc", (JDBC.find(x => x.region !== REGION) || {}).region || "");
   const src = jdbcOf(srcName);
-  const schemas = src && JDBC_TABLES[src.name] ? Object.keys(JDBC_TABLES[src.name]) : (src ? [src.db] : []);
-  if (!dval("schema") && schemas[0]) S.draft.schema = schemas[0];
-  const schema = dval("schema", schemas[0] || "");
-  const tables = src && JDBC_TABLES[src.name] && JDBC_TABLES[src.name][schema] ? JDBC_TABLES[src.name][schema] : [];
-  if (S.jdbcMode === "form" && S.jdbcStep === 1 && tables.length) {
+  const key = src ? src.region : "";
+  const schemas = src && JDBC_TABLES[key] ? Object.keys(JDBC_TABLES[key]) : (src ? [src.db] : []);
+  if (!dval("schema") && (src ? src.db : schemas[0])) S.draft.schema = src ? src.db : schemas[0];
+  const schema = dval("schema", (src && src.db) || schemas[0] || "");
+  const tables = src && JDBC_TABLES[key] && JDBC_TABLES[key][schema] ? JDBC_TABLES[key][schema] : [];
+  if (S.jdbcStep === 1 && tables.length) {
     if (!dval("srcTable")) S.draft.srcTable = tables[0].name;
+  }
+  if (S.jdbcMode === "form" && S.jdbcStep === 1 && tables.length) {
     if (!S.odsPkTouched) S.draft.odsPk = sourcePkOf();
     if (!S.formCols.length) {
       const found = tables.find(t => t.name === dval("srcTable")) || tables[0];
@@ -2432,13 +2262,11 @@ function jdbcCreate() {
       </div></div>
     </div></div>
     <div class="panel"><h3>数据源配置</h3><div class="form-grid">
-      <div class="f"><span>JDBC 源</span><select id="crJdbc" onchange="captureDraft();S.draft.jdbc=this.value;S.draft.schema='';S.draft.srcTable='';S.formCols=[];S.jdbcWhereOk=false;S.jdbcDescribed=false;S.odsPkTouched=false;overlay(createHtml());bindCreate()">${JDBC.map(j=>`<option value="${j.name}" ${srcName===j.name?"selected":""}>${j.name} · ${j.instance} · ${j.user}@${j.host}</option>`).join("")}</select></div>
+      <div class="f"><span>源数据中心</span><select id="crJdbc" onchange="captureDraft();S.draft.jdbc=this.value;S.draft.schema='';S.draft.srcTable='';S.formCols=[];S.jdbcWhereOk=false;S.jdbcDescribed=false;S.odsPkTouched=false;overlay(createHtml());bindCreate()">${JDBC.filter(j=>j.region!==REGION).map(j=>`<option value="${j.region}" ${srcName===j.region||srcName===j.name?"selected":""}>${j.region} · ${j.db}</option>`).join("") || `<option value="">无可用公共数仓</option>`}</select></div>
+      <div class="f"><span>schema</span><div class="ro">${schema || (src?src.db:"")}</div></div>
     </div></div>
     <div class="panel"><h3>数据集配置</h3><div class="form-grid">
-      ${S.jdbcMode==="form"?`
-      <div class="f"><span>schema</span><select id="crSchema" onchange="captureDraft();S.draft.schema=this.value;S.draft.srcTable='';S.formCols=[];S.jdbcWhereOk=false;S.odsPkTouched=false;overlay(createHtml());bindCreate()">${schemas.map(s=>`<option ${schema===s?"selected":""}>${s}</option>`).join("")}</select></div>
-      <div class="f"><span>table</span><select id="crSrcTable" onchange="loadFormCols()">${tables.map(t=>`<option value="${t.name}" ${dval("srcTable")===t.name?"selected":""}>${t.name}</option>`).join("")}</select></div>`
-      : `<div class="f"><span>schema</span><input id="crSchema" value="${schema || (src?src.db:"")}" /></div>`}
+      <div class="f"><span>table</span><select id="crSrcTable" onchange="loadFormCols()">${tables.map(t=>`<option value="${t.name}" ${dval("srcTable")===t.name?"selected":""}>${t.name}</option>`).join("")}</select></div>
       <div class="f"><span>接入方式</span><select id="crLoadMode" onchange="captureDraft();S.draft.loadMode=this.value;if(isIncrMode(this.value)&&!(S.draft.inc||'').trim())S.draft.inc=defaultIncCol();overlay(createHtml());bindCreate()"><option value="full" ${dval("loadMode","full")==="full"?"selected":""}>full · 全量</option><option value="incr" ${isIncrMode(dval("loadMode"))?"selected":""}>incr · 增量</option></select></div>
       ${isIncrMode(dval("loadMode"))?(S.jdbcMode==="form"?`<div class="f"><span>增量字段</span><select id="crInc" onchange="captureDraft();S.draft.inc=this.value;refreshJdbcSql()">${((S.formCols||[]).filter(isTimeCol).length?(S.formCols||[]).filter(isTimeCol):(S.formCols||[])).map(c=>`<option value="${c.src}" ${dval("inc")===c.src?"selected":""}>${c.src} · ${c.type}</option>`).join("") || `<option value="">无时间字段</option>`}</select></div>`:`<div class="f"><span>增量字段</span><input id="crInc" value="${dval("inc")}" placeholder="增量为必填" oninput="refreshJdbcSql()" /></div>`):""}
     </div>
@@ -2450,12 +2278,13 @@ function jdbcCreate() {
       </tbody></table>
       <div class="form-grid" style="margin-top:12px">
         <div class="f span-2"><span>抽取 SQL</span><div class="ro path" id="crJdbcSql">${jdbcFormSql()}</div></div>
-        ${isIncrMode(dval("loadMode"))?`<div class="f span-2"><span>当前分区注入 SQL</span><div class="ro path" id="crJdbcSqlInj">${injectJdbcWindow(jdbcFormSql(), dval("freq","hourly"), pkOf(dval("freq","hourly")))}</div></div>`:""}
+        ${isIncrMode(dval("loadMode"))?`<div class="f span-2"><span>分区抽取样例</span><div class="ro path" id="crJdbcSqlInj">${injectJdbcWindow(jdbcFormSql(), dval("freq","hourly"), pkOf(dval("freq","hourly")))}</div></div>`:""}
       </div>
       <p class="hint">${isIncrMode(dval("loadMode"))?"Airflow JDBC DAG 按 partition_key 与 PARTITION_TIMEZONE 注入 {{ window_start }} / {{ window_end }}，窗口为 [start, end)。本步按 hourly 预览，完成配置改频率后重算。":"full 按当前分区全量快照，不注入时间窗口。"}</p>`
     : `<div class="form-grid"><div class="f span-2"><span>抽取 SQL</span><textarea id="crSql" placeholder="SELECT ..." oninput="refreshJdbcSql()">${dval("sql")}</textarea></div></div>
       ${isIncrMode(dval("loadMode"))?`<p class="hint">incr 的 SQL 须包含增量字段，以及 {{ window_start }} 与 {{ window_end }}。Airflow JDBC DAG 按 partition_key 与 PARTITION_TIMEZONE 注入，窗口为 [start, end)。</p>
-      <div class="form-grid"><div class="f span-2"><span>当前分区注入 SQL</span><div class="ro path" id="crJdbcSqlInj">${injectJdbcWindow(dval("sql"), dval("freq","hourly"), pkOf(dval("freq","hourly")))}</div></div></div>`:""}
+      <div class="form-grid"><div class="f span-2"><span>分区抽取样例</span><div class="ro path" id="crJdbcSqlInj">${injectJdbcWindow(dval("sql"), dval("freq","hourly"), pkOf(dval("freq","hourly")))}</div></div></div>`:""}
+      <p class="hint">SQL 只能访问当前源数据中心已配置库，禁止跨库关联查询。</p>
       <p><button class="btn" onclick="validateJdbc()">语法校验</button> ${S.sqlOk?`<span class="st-ok">SQL 校验通过</span>`:`<span class="st-muted">未校验</span>`}
       <button class="btn" onclick="describeJdbcSql()">解析输出 Schema</button> ${S.jdbcDescribed?`<span class="st-ok">已解析 ${S.jdbcCols.length} 列</span>`:`<span class="st-muted">未解析</span>`}</p>`}
     </div>`;
@@ -2467,58 +2296,15 @@ function jdbcCreate() {
       </tbody></table></div>`;
   }
   return steps + `<div class="panel"><h3>数据源配置</h3><div class="form-grid">
-      <div class="f"><span>S3 源</span><select id="crS3" onchange="refreshPath()">${s3Options(dval("s3"))}</select></div>
+      <div class="f"><span>源数据中心</span><div class="ro">${dval("jdbc") || "—"}</div></div>
+      <div class="f"><span>schema</span><div class="ro">${dval("schema") || "—"}</div></div>
       <div class="f"><span>源表</span><div class="ro">${dval("srcTable") || "—"}</div></div>
       <div class="f"><span>接入方式</span><div class="ro">${loadModeLabel(dval("loadMode","full"))} · ${dval("loadMode","full")}</div></div>
       ${isIncrMode(dval("loadMode"))?`<div class="f"><span>增量字段</span><div class="ro mono">${dval("inc")||"—"}</div></div>`:""}
       <div class="f span-2"><span>抽取 SQL</span><div class="ro path">${dval("sql")||"—"}</div></div>
-      ${isIncrMode(dval("loadMode"))?`<div class="f span-2"><span>当前分区注入 SQL</span><div class="ro path">${injectJdbcWindow(dval("sql"), dval("freq","hourly"), pkOf(dval("freq","hourly")))}</div></div>`:""}
-      <div class="f span-2"><span>接入路径</span><div class="ro path" id="crPath">${previewPath()}</div></div>
+      ${isIncrMode(dval("loadMode"))?`<div class="f span-2"><span>分区抽取样例</span><div class="ro path">${injectJdbcWindow(dval("sql"), dval("freq","hourly"), pkOf(dval("freq","hourly")))}</div></div>`:""}
     </div></div>
-    ${scheduleCard()}${skipLake()?"":odsCard(true)}`;
-}
-function apiCreate() {
-  return `<div class="panel"><h3>数据源配置</h3><div class="form-grid">
-      <div class="f"><span>S3 源</span><select id="crS3">${s3Options(dval("s3"))}</select></div>
-      <div class="f span-2"><span>接入路径（可含分区目录）</span><input id="crPathIn" value="${dval("path")}" placeholder="cn/data_integration/crawler/html/amazon_us/product/product/incr/20261222/" /></div>
-    </div>
-    <p><button class="btn" onclick="parseApiPath()">解析路径</button></p>
-    </div>
-    <div class="panel"><h3>数据集配置</h3>
-    ${S.pathParsed?`<div class="form-grid">
-      <div class="f"><span>source_type</span><div class="ro">${dval("sourceType")||"—"}</div></div>
-      <div class="f"><span>collect_method</span><div class="ro">${dval("collectMethod")||"—"}</div></div>
-      <div class="f"><span>source_name</span><div class="ro">${dval("sourceName")||"—"}</div></div>
-      <div class="f"><span>module</span><div class="ro">${dval("module")||"—"}</div></div>
-      <div class="f"><span>table</span><div class="ro">${dval("table")||"—"}</div></div>
-      <div class="f"><span>接入方式</span><div class="ro">${loadModeLabel(dval("loadMode"))} · ${dval("loadMode")||"—"}</div></div>
-      <div class="f"><span>文件格式</span><div class="ro">Parquet</div></div>
-    </div>`:`<p class="st-muted">解析接入路径后回填数据集配置</p>`}
-    </div>
-    ${scheduleCard()}
-    <div class="panel"><h3>Schema</h3>
-      <p><button class="btn" onclick="parseParquetSchema()">解析 Schema</button></p>
-      <table><thead><tr><th>字段名</th><th>类型</th><th>可空</th><th>注释</th></tr></thead><tbody>
-      ${S.apiCols.map((c,i)=>`<tr>
-        <td><input id="scName${i}" value="${c.name||""}" /></td>
-        <td><select id="scType${i}"><option ${c.type==="string"?"selected":""}>string</option><option ${c.type==="bigint"?"selected":""}>bigint</option><option ${c.type==="datetime"?"selected":""}>datetime</option></select></td>
-        <td><input id="scNull${i}" type="checkbox" ${c.nullable?"checked":""} /></td>
-        <td><input id="scCmt${i}" value="${c.comment||""}" /></td></tr>`).join("")}
-      </tbody></table>
-      <p><button class="btn" onclick="addApiCol()">增加列</button></p>
-    </div>
-    ${pathCard()}${skipLake()?"":odsCard(true)}`;
-}
-function parseApiPath() {
-  captureDraft();
-  const parsed = parseLandingPath(dval("path"));
-  if (!parsed || (parsed.kind !== "api" && parsed.kind !== "crawler")) { toast("接入路径不符合 API / Crawler 规范"); return; }
-  S.draft.sourceType = parsed.sourceType; S.draft.collectMethod = parsed.collectMethod;
-  S.draft.sourceName = parsed.sourceName; S.draft.module = parsed.module; S.draft.table = parsed.table; S.draft.loadMode = parsed.loadMode;
-  applyFreqFromPath(dval("path"));
-  S.draft.odsTable = defaultOdsTable(); S.pathParsed = true;
-  overlay(createHtml()); bindCreate();
-  toast(detectFreqFromPath(dval("path")) ? "已按路径反填维度与调度频率" : "已按路径反填维度");
+    ${scheduleCard()}${odsCard(true)}`;
 }
 function odsCard(req) {
   const table = dval("table");
@@ -2528,7 +2314,7 @@ function odsCard(req) {
   const pkHint = S.createType === "jdbc" && S.jdbcMode === "form" ? "表单模式默认填源表主键，可清空" : "可空，逗号分隔";
   return `<div class="panel"><h3>ODS 目标</h3><div class="form-grid">
     <div class="f"><span>catalog</span><div class="ro">${WH_CATALOG}</div></div>
-    <div class="f"><span>schema</span><select id="crOdsSch">${WH_SCHEMAS.map(s=>`<option ${((dval("odsSchema")||WH_SCHEMAS[0])===s)?"selected":""}>${s}</option>`).join("")}</select></div>
+    <div class="f"><span>schema</span><div class="ro">${ODS_SCHEMA}</div></div>
     <div class="f"><span>table</span><div class="ro mono" id="crOdsTbl">${defaultOdsTable() || "按规则自动生成"}</div></div>
     <div class="f"><span>pk_columns</span><input id="crOdsPk" value="${dval("odsPk")}" placeholder="${pkHint}" oninput="S.odsPkTouched=true" /></div>
     <div class="f"><span>partition_live_number</span><input id="crOdsLive" value="${dval("odsLive") || liveByFreq(freq)}" oninput="S.odsLiveTouched=true" /></div>
@@ -2539,7 +2325,8 @@ function loadFormCols() {
   const src = jdbcOf(dval("jdbc"));
   const schema = dval("schema");
   const table = dval("srcTable");
-  const found = src && JDBC_TABLES[src.name] && JDBC_TABLES[src.name][schema] && JDBC_TABLES[src.name][schema].find(t => t.name === table);
+  const key = src ? src.region : "";
+  const found = src && JDBC_TABLES[key] && JDBC_TABLES[key][schema] && JDBC_TABLES[key][schema].find(t => t.name === table);
   S.formCols = found ? found.cols.map(c => ({ ...c, selected: true })) : [];
   S.jdbcWhereOk = false;
   S.odsPkTouched = false;
@@ -2563,6 +2350,10 @@ function validateJdbc() {
   }
   if (isIncrMode(dval("loadMode")) && !hasJdbcWindow(sql)) { S.sqlOk = false; toast("增量 SQL 须包含 {{ window_start }} 与 {{ window_end }}"); return; }
   if (isIncrMode(dval("loadMode")) && (dval("inc") || "").trim() && !sql.includes((dval("inc") || "").trim())) { S.sqlOk = false; toast("增量 SQL 须包含增量字段"); return; }
+  const src = jdbcOf(dval("jdbc"));
+  if (src && /\bjoin\b/i.test(sql) && new RegExp("\\b(?!" + src.db + "\\b)[a-z][a-z0-9_]*\\s*\\.", "i").test(sql)) {
+    S.sqlOk = false; toast("SQL 禁止跨库关联查询"); return;
+  }
   S.sqlOk = true; overlay(createHtml()); bindCreate(); toast("SQL 校验通过");
 }
 function setJdbcMode(mode) {
@@ -2602,8 +2393,9 @@ function jdbcNext() {
       const src = jdbcOf(dval("jdbc"));
       const schema = dval("schema");
       const table = dval("srcTable");
-      const found = src && JDBC_TABLES[src.name] && JDBC_TABLES[src.name][schema] && JDBC_TABLES[src.name][schema].find(t => t.name === table);
-      if (!found) { toast("请选择 schema 与 table"); return; }
+      const key = src ? src.region : "";
+      const found = src && JDBC_TABLES[key] && JDBC_TABLES[key][schema] && JDBC_TABLES[key][schema].find(t => t.name === table);
+      if (!found) { toast("请选择表"); return; }
       const selected = S.formCols.filter(c => c.selected !== false);
       if (!selected.length) { toast("请至少保留 1 个采集字段"); return; }
       if ((dval("where") || "").trim() && !S.jdbcWhereOk) { toast("请先完成 WHERE 语法校验"); return; }
@@ -2616,6 +2408,7 @@ function jdbcNext() {
       S.jdbcCols = selected.map(c => ({ ...c }));
       S.draft.sql = jdbcFormSql();
     } else {
+      if (!dval("srcTable")) { toast("请选择表"); return; }
       if (!S.sqlOk) { toast("请先完成 SQL 语法校验"); return; }
       if (!S.jdbcDescribed) { toast("请先解析输出 Schema"); return; }
       if (isIncrMode(loadMode) && !hasJdbcWindow(dval("sql"))) { toast("增量 SQL 须包含 {{ window_start }} 与 {{ window_end }}"); return; }
@@ -2636,14 +2429,9 @@ function jdbcPrev() {
   S.jdbcStep = Math.max(1, S.jdbcStep - 1);
   overlay(createHtml()); bindCreate();
 }
-function addApiCol() {
-  captureDraft();
-  S.apiCols.push({ name: "", type: "string", nullable: true, comment: "" });
-  overlay(createHtml()); bindCreate();
-}
 function bindCreate(job) {
   if (S.createType !== "cdc") { refreshPath(); if (S.createType === "jdbc") refreshJdbcSql(); return; }
-  if (job && S.draft && !S.draft.s3) { S.draft.s3 = job.s3Source || ""; S.draft.skipLake = job.createLake===false; }
+  if (job && S.draft && !S.draft.s3) { S.draft.s3 = job.s3Source || ""; }
   const sch = document.getElementById("crSch");
   const instEl = document.getElementById("crInst");
   const fill = () => {
@@ -2684,11 +2472,10 @@ function fillDwd(inst, schema) {
     const live = S.modes[name+"_live"] != null ? S.modes[name+"_live"] : defaultLive(mode);
     return `<tr><td class="mono">${name}</td><td class="mono">ods_${schema}__${name}_${inst}_hi</td>
       <td><select onchange="S.modes['${name}']=this.value;S.modes['${name}_live']=defaultLive(this.value);fillDwd('${inst}','${schema}')">${DWD_MODES.map(m=>`<option value="${m}" ${mode===m?"selected":""}>${m}</option>`).join("")}<option value="none" ${mode==="none"?"selected":""}>无</option></select></td>
-      <td><select onchange="S.modes['${name}_db']=this.value">${WH_DBS.map(d=>`<option ${((S.modes[name+"_db"]||WH_DBS[0])===d)?"selected":""}>${d}</option>`).join("")}</select></td>
       <td><input value="${live||""}" ${needsLive(mode)?"":"disabled"} onchange="S.modes['${name}_live']=this.value" /></td>
       <td><input value="${S.modes[name+"_pk"]||"id"}" ${mode==="none"?"disabled":""} onchange="S.modes['${name}_pk']=this.value" /></td>
       <td>${mode==="chain"?`<input value="${(S.modes[name+"_track"]||"")}" onchange="S.modes['${name}_track']=this.value" />`:"—"}</td></tr>`;
-  }).join("") || `<tr><td colspan="7" class="st-muted">请勾选至少 1 张表</td></tr>`;
+  }).join("") || `<tr><td colspan="6" class="st-muted">请勾选至少 1 张表</td></tr>`;
 }
 function togglePick(name, on) {
   if (on) { if (!S.pick.includes(name)) S.pick.push(name); if (!S.modes[name]) S.modes[name] = "di"; }
@@ -2706,15 +2493,12 @@ function setMode(v) {
     ? "本库独立消费 binlog，隔离吞吐与反压；适合表多、高流量或需要独立运维的库。"
     : "与同实例中选择实例模式的库共用一个 binlog reader，降低重复 IO；共享吞吐与反压故障域，适合表量和流量可控的库。";
 }
-function afterSubmit(job, tables) {
-  job.enabled = false; job.run = "待标注"; job.done = "not_applicable";
-  tables.forEach((t, i) => {
-    CLASSIFY.push({ id: "cf_" + job.id + "_" + i, job: job.id, jobName: job.name, type: job.type, table: t.table, tableLevel: "", cols: t.cols.map(c => ({ name: c.name, type: c.type, level: "" })), status: "pending" });
-  });
+function afterSubmit(job) {
+  job.enabled = false; job.run = "待审批"; job.done = "not_applicable";
+  APPROVALS.unshift({ id: Date.now(), status: "pending", op: "接入发布", target: job.name, requester: job.createdBy, at: "2026-12-21 11:45:00" });
   closeOverlay();
-  if (S.deferClassify) { toast("已提交，可稍后在标注任务列表处理"); go("jobs"); return; }
-  toast("已提交，请完成分级分类标注");
-  openClassifyJob(job.id);
+  toast("已提交，进入接入审批");
+  go("jobs");
 }
 function submitCreate() {
   if (S.createType === "cdc") {
@@ -2727,98 +2511,69 @@ function submitCreate() {
       const r = S.draft.retryByKind && S.draft.retryByKind[k];
       if (r && !(r.retries >= 0 && r.retries <= 10)) { toast("失败重跑次数范围为 0–10"); return; }
     }
-    const cdcS3 = dval("s3") || ((document.getElementById("crS3") || {}).value);
-    if (!cdcS3) { toast("请选择 S3 源"); return; }
-    const cdcSkip = skipLake();
-    const cdcSrc = S3SRC.find(x => x.name === cdcS3);
-    if (cdcSrc && cdcSkip === isLocalS3(cdcSrc)) { toast(cdcSkip ? "跨区传输须选择指定区域 S3 源" : "入湖任务须选择本区 S3 源"); return; }
+    if (!S3SRC[0]) { toast("本区 S3 源未配置"); return; }
+    const cdcS3 = S3SRC[0].name;
+    const cdcSkip = false;
     if (S.enableId) {
       const j = jobOf(S.enableId);
-      j.enabled = true; j.run = "运行中"; j.n = S.pick.length; j.ods = j.createLake===false ? 0 : S.pick.length;
+      j.enabled = true; j.run = "运行中"; j.n = S.pick.length; j.ods = S.pick.length;
       S.enableId = ""; closeOverlay(); toast("已启用并重新选表"); openJob(j.id); return;
     }
     const id = "cdc_" + sch;
     const retryByKind = {};
-    createKinds().forEach(k => { retryByKind[k] = (S.draft.retryByKind && S.draft.retryByKind[k]) || { retries: k==="done_ready"?10:3, delay: 300 }; });
-    const job = { id, name: inst+"."+sch, type: "cdc", obj: inst+"."+sch, inst, schema: sch, n: S.pick.length, enabled: false, run: "待标注", done: "not_applicable", ods: cdcSkip?0:S.pick.length, s3Source: cdcS3, createLake: !cdcSkip, freq: "hourly", runAt: dval("runAt","05"), retries: 3, retryDelay: 300, retryByKind, created: "2026-12-21 11:40:00", updated: "2026-12-21 11:40:00", createdBy: S.user.username, updatedBy: S.user.username };
+    createKinds().forEach(k => { retryByKind[k] = (S.draft.retryByKind && S.draft.retryByKind[k]) || { retries: 3, delay: 300 }; });
+    const job = { id, name: inst+"."+sch, type: "cdc", obj: inst+"."+sch, inst, schema: sch, n: S.pick.length, enabled: false, run: "待审批", done: "not_applicable", ods: S.pick.length, s3Source: cdcS3, createLake: true, freq: "hourly", runAt: dval("runAt","05"), retries: 3, retryDelay: 300, retryByKind, created: "2026-12-21 11:40:00", updated: "2026-12-21 11:40:00", createdBy: S.user.username, updatedBy: S.user.username };
     JOBS.unshift(job);
-    if (!cdcSkip) S.pick.forEach(n => { const mode = S.modes[n] || "di"; if (mode !== "none") DWD.push({ job: id, table: n, mode, db: S.modes[n+"_db"] || WH_DBS[0], live: S.modes[n+"_live"] || defaultLive(mode), pk: S.modes[n+"_pk"] || "id", track: S.modes[n+"_track"] || "", enabled: true, evolved: "", updated: "2026-12-21 11:40:00", updatedBy: S.user.username, dag: cdcDwdOds(inst, sch, n, mode) }); });
-    afterSubmit(job, S.pick.map(n => ({ table: n, cols: [{ name: "id", type: "bigint" }, { name: "updated_at", type: "datetime" }] })));
+    S.pick.forEach(n => { const mode = S.modes[n] || "di"; if (mode !== "none") DWD.push({ job: id, table: n, mode, db: ODS_SCHEMA, live: S.modes[n+"_live"] || defaultLive(mode), pk: S.modes[n+"_pk"] || "id", track: S.modes[n+"_track"] || "", enabled: true, evolved: "", updated: "2026-12-21 11:40:00", updatedBy: S.user.username, dag: cdcDwdOds(inst, sch, n, mode) }); });
+    afterSubmit(job);
     return;
   }
   captureDraft();
-  if (S.createType === "api" && !S.pathParsed) { toast("请先解析接入路径"); return; }
-  const table = (S.createType === "jdbc" ? dval("srcTable") : dval("table")).trim();
+  if (S.createType !== "jdbc") { toast("控制台仅支持新建 CDC 同步与湖仓同步"); return; }
+  const table = dval("srcTable").trim();
   if (!/^[a-z][a-z0-9_]*$/.test(table)) { toast("table 须为小写下划线"); return; }
   const retryByKind = {};
   for (const k of createKinds()) {
-    const r = (S.draft.retryByKind && S.draft.retryByKind[k]) || { retries: k==="done_ready"?10:3, delay: 300 };
+    const r = (S.draft.retryByKind && S.draft.retryByKind[k]) || { retries: 3, delay: 300 };
     if (!(r.retries >= 0 && r.retries <= 10)) { toast("失败重跑次数范围为 0–10"); return; }
     retryByKind[k] = r;
   }
-  const retries = (retryByKind.ods_load || retryByKind.done_ready || { retries: 3 }).retries;
-  const delay = (retryByKind.ods_load || retryByKind.done_ready || { delay: 300 }).delay;
-  const s3Name = dval("s3") || ((document.getElementById("crS3") || {}).value);
-  if (!s3Name) { toast("请选择 S3 源"); return; }
-  const s3 = S3SRC.find(x => x.name === s3Name);
-  const noLake = skipLake();
-  if (s3 && noLake === isLocalS3(s3)) { toast(noLake ? "跨区传输须选择指定区域 S3 源" : "入湖任务须选择本区 S3 源"); return; }
+  const retries = (retryByKind.ods_load || { retries: 3 }).retries;
+  const delay = (retryByKind.ods_load || { delay: 300 }).delay;
+  if (!S3SRC[0]) { toast("本区 S3 源未配置"); return; }
+  const s3Name = S3SRC[0].name;
+  const s3 = S3SRC[0];
+  const noLake = false;
   const freq = dval("freq", "hourly");
   const runAt = dval("runAt", freq === "hourly" ? "05" : "01:00");
   const odsTable = (defaultOdsTable() || "").trim();
   S.draft.odsTable = odsTable;
   const name = odsTable;
-  const odsSchema = dval("odsSchema") || WH_SCHEMAS[0];
+  const odsSchema = ODS_SCHEMA;
   const odsPk = (dval("odsPk") || "").trim();
   const odsLive = Number(dval("odsLive") || liveByFreq(freq));
   if (!name) { toast("无法生成任务名，请先完成数据集配置"); return; }
   if (!noLake) {
     if (!odsTable) { toast("请填写 ODS 表名"); return; }
-    if (!WH_SCHEMAS.includes(odsSchema)) { toast("schema 须从列表选择"); return; }
     if (!Number.isInteger(odsLive) || odsLive < 1) { toast("partition_live_number 须为正整数"); return; }
   }
   const loadMode = normalizeLoadMode(dval("loadMode", "full")) || "full";
-  if (S.createType !== "s3" && loadMode !== "incr" && loadMode !== "full") { toast("请选择接入方式"); return; }
+  if (loadMode !== "incr" && loadMode !== "full") { toast("请选择接入方式"); return; }
   if (S.createType === "jdbc" && isIncrMode(loadMode) && !(dval("inc") || "").trim()) { toast("增量接入须填写增量字段"); return; }
   if (S.createType === "jdbc" && isIncrMode(loadMode) && !hasJdbcWindow(dval("sql"))) { toast("增量 SQL 须包含 {{ window_start }} 与 {{ window_end }}"); return; }
   if (S.createType === "jdbc" && isIncrMode(loadMode) && !(dval("sql") || "").includes((dval("inc") || "").trim())) { toast("增量 SQL 须包含增量字段"); return; }
   const path = previewPath();
   if (S.createType === "jdbc") {
     const src = jdbcOf(dval("jdbc"));
-    if (!src) { toast("请选择 JDBC 源"); return; }
+    if (!src) { toast("请选择源数据中心"); return; }
+    if (src.region === REGION) { toast("湖仓同步不可选择当前数据中心"); return; }
     const id = "jdbc_" + name;
-    const job = { id, name, type: "jdbc", obj: src.instance+"."+(dval("schema")||src.db)+"."+table, source: src.name, instance: src.instance, schema: dval("schema")||src.db, table, loadMode, inc: dval("inc"), odsCatalog: noLake?"":WH_CATALOG, odsSchema: noLake?"":odsSchema, odsTable: noLake?"":odsTable, odsPk: noLake?"":odsPk, odsLive: noLake?"":odsLive, modeled: false, mode: S.jdbcMode, where: dval("where"), sql: dval("sql"), cols: S.jdbcCols.map(c => ({ src: c.src, type: c.type, out: c.out })), schemaCols: S.jdbcCols.map(c => ({ name: c.out || c.src, type: c.type, nullable: true, comment: "" })), s3Source: s3Name, createLake: !noLake, enabled: false, run: "待标注", done: "not_applicable", ods: noLake?0:1, bucket: s3?s3.bucket:"", freq, runAt, retries, retryDelay: delay, retryByKind, path, created: "2026-12-21 11:40:00", updated: "2026-12-21 11:40:00", createdBy: S.user.username, updatedBy: S.user.username };
+    const job = { id, name, type: "jdbc", obj: src.region+"."+(src.db)+"."+table, source: src.region, sourceRegion: src.region, instance: src.region, schema: src.db, table, loadMode, inc: dval("inc"), odsCatalog: noLake?"":WH_CATALOG, odsSchema: noLake?"":odsSchema, odsTable: noLake?"":odsTable, odsPk: noLake?"":odsPk, odsLive: noLake?"":odsLive, modeled: false, mode: S.jdbcMode, where: dval("where"), sql: dval("sql"), cols: S.jdbcCols.map(c => ({ src: c.src, type: c.type, out: c.out })), schemaCols: S.jdbcCols.map(c => ({ name: c.out || c.src, type: c.type, nullable: true, comment: "" })), s3Source: s3Name, createLake: !noLake, enabled: false, run: "待审批", done: "not_applicable", ods: noLake?0:1, bucket: s3?s3.bucket:"", freq, runAt, retries, retryDelay: delay, retryByKind, path, created: "2026-12-21 11:40:00", updated: "2026-12-21 11:40:00", createdBy: S.user.username, updatedBy: S.user.username };
     JOBS.unshift(job);
-    afterSubmit(job, [{ table, cols: S.jdbcCols.map(c => ({ name: c.out || c.src, type: c.type })) }]);
+    afterSubmit(job);
     return;
   }
-  if (S.createType === "api") {
-    if (!S.pathParsed) { toast("请先解析接入路径"); return; }
-    const cols = S.apiCols.filter(c => c.name);
-    if (!cols.length) { toast("请至少登记 1 列 Schema"); return; }
-    if (cols.some(c => !/^[a-z][a-z0-9_]*$/.test(c.name))) { toast("Schema 字段名须为小写下划线"); return; }
-    const sourceName = dval("sourceName").trim();
-    if (!/^[a-z][a-z0-9_]*$/.test(sourceName)) { toast("source_name 须为小写下划线"); return; }
-    if (dval("path")) {
-      const parsedApi = parseLandingPath(dval("path"));
-      if (!parsedApi || (parsedApi.kind !== "api" && parsedApi.kind !== "crawler") || parsedApi.loadMode !== loadMode) { toast("接入路径须匹配 API / Crawler 规范并包含 incr 或 full"); return; }
-    }
-    const id = "api_" + name;
-    const job = { id, name, type: "api", sourceType: dval("sourceType", "api"), obj: dval("sourceType","api")+"."+sourceName+"."+dval("module")+"."+table, collectMethod: dval("collectMethod"), sourceName, module: dval("module"), table, loadMode, odsCatalog: noLake?"":WH_CATALOG, odsSchema: noLake?"":odsSchema, odsTable: noLake?"":odsTable, odsPk: noLake?"":odsPk, odsLive: noLake?"":odsLive, modeled: false, s3Source: s3Name, createLake: !noLake, enabled: false, run: "待标注", done: "not_applicable", ods: noLake?0:1, bucket: s3?s3.bucket:"", freq, runAt, retries, retryDelay: delay, retryByKind, schemaCols: cols, path, created: "2026-12-21 11:40:00", updated: "2026-12-21 11:40:00", createdBy: S.user.username, updatedBy: S.user.username };
-    JOBS.unshift(job);
-    afterSubmit(job, [{ table, cols: cols.map(c => ({ name: c.name, type: c.type })) }]);
-    return;
-  }
-  if (!S.pathParsed) { toast("请先解析接入路径"); return; }
-  const cols = S.apiCols.filter(c => c.name);
-  if (!cols.length) { toast("请先解析 Schema"); return; }
-  const id = "s3_" + name;
-  const parsed = parseLandingPath(dval("path"));
-  if (!parsed) { toast("接入路径不符合 CDC / JDBC / API / Crawler 规范"); return; }
-  if (parsed.kind !== "cdc" && parsed.loadMode !== "incr" && parsed.loadMode !== "full") { toast("JDBC / API / Crawler 路径须包含 incr 或 full"); return; }
-  const job = { id, name, type: "s3", obj: parsed ? (parsed.kind+"."+(parsed.instance||parsed.sourceName)+"."+(parsed.schema||parsed.module)+"."+table) : table, table, loadMode: parsed.loadMode || "", odsCatalog: noLake?"":WH_CATALOG, odsSchema: noLake?"":odsSchema, odsTable: noLake?"":odsTable, odsPk: noLake?"":odsPk, odsLive: noLake?"":odsLive, modeled: false, s3Source: s3Name, createLake: !noLake, enabled: false, run: "待标注", done: "not_applicable", ods: noLake?0:1, bucket: s3?s3.bucket:"", freq, runAt, retries, retryDelay: delay, retryByKind, schemaCols: cols, path: stripPartitionPath(dval("path")), created: "2026-12-21 11:40:00", updated: "2026-12-21 11:40:00", createdBy: S.user.username, updatedBy: S.user.username };
-  JOBS.unshift(job);
-  afterSubmit(job, [{ table, cols: cols.map(c => ({ name: c.name, type: c.type })) }]);
+  toast("控制台仅支持新建 CDC 同步与湖仓同步");
 }
 
 function openManage(id) {
@@ -2827,7 +2582,7 @@ function openManage(id) {
   const rows = TBL[j.inst+"."+j.schema] || [];
   const queued = queuedTables();
   S.mgOds = {};
-  rows.forEach(r => { if (!r.on && !queued.has(r.name)) S.mgOds[r.name] = { mode: "di", db: WH_DBS[0], live: defaultLive("di"), pk: r.pk || "", tr: "" }; });
+  rows.forEach(r => { if (!r.on && !queued.has(r.name)) S.mgOds[r.name] = { mode: "di", db: ODS_SCHEMA, live: defaultLive("di"), pk: r.pk || "", tr: "" }; });
   overlay(`<div class="ov-h"><h1 style="font-size:18px;margin:0">管理接入表 · ${j.inst}.${j.schema}</h1><div class="spacer"></div><button class="btn ghost" onclick="closeOverlay()">关闭</button></div>
     <div class="ov-b">
       <div class="filters"><input id="mgQ" placeholder="表名或描述" style="width:220px;height:32px;border:1px solid var(--line);border-radius:4px;padding:0 8px" /></div>
@@ -2841,8 +2596,9 @@ function openManage(id) {
       <div class="f" style="margin-top:12px"><span>手工表名（可选）</span><textarea id="mgHand" placeholder="逗号或换行分隔"></textarea>
         <button class="btn" onclick="applyHandManage()">应用</button></div>
       ${j.createLake===false?"":`<div class="panel" style="margin-top:12px"><h3>已选配置 <span class="tag" id="mgHint">待添加 0 张</span></h3>
-        <table><thead><tr><th>表</th><th>表描述</th><th>模式</th><th>business_db</th><th>partition_live_number</th><th>pk_columns</th><th>track_columns</th><th></th></tr></thead>
-        <tbody id="mgCfg"><tr><td colspan="8" class="st-muted">请勾选待接入表</td></tr></tbody></table></div>`}
+        <div class="form-grid"><div class="f"><span>ODS schema</span><div class="ro">${ODS_SCHEMA}</div></div></div>
+        <table><thead><tr><th>表</th><th>表描述</th><th>模式</th><th>partition_live_number</th><th>pk_columns</th><th>track_columns</th><th></th></tr></thead>
+        <tbody id="mgCfg"><tr><td colspan="7" class="st-muted">请勾选待接入表</td></tr></tbody></table></div>`}
     </div>
     <div class="ov-f"><div class="spacer"></div><button class="btn" onclick="closeOverlay()">取消</button><button class="btn primary" onclick="submitManage()">加入队列</button></div>`);
   const pending = () => managePending();
@@ -2850,7 +2606,7 @@ function openManage(id) {
     pending().forEach(n => {
       const sel = document.getElementById("mgMode_"+n);
       if (!sel) return;
-      S.mgOds[n] = { mode: sel.value, db: (document.getElementById("mgDb_"+n)||{}).value || WH_DBS[0], live: (document.getElementById("mgLive_"+n)||{}).value, pk: (document.getElementById("mgPk_"+n)||{}).value || "", tr: (document.getElementById("mgTr_"+n)||{}).value || "" };
+      S.mgOds[n] = { mode: sel.value, db: ODS_SCHEMA, live: (document.getElementById("mgLive_"+n)||{}).value, pk: (document.getElementById("mgPk_"+n)||{}).value || "", tr: (document.getElementById("mgTr_"+n)||{}).value || "" };
     });
   };
   const renderCfg = () => {
@@ -2863,20 +2619,19 @@ function openManage(id) {
     if (!body) return;
     body.innerHTML = add.map(n => {
       const r = rows.find(x => x.name === n) || { name: n, comment: "", pk: "" };
-      if (!S.mgOds[n]) S.mgOds[n] = { mode: "di", db: WH_DBS[0], live: defaultLive("di"), pk: r.pk || "", tr: "" };
+      if (!S.mgOds[n]) S.mgOds[n] = { mode: "di", db: ODS_SCHEMA, live: defaultLive("di"), pk: r.pk || "", tr: "" };
       const cfg = S.mgOds[n];
       return `<tr><td class="mono">${n}</td><td class="t2">${r.comment||"—"}</td><td>${odsModeSelect("mgMode_"+n, cfg.mode, true)}</td>
-        <td><select id="mgDb_${n}">${WH_DBS.map(d=>`<option ${cfg.db===d?"selected":""}>${d}</option>`).join("")}</select></td>
         <td><input id="mgLive_${n}" value="${cfg.live||""}" ${needsLive(cfg.mode)?"":"disabled"} /></td>
         <td><input id="mgPk_${n}" value="${cfg.pk||r.pk||""}" ${cfg.mode?"":"disabled"} /></td>
         <td><input id="mgTr_${n}" value="${cfg.tr||""}" ${cfg.mode==="chain"?"":"disabled"} /></td>
         <td><a data-rm="${n}">移除</a></td></tr>`;
-    }).join("") || `<tr><td colspan="8" class="st-muted">请勾选待接入表</td></tr>`;
+    }).join("") || `<tr><td colspan="7" class="st-muted">请勾选待接入表</td></tr>`;
     add.forEach(n => {
       const sel = document.getElementById("mgMode_"+n);
       if (!sel) return;
       sel.onchange = () => {
-        S.mgOds[n] = { mode: sel.value, db: (document.getElementById("mgDb_"+n)||{}).value || WH_DBS[0], live: defaultLive(sel.value), pk: (document.getElementById("mgPk_"+n)||{}).value || "", tr: (document.getElementById("mgTr_"+n)||{}).value || "" };
+        S.mgOds[n] = { mode: sel.value, db: ODS_SCHEMA, live: defaultLive(sel.value), pk: (document.getElementById("mgPk_"+n)||{}).value || "", tr: (document.getElementById("mgTr_"+n)||{}).value || "" };
         renderCfg();
       };
     });
@@ -2914,7 +2669,7 @@ function applyHandManage() {
     const cb = document.querySelector(`#mgChk input[data-t="${n}"]`);
     if (cb && !cb.checked) {
       cb.checked = true;
-      S.mgOds[n] = { mode: "di", db: WH_DBS[0], live: defaultLive("di"), pk: r.pk || "", tr: "" };
+      S.mgOds[n] = { mode: "di", db: ODS_SCHEMA, live: defaultLive("di"), pk: r.pk || "", tr: "" };
       added.push(n);
     }
   });
@@ -2933,13 +2688,13 @@ function submitManage() {
   add.forEach(n => {
     const sel = document.getElementById("mgMode_"+n);
     if (!sel) return;
-    S.mgOds[n] = { mode: sel.value, db: (document.getElementById("mgDb_"+n)||{}).value || WH_DBS[0], live: (document.getElementById("mgLive_"+n)||{}).value, pk: (document.getElementById("mgPk_"+n)||{}).value || "", tr: (document.getElementById("mgTr_"+n)||{}).value || "" };
+    S.mgOds[n] = { mode: sel.value, db: ODS_SCHEMA, live: (document.getElementById("mgLive_"+n)||{}).value, pk: (document.getElementById("mgPk_"+n)||{}).value || "", tr: (document.getElementById("mgTr_"+n)||{}).value || "" };
   });
   if (j.createLake !== false && add.some(n => { const cfg = S.mgOds[n] || {}; return cfg.mode && !cfg.pk; })) { toast("pk_columns 不能空"); return; }
   add.forEach(n => {
     const cfg = S.mgOds[n] || {};
     if (j.createLake !== false && cfg.mode) {
-      DWD.push({ job: j.id, table: n, mode: cfg.mode, db: cfg.db || WH_DBS[0], live: cfg.live || defaultLive(cfg.mode), pk: cfg.pk, track: cfg.mode === "chain" ? (cfg.tr || "") : "", enabled: true, evolved: "", updated: "2026-12-21 11:40:00", updatedBy: S.user.username, dag: cdcDwdOds(j.inst, j.schema, n, cfg.mode) });
+      DWD.push({ job: j.id, table: n, mode: cfg.mode, db: cfg.db || ODS_SCHEMA, live: cfg.live || defaultLive(cfg.mode), pk: cfg.pk, track: cfg.mode === "chain" ? (cfg.tr || "") : "", enabled: true, evolved: "", updated: "2026-12-21 11:40:00", updatedBy: S.user.username, dag: cdcDwdOds(j.inst, j.schema, n, cfg.mode) });
     }
   });
   ONBOARD.unshift({ id: Date.now(), kind: "add_tables", status: "pending", tables: add, operator: S.user.username, note: "排队中", created: "2026-12-21 11:40:00", finished: null });
@@ -2949,7 +2704,7 @@ function submitManage() {
 }
 function openDwdCreate(jobId) {
   const j = jobOf(jobId);
-  if (!j || j.createLake === false) { toast("不入湖，不创建 ODS（数仓）"); return; }
+  
   if (!j.enabled) { toast("该库已停用，不能新建 ODS（数仓）"); return; }
   S.mgJob = jobId;
   S.dwdPick = [];
@@ -2966,8 +2721,9 @@ function openDwdCreate(jobId) {
         <button class="btn" onclick="applyHandDwd()">应用</button>
       </div>
       <div class="panel"><h3>已选配置</h3>
-        <table><thead><tr><th>表</th><th>表描述</th><th>模式</th><th>business_db</th><th>partition_live_number</th><th>pk_columns</th><th>track_columns</th></tr></thead>
-        <tbody id="dwdCfg"><tr><td colspan="7" class="st-muted">请勾选至少 1 张表</td></tr></tbody></table>
+        <div class="form-grid"><div class="f"><span>ODS schema</span><div class="ro">${ODS_SCHEMA}</div></div></div>
+        <table><thead><tr><th>表</th><th>表描述</th><th>模式</th><th>partition_live_number</th><th>pk_columns</th><th>track_columns</th></tr></thead>
+        <tbody id="dwdCfg"><tr><td colspan="6" class="st-muted">请勾选至少 1 张表</td></tr></tbody></table>
       </div>
     </div>
     <div class="ov-f"><div class="spacer"></div><button class="btn" onclick="closeOverlay()">取消</button><button class="btn primary" onclick="submitDwd()">创建</button></div>`);
@@ -2975,7 +2731,7 @@ function openDwdCreate(jobId) {
     S.dwdPick.forEach(n => {
       const sel = document.getElementById("dwdMode_"+n);
       if (!sel) return;
-      S.dwdCfg[n] = { mode: sel.value, db: (document.getElementById("dwdDb_"+n)||{}).value || WH_DBS[0], live: (document.getElementById("dwdLive_"+n)||{}).value, pk: (document.getElementById("dwdPk_"+n)||{}).value || "", tr: (document.getElementById("dwdTr_"+n)||{}).value || "" };
+      S.dwdCfg[n] = { mode: sel.value, db: ODS_SCHEMA, live: (document.getElementById("dwdLive_"+n)||{}).value, pk: (document.getElementById("dwdPk_"+n)||{}).value || "", tr: (document.getElementById("dwdTr_"+n)||{}).value || "" };
     });
   };
   const renderCfg = () => {
@@ -2988,17 +2744,16 @@ function openDwdCreate(jobId) {
       const r = srcRows.find(x => x.name === n) || { name: n, comment: "", pk: "id" };
       if (!S.dwdCfg[n] || !S.dwdCfg[n].mode) {
         const mode = firstFreeMode(jobId, n) || "di";
-        S.dwdCfg[n] = { mode, db: WH_DBS[0], live: defaultLive(mode), pk: r.pk || "id", tr: "" };
+        S.dwdCfg[n] = { mode, db: ODS_SCHEMA, live: defaultLive(mode), pk: r.pk || "id", tr: "" };
       }
       const cfg = S.dwdCfg[n];
       const taken = takenModes(jobId, n);
       return `<tr><td class="mono">${n}</td><td class="t2">${r.comment||"—"}</td>
         <td><select id="dwdMode_${n}">${DWD_MODES.map(m => `<option value="${m}" ${cfg.mode===m?"selected":""} ${taken.has(m)?"disabled":""}>${m}${taken.has(m)?" 已配置":""}</option>`).join("")}</select></td>
-        <td><select id="dwdDb_${n}">${WH_DBS.map(d=>`<option ${cfg.db===d?"selected":""}>${d}</option>`).join("")}</select></td>
         <td><input id="dwdLive_${n}" value="${cfg.live||""}" ${needsLive(cfg.mode)?"":"disabled"} /></td>
         <td><input id="dwdPk_${n}" value="${cfg.pk||""}" /></td>
         <td><input id="dwdTr_${n}" value="${cfg.tr||""}" ${cfg.mode==="chain"?"":"disabled"} /></td></tr>`;
-    }).join("") || `<tr><td colspan="7" class="st-muted">请勾选至少 1 张表</td></tr>`;
+    }).join("") || `<tr><td colspan="6" class="st-muted">请勾选至少 1 张表</td></tr>`;
     S.dwdPick.forEach(n => {
       const sel = document.getElementById("dwdMode_"+n);
       if (sel) sel.onchange = () => { S.dwdCfg[n].mode = sel.value; S.dwdCfg[n].live = defaultLive(sel.value); renderCfg(); };
@@ -3042,12 +2797,11 @@ function submitDwd() {
     const cfg = S.dwdCfg[n] || {};
     if (!cfg.mode) { toast(n + " 请选择模式"); return; }
     if (!cfg.pk) { toast(n + " 的 pk_columns 不能空"); return; }
-    if (!cfg.db) { toast(n + " 的 business_db 不能空"); return; }
     if (takenModes(j.id, n).has(cfg.mode)) { toast(n + "." + cfg.mode + " 已存在"); return; }
   }
   S.dwdPick.forEach(n => {
     const cfg = S.dwdCfg[n];
-    DWD.push({ job: j.id, table: n, mode: cfg.mode, db: cfg.db, live: cfg.live || defaultLive(cfg.mode), pk: cfg.pk, track: cfg.mode === "chain" ? (cfg.tr || "") : "", enabled: true, evolved: "", updated: "2026-12-21 11:40:00", updatedBy: S.user.username, dag: cdcDwdOds(j.inst, j.schema, n, cfg.mode) });
+    DWD.push({ job: j.id, table: n, mode: cfg.mode, db: ODS_SCHEMA, live: cfg.live || defaultLive(cfg.mode), pk: cfg.pk, track: cfg.mode === "chain" ? (cfg.tr || "") : "", enabled: true, evolved: "", updated: "2026-12-21 11:40:00", updatedBy: S.user.username, dag: cdcDwdOds(j.inst, j.schema, n, cfg.mode) });
   });
   closeOverlay();
   toast("已创建 " + S.dwdPick.length + " 条 ODS（数仓）");
@@ -3060,7 +2814,7 @@ function openDwdEdit(jobId, table, mode) {
   drawer(`<div class="hd"><button class="btn ghost" onclick="closeDrawer()">返回</button><h3 style="margin:0">编辑 ODS（数仓） · ${table}.${mode}</h3></div>
     <div class="bd">
       <div class="f"><span>源表 / 模式</span><div class="ro">${table} / ${mode}</div></div>
-      <div class="f"><span>business_db</span><select id="edDb">${WH_DBS.map(d=>`<option ${row.db===d?"selected":""}>${d}</option>`).join("")}</select></div>
+      <div class="f"><span>schema</span><div class="ro">${row.db || ODS_SCHEMA}</div></div>
       <div class="f"><span>pk_columns</span><input id="edPk" value="${row.pk||""}" /></div>
       <div class="f"><span>track_columns</span><input id="edTr" value="${row.track||""}" ${mode==="chain"?"":"disabled"} /></div>
       <div class="f"><span>partition_live_number</span><input id="edLive" value="${row.live||""}" ${needsLive(mode)?"":"disabled"} /></div>
@@ -3073,7 +2827,7 @@ function saveDwdEdit(jobId, table, mode) {
   if (!row) return;
   const pk = (document.getElementById("edPk") || {}).value || "";
   if (!pk) { toast("pk_columns 不能空"); return; }
-  row.db = (document.getElementById("edDb") || {}).value || WH_DBS[0];
+  row.db = ODS_SCHEMA;
   row.pk = pk;
   row.track = mode === "chain" ? ((document.getElementById("edTr") || {}).value || "") : "";
   row.live = needsLive(mode) ? ((document.getElementById("edLive") || {}).value || defaultLive(mode)) : "";
@@ -3117,43 +2871,13 @@ function saveInst(name) {
   }
   closeOverlay(); toast(name?"已保存实例":"已创建实例"); render();
 }
-function openJdbcInst(name) {
-  const i = JDBC_INST.find(x => x.name===name);
-  overlay(`<div class="ov-h"><h1 style="font-size:18px;margin:0">${i?"编辑 JDBC 实例":"新建 JDBC 实例"}</h1><div class="spacer"></div><button class="btn ghost" onclick="closeOverlay()">关闭</button></div>
-    <div class="ov-b"><div class="panel"><div class="form-grid">
-      <div class="f"><span>name</span><input id="jiName" value="${i?i.name:""}" ${i?"disabled":""} /></div>
-      <div class="f"><span>engine</span><select id="jiEng"><option value="mysql" ${i&&i.engine==="mysql"?"selected":""}>MySQL</option><option value="starrocks" ${i&&i.engine==="starrocks"?"selected":""}>StarRocks</option></select></div>
-      <div class="f"><span>host</span><input id="jiHost" value="${i?i.host:""}" /></div>
-      <div class="f"><span>port</span><input id="jiPort" value="${i?i.port:""}" /></div>
-    </div></div></div>
-    <div class="ov-f"><div class="spacer"></div><button class="btn" onclick="closeOverlay()">取消</button><button class="btn primary" onclick="saveJdbcInst('${name||""}')">${i?"保存":"创建"}</button></div>`);
-}
-function saveJdbcInst(name) {
-  if (!name) {
-    const n = document.getElementById("jiName").value.trim();
-    if (!n) { toast("请填写实例名"); return; }
-    JDBC_INST.push({ name: n, engine: document.getElementById("jiEng").value, host: document.getElementById("jiHost").value, port: document.getElementById("jiPort").value, sources: 0, updated: "2026-12-21 11:40:00" });
-  } else {
-    const i = JDBC_INST.find(x => x.name===name);
-    i.engine = document.getElementById("jiEng").value; i.host = document.getElementById("jiHost").value; i.port = document.getElementById("jiPort").value; i.updated = "2026-12-21 11:40:00";
-    JDBC.filter(s => s.instance===name).forEach(s => { s.engine = i.engine; s.host = i.host; s.port = i.port; });
-  }
-  closeOverlay(); toast(name?"已保存 JDBC 实例":"已创建 JDBC 实例"); render();
-}
-function confirmDelJdbcInst(name) {
-  if (JDBC.some(s => s.instance===name)) {
-    modal(`<div class="dialog"><h3>无法删除 JDBC 实例</h3><div class="body">仍有 JDBC 源</div><div class="foot"><button class="btn primary" onclick="closeModal()">知道了</button></div></div>`);
-    return;
-  }
-  toast("已删除 " + name);
-}
 function openJdbc(name) {
-  if (!JDBC_INST.length) { toast("请先新建 JDBC 实例"); return; }
-  const i = JDBC.find(x => x.name===name);
-  overlay(`<div class="ov-h"><h1 style="font-size:18px;margin:0">${i?"编辑 JDBC 源":"新建 JDBC 源"}</h1><div class="spacer"></div><button class="btn ghost" onclick="closeOverlay()">关闭</button></div>
+  const i = JDBC.find(x => x.region===name || x.name===name);
+  overlay(`<div class="ov-h"><h1 style="font-size:18px;margin:0">${i?"编辑公共数仓":"新建公共数仓"}</h1><div class="spacer"></div><button class="btn ghost" onclick="closeOverlay()">关闭</button></div>
     <div class="ov-b"><div class="panel"><div class="form-grid">
-      <div class="f"><span>name</span><input id="jdName" value="${i?i.name:""}" ${i?"disabled":""} /></div>
-      <div class="f"><span>instance</span><select id="jdInst" ${i?"disabled":""}>${JDBC_INST.map(x=>`<option value="${x.name}" ${i&&i.instance===x.name?"selected":""}>${x.name} · ${x.engine} · ${x.host}:${x.port}</option>`).join("")}</select></div>
+      <div class="f"><span>region</span><input id="jdRegion" value="${i?i.region:""}" ${i?"disabled":""} /></div>
+      <div class="f"><span>host</span><input id="jdHost" value="${i?i.host:""}" /></div>
+      <div class="f"><span>port</span><input id="jdPort" value="${i?i.port:"9030"}" /></div>
       <div class="f"><span>database</span><input id="jdDb" value="${i?i.db:""}" /></div>
       <div class="f"><span>user</span><input id="jdUser" value="${i?i.user:""}" /></div>
       <div class="f"><span>password</span><input id="jdPwd" type="password" placeholder="${i?"留空=不改":""}" /></div>
@@ -3162,16 +2886,16 @@ function openJdbc(name) {
 }
 function saveJdbc(name) {
   if (!name) {
-    const n = document.getElementById("jdName").value.trim();
-    if (!n) { toast("请填写源名"); return; }
-    if (JDBC.some(x => x.name===n)) { toast("源名已存在"); return; }
-    const inst = JDBC_INST.find(x => x.name===document.getElementById("jdInst").value);
-    JDBC.push({ name: n, instance: inst.name, engine: inst.engine, host: inst.host, port: inst.port, db: document.getElementById("jdDb").value, user: document.getElementById("jdUser").value, jobs: 0, updated: "2026-12-21 11:40:00" });
+    const n = document.getElementById("jdRegion").value.trim();
+    if (!n) { toast("请填写 region"); return; }
+    if (JDBC.some(x => x.region===n)) { toast("该数据中心公共数仓已配置"); return; }
+    JDBC.push({ region: n, name: n, engine: "starrocks", host: document.getElementById("jdHost").value, port: document.getElementById("jdPort").value, db: document.getElementById("jdDb").value, user: document.getElementById("jdUser").value, jobs: 0, updated: "2026-12-21 11:40:00" });
   } else {
-    const i = JDBC.find(x => x.name===name);
+    const i = JDBC.find(x => x.region===name || x.name===name);
+    i.host = document.getElementById("jdHost").value; i.port = document.getElementById("jdPort").value;
     i.db = document.getElementById("jdDb").value; i.user = document.getElementById("jdUser").value; i.updated = "2026-12-21 11:40:00";
   }
-  closeOverlay(); toast(name?"已保存 JDBC 源":"已创建 JDBC 源"); render();
+  closeOverlay(); toast(name?"已保存公共数仓":"已创建公共数仓"); render();
 }
 function confirmDisable(id) {
   const j = jobOf(id);
@@ -3195,12 +2919,14 @@ function confirmDelInst(name) {
     <div class="foot"><button class="btn" onclick="closeModal()">取消</button><button class="btn danger" onclick="if(document.getElementById('delIn').value==='${name}'){toast('已删除');closeModal()}else toast('名称不匹配')">删除</button></div></div>`);
 }
 function confirmDelJdbc(name) {
-  const src = JDBC.find(x => x.name===name);
-  if (src.jobs) {
-    modal(`<div class="dialog"><h3>无法删除 JDBC 源</h3><div class="body">仍被启用任务引用</div><div class="foot"><button class="btn primary" onclick="closeModal()">知道了</button></div></div>`);
+  const src = JDBC.find(x => x.region===name || x.name===name);
+  if (src && src.jobs) {
+    modal(`<div class="dialog"><h3>无法删除公共数仓</h3><div class="body">仍被启用任务引用</div><div class="foot"><button class="btn primary" onclick="closeModal()">知道了</button></div></div>`);
     return;
   }
-  toast("已删除 " + name);
+  const idx = JDBC.findIndex(x => x.region===name || x.name===name);
+  if (idx >= 0) JDBC.splice(idx, 1);
+  toast("已删除 " + name); render();
 }
 function openS3(name) {
   const i = S3SRC.find(x => x.name===name);
@@ -3215,24 +2941,20 @@ function openS3(name) {
       <div class="f"><span>secret_access_key</span><input id="s3Sk" type="password" placeholder="${i?"留空=不改":""}" /></div>
       <div class="f"><span>expected_bucket_owner</span><input id="s3Owner" value="${i?i.owner:""}" /></div>
       <div class="f span-2"><span>kms_key_arn</span><input id="s3Kms" value="${i?i.kms:""}" /></div>
-      <div class="f"><span>默认 Landing</span><label><input id="s3Land" type="checkbox" ${i&&i.landing?"checked":""} /> 是</label></div>
     </div></div></div>
     <div class="ov-f"><div class="spacer"></div><button class="btn" onclick="closeOverlay()">取消</button><button class="btn primary" onclick="saveS3('${name||""}')">${i?"保存":"创建"}</button></div>`);
 }
 function saveS3(name) {
-  const landing = document.getElementById("s3Land").checked;
-  const region = document.getElementById("s3Region").value.trim();
-  if (landing && region !== LOCAL_S3_REGION) { toast("默认 Landing 必须是本区源"); return; }
-  if (landing) S3SRC.forEach(x => { x.landing = false; });
+  if (!name && S3SRC.length) { toast("本区已配置唯一 S3 源"); return; }
   if (!name) {
     const n = document.getElementById("s3Name").value.trim();
     if (!n) { toast("请填写源名"); return; }
     if (!document.getElementById("s3Bucket").value.trim()) { toast("请填写 bucket"); return; }
-    S3SRC.push({ name: n, region: document.getElementById("s3Region").value, bucket: document.getElementById("s3Bucket").value, auth: document.getElementById("s3Auth").value, role: document.getElementById("s3Role").value, owner: document.getElementById("s3Owner").value, kms: document.getElementById("s3Kms").value, landing, jobs: 0, updated: "2026-12-21 12:20:00" });
+    S3SRC.push({ name: n, region: document.getElementById("s3Region").value, bucket: document.getElementById("s3Bucket").value, auth: document.getElementById("s3Auth").value, role: document.getElementById("s3Role").value, owner: document.getElementById("s3Owner").value, kms: document.getElementById("s3Kms").value, landing: true, jobs: 0, updated: "2026-12-21 12:20:00" });
   } else {
     const i = S3SRC.find(x => x.name===name);
     i.region = document.getElementById("s3Region").value; i.bucket = document.getElementById("s3Bucket").value;
-    i.auth = document.getElementById("s3Auth").value; i.role = document.getElementById("s3Role").value; i.owner = document.getElementById("s3Owner").value; i.kms = document.getElementById("s3Kms").value; i.landing = landing; i.updated = "2026-12-21 12:20:00";
+    i.auth = document.getElementById("s3Auth").value; i.role = document.getElementById("s3Role").value; i.owner = document.getElementById("s3Owner").value; i.kms = document.getElementById("s3Kms").value; i.updated = "2026-12-21 12:20:00";
   }
   closeOverlay(); toast(name?"已保存 S3 源":"已创建 S3 源"); render();
 }
@@ -3240,10 +2962,6 @@ function confirmDelS3(name) {
   const src = S3SRC.find(x => x.name===name);
   if (src.jobs) {
     modal(`<div class="dialog"><h3>无法删除 S3 源</h3><div class="body">仍被启用任务引用</div><div class="foot"><button class="btn primary" onclick="closeModal()">知道了</button></div></div>`);
-    return;
-  }
-  if (src.landing && JOBS.some(j => j.enabled && j.type==="cdc")) {
-    modal(`<div class="dialog"><h3>无法删除 S3 源</h3><div class="body">默认 Landing 源仍被启用 CDC 任务使用</div><div class="foot"><button class="btn primary" onclick="closeModal()">知道了</button></div></div>`);
     return;
   }
   modal(`<div class="dialog"><h3>删除 S3 源</h3><div class="body"><p>请输入源名确认</p><input id="delS3" style="width:100%;height:32px" /></div>
@@ -3266,13 +2984,30 @@ function toggleNotify() {
     `<div class="notify-foot" onclick="go('alerts')">查看全部告警</div>`;
   pop.classList.toggle("show");
 }
+function switchRegion(region) {
+  if (!region || region === REGION) return;
+  hidePops();
+  REGION = region;
+  HEALTH.region = region;
+  S.page = "console";
+  toast("已切换数据中心 " + region);
+  render();
+}
 function toggleUserMenu(ev) {
   if (ev) ev.stopPropagation();
   if (!S.user) return;
   const el = document.getElementById("menu");
-  el.innerHTML = `<button onclick="go('approvals')">操作审批</button>${S.user.role==="admin"?`<button onclick="go('roleAccess')">角色与权限</button>`:""}<button onclick="doLogout()">退出登录</button>`;
+  el.innerHTML = `<div class="hint" style="padding:8px 12px">${S.user.display || S.user.username} · ${S.user.username} · ${S.user.role}</div>`
+    + `<div class="user-region" onclick="event.stopPropagation()"><span>Region</span><select id="userRegion" onchange="switchRegion(this.value)">${DC_LIST.map(d => `<option value="${d.region}" ${d.region===REGION?"selected":""}>${d.name}</option>`).join("")}</select></div>`
+    + `<button onclick="doLogout()">退出登录</button>`;
   const av = document.getElementById("avatarBtn").getBoundingClientRect();
-  el.style.left = (av.left - 80) + "px"; el.style.top = (av.bottom + 6) + "px"; el.classList.add("show");
+  el.style.right = "auto";
+  el.style.left = "0px";
+  el.style.top = (av.bottom + 6) + "px";
+  el.classList.add("show");
+  const width = el.offsetWidth;
+  const left = Math.max(8, Math.min(av.right - width, window.innerWidth - width - 8));
+  el.style.left = left + "px";
 }
 function toggleLocalLogin() {
   S.loginLocal = document.getElementById("localPane").style.display === "none";

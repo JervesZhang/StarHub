@@ -1,6 +1,8 @@
 # star-hub-manager
 
-StarHub 海外接入控制面。保留 CDC Connector、接入队列、位点、binlog、Schema 元数据、审批、RBAC、告警、审计与 SSO/登录；Landing 改为 S3，调度改为 Airflow DAG 登记，仓改为 Databricks Unity Catalog。
+StarHub 海外接入控制面。每个数据中心独立部署、独立配置。保留 CDC Connector、接入队列、位点、binlog、Schema 元数据、审批、RBAC、告警、审计与 SSO/登录；Landing 为本区唯一 S3，调度改为 Airflow DAG 登记，仓改为 Databricks Unity Catalog。
+
+接入类型为 CDC 同步、湖仓同步、二三方采集。`ingest_type` 为 `cdc` / `jdbc` / `api`。湖仓同步只允许跨数据中心读取其它中心 StarRocks 公共数仓。二三方采集通过 `POST /api/v1/collect/jobs` 创建入湖任务，通过 `POST /api/v1/collect/jobs/{job_id}/partitions/{partition_key}/push` 推送数据，由 Manager 写入本区 S3。
 
 成功响应为业务 JSON；失败为 `{"detail": ...}`。`downstream_refs` 与审批 `approval_required` 仍返回 409 / 202。
 
@@ -27,7 +29,7 @@ python run.py
 
 默认监听 `0.0.0.0:8080`，可用 `STARHUB_MANAGER_PORT` 覆盖。健康检查 `GET /health` 返回 `{status, timezone, region, env}`；Airflow / S3 / Databricks 仅在实际探测后才出现对应字段。
 
-CDC 新建/启用必须使用已登记 S3 源，默认本区 Landing。`POST /api/v1/jobs` 提交后进入 `pending_classify` → `pending_approval` → `enabled`。Connector 与 DAG 仅在接入审批通过后创建。
+一个 Manager 只配置一个 S3 源，由管理员或数据治理登记。当前数据中心全部集成任务写入该 S3，接入请求不可指定 bucket。`POST /api/v1/jobs` 提交后进入 `pending_approval` → `enabled`。Connector 与 DAG 仅在接入审批通过后创建。全部任务入湖，不登记 `done_ready`。一期不做数据标注。
 
 Airflow / S3 / Databricks / 湖仓引擎未配置时，相关查询返回 503，不会假装 DAG 已运行。
 
