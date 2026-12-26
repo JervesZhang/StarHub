@@ -218,6 +218,7 @@ const kafkaColumns = [
   { title: 'topic', dataIndex: 'topic' },
   { title: 'p', dataIndex: 'partition_id', width: 50 },
   { title: 'group', dataIndex: 'group_id', width: 220 },
+  { title: 'state', dataIndex: 'group_state', width: 90 },
   { title: 'committed / high', key: 'offset', width: 160 },
   { title: 'lag', key: 'lag', width: 70 },
   { title: 'collect_ts', dataIndex: 'collect_ts', width: 200 },
@@ -266,7 +267,7 @@ const collectResource = computed(() =>
     </div>
 
     <a-tabs :active-key="activeTab" size="small" @change="onTabChange">
-      <a-tab-pane v-if="canSeeTab('kafka')" key="kafka" tab="表 Topic 消费" />
+      <a-tab-pane v-if="canSeeTab('kafka')" key="kafka" tab="Table Topic" />
       <a-tab-pane v-if="canSeeTab('schema')" key="schema" tab="Schema Topic 消费" />
       <a-tab-pane v-if="canSeeTab('binlog')" key="binlog" tab="Binlog 消费" />
     </a-tabs>

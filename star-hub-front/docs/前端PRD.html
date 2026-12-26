@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>StarHub 控制台 · 前端 PRD v2.32</title>
+  <title>StarHub 控制台 · 前端 PRD v2.41</title>
   <style>
     :root {
       --brand: #1f7a4d; --brand-soft: #e7f4ec; --sidebar: #f4f6f5; --page: #f5f7f6;
@@ -115,12 +115,26 @@
     .pagefoot button { min-width: 28px; height: 28px; border: 1px solid var(--line); background: #fff; border-radius: 4px; cursor: pointer; }
     .pagefoot button.on { border-color: var(--brand); color: var(--brand); }
     .cards { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; margin-bottom: 16px; }
+    .cards-2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin-bottom: 16px; }
     .cards-3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin-bottom: 16px; }
     .cards-6 { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 12px; margin-bottom: 16px; }
     @media (max-width: 1100px) { .cards, .cards-6 { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
-    @media (max-width: 720px) { .cards, .cards-3, .cards-6 { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+    @media (max-width: 720px) { .cards, .cards-2, .cards-3, .cards-6 { grid-template-columns: 1fr; } }
     .card { background: #fff; border: 1px solid var(--line); border-radius: 8px; padding: 14px; min-width: 0; }
     .card .v { font-size: 18px; font-weight: 700; line-height: 1.35; overflow-wrap: anywhere; } .card .l { font-size: 12px; color: var(--muted); line-height: 1.4; }
+    .card .brk { font-size: 12px; color: var(--muted); margin-top: 6px; line-height: 1.7; }
+    .card .brk b { font-weight: 650; color: var(--text); }
+    .card h3 { margin: 0 0 10px; font-size: 14px; display: flex; justify-content: space-between; align-items: baseline; gap: 8px; flex-wrap: wrap; }
+    .type-row { display: flex; justify-content: space-between; align-items: center; padding: 8px 0; border-top: 1px solid #f2f2f2; cursor: pointer; color: inherit; }
+    .type-row:hover { color: var(--brand); }
+    .stat-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+    .stat-grid .g { min-width: 0; }
+    .stat-grid .g .n { font-size: 12px; color: var(--muted); margin-bottom: 4px; }
+    .vol-wrap { width: 100%; }
+    .vol-svg { display: block; width: 100%; height: 320px; }
+    .mcell { font-size: 12px; color: var(--muted); line-height: 1.7; }
+    .mcell b { font-weight: 650; color: var(--text); }
+    @media (max-width: 720px) { .stat-grid { grid-template-columns: 1fr; } }
     .panel { background: #fff; border: 1px solid var(--line); border-radius: 8px; padding: 16px; margin-bottom: 12px; min-width: 0; max-width: 100%; }
     .panel h3 { margin: 0 0 14px; font-size: 14px; display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; padding-bottom: 10px; border-bottom: 1px solid #f2f2f2; }
     .hint { font-size: 12px; color: var(--muted); }
@@ -234,7 +248,7 @@ const WEEK = "20261221";
 const WORKSPACE = "starhub-sg";
 const NAV = [
   { g: "接入", items: [["console","控制台"],["sources","数据源"],["jobs","接入任务"]] },
-  { g: "运行", items: [["connectors","CDC Connector"],["offsets","CDC 消费延迟"],["readiness","落地就绪"],["runs","调度运行"],["alerts","告警通知"]] },
+  { g: "运行", items: [["connectors","CDC Connector"],["offsets","CDC 消费延迟"],["readiness","落地就绪"],["runs","调度运行"],["loads","加载记录"],["alerts","告警通知"]] },
   { g: "Schema", items: [["sch-mysql","CDC 源表结构"],["sch-hist","CDC 变更历史"],["sch-wh","仓内结构"]] },
   { g: "系统", items: [["approvals","操作审批"],["roleAccess","角色与权限",true],["audit","审计日志"],["health","服务健康"],["sqlEngine","湖仓引擎",true],["templates","CDC Connector 模板"]] },
 ];
@@ -292,15 +306,18 @@ let CONNS = [
 ];
 const TBL = {
   "mysql_sg_a.orders": [
-    { name: "order_item", comment: "订单明细", on: true, pk: "id", ods: "starhub.cdc.order_item_mysql_sg_a", modeled: true },
-    { name: "refund", comment: "退款单", on: true, pk: "id", ods: "starhub.cdc.refund_mysql_sg_a", modeled: true },
-    { name: "order_log", comment: "订单操作日志", on: true, pk: "id", ods: "starhub.cdc.order_log_mysql_sg_a", modeled: false },
+    { name: "order_item", comment: "订单明细", on: true, pk: "id", ods: "starhub.cdc.ods_orders__order_item_mysql_sg_a_hi", modeled: true },
+    { name: "refund", comment: "退款单", on: true, pk: "id", ods: "starhub.cdc.ods_orders__refund_mysql_sg_a_hi", modeled: true },
+    { name: "order_log", comment: "订单操作日志", on: true, pk: "id", ods: "starhub.cdc.ods_orders__order_log_mysql_sg_a_hi", modeled: false },
     { name: "promotion", comment: "促销活动", on: false, pk: "promo_id", ods: "" },
     { name: "coupon", comment: "优惠券", on: false, pk: "coupon_id", ods: "" },
   ],
   "mysql_sg_a.pay": [
-    { name: "txn", comment: "支付流水", on: true, pk: "id", ods: "starhub.cdc.txn_mysql_sg_a", modeled: true },
-    { name: "wallet", comment: "钱包", on: true, pk: "id", ods: "starhub.cdc.wallet_mysql_sg_a", modeled: true },
+    { name: "txn", comment: "支付流水", on: true, pk: "id", ods: "starhub.cdc.ods_pay__txn_mysql_sg_a_hi", modeled: true },
+    { name: "wallet", comment: "钱包", on: true, pk: "id", ods: "starhub.cdc.ods_pay__wallet_mysql_sg_a_hi", modeled: true },
+  ],
+  "mysql_sg_b.crm": [
+    { name: "customer", comment: "客户主数据", on: true, pk: "id", ods: "starhub.cdc.ods_crm__customer_mysql_sg_b_hi", modeled: true },
   ],
 };
 const SRC_DBS = { mysql_sg_a: ["orders", "pay", "inventory"], mysql_sg_b: ["crm", "legacy"] };
@@ -349,6 +366,17 @@ const RUNS = [
   { dag: "ods_api_cs_gateway__cs_chat_report_hi", job: "api_cs_chat", jobName: "ods_api_cs_gateway__cs_chat_report_hi", run: "scheduled__2026-12-21T10:00:00+08:00", hour: HOUR, pk: HOUR, kind: "ods_load", state: "success", start: "2026-12-21 11:04:10", end: "2026-12-21 11:04:55", url: "https://airflow.example/dags/ods_api_cs_gateway__cs_chat_report_hi" },
   { dag: "ods_crawler_amazon_us__product_product_df", job: "api_amz", jobName: "ods_crawler_amazon_us__product_product_df", run: "scheduled__2026-12-21T00:00:00+08:00", hour: DAY, pk: DAY, kind: "ods_load", state: "success", start: "2026-12-21 01:12:00", end: "2026-12-21 01:18:00", url: "https://airflow.example/dags/ods_crawler_amazon_us__product_product_df" },
 ];
+const LOADS = [
+  { type: "cdc", job: "cdc_orders", table: "order_item", inst: "mysql_sg_a", schema: "orders", layer: "binlog", pk: HOUR, status: "ok", rows: 12840, at: "2026-12-21 11:12:40", dag: "ods_orders__order_item_mysql_sg_a_hi", run: "scheduled__2026-12-21T10:00:00+08:00" },
+  { type: "cdc", job: "cdc_orders", table: "order_item", inst: "mysql_sg_a", schema: "orders", layer: "ods", pk: HOUR, status: "ok", rows: 12840, at: "2026-12-21 11:13:40", dag: "ods_cdc_orders__order_item_mysql_sg_a_hi", run: "scheduled__2026-12-21T10:00:00+08:00" },
+  { type: "cdc", job: "cdc_orders", table: "order_item", inst: "mysql_sg_a", schema: "orders", layer: "ods", pk: HOUR, status: "ok", rows: 860, at: "2026-12-21 11:14:10", dag: "ods_cdc_orders__order_item_mysql_sg_a_di", run: "scheduled__2026-12-21T10:00:00+08:00" },
+  { type: "cdc", job: "cdc_pay", table: "txn", inst: "mysql_sg_a", schema: "pay", layer: "binlog", pk: HOUR, status: "failed", rows: null, at: "2026-12-21 11:35:00", dag: "ods_pay__txn_mysql_sg_a_hi", run: "scheduled__2026-12-21T10:00:00+08:00" },
+  { type: "cdc", job: "cdc_crm", table: "customer", inst: "mysql_sg_b", schema: "crm", layer: "binlog", pk: HOUR, status: "skipped", rows: 0, at: "2026-12-21 11:05:22", dag: "ods_crm__customer_mysql_sg_b_hi", run: "scheduled__2026-12-21T10:00:00+08:00" },
+  { type: "jdbc", job: "jdbc_order", table: "orders", layer: "ods", pk: HOUR, status: "ok", rows: 2560, at: "2026-12-21 11:08:10", dag: "ods_jdbc_pub__orders_us_east_hi", run: "scheduled__2026-12-21T10:00:00+08:00" },
+  { type: "api", job: "s3_cs_ticket", table: "cs_ticket", layer: "ods", pk: HOUR, status: "ok", rows: 4200, at: "2026-12-21 11:09:02", dag: "ods_api_cs_gateway__cs_ticket_report_hi", run: "scheduled__2026-12-21T10:00:00+08:00" },
+  { type: "api", job: "api_cs_chat", table: "cs_chat", layer: "ods", pk: HOUR, status: "ok", rows: 0, at: "2026-12-21 11:04:55", dag: "ods_api_cs_gateway__cs_chat_report_hi", run: "scheduled__2026-12-21T10:00:00+08:00" },
+  { type: "api", job: "api_amz", table: "product", layer: "ods", pk: DAY, status: "ok", rows: 318, at: "2026-12-21 01:18:00", dag: "ods_crawler_amazon_us__product_product_df", run: "scheduled__2026-12-21T00:00:00+08:00" },
+];
 const WH_CATALOG = "starhub";
 const CDC_BINLOG_SCHEMA = "cdc";
 const ODS_SCHEMA = "ods";
@@ -378,8 +406,8 @@ const SCHEMA_OFF = [
   { inst: "mysql_sg_a", topic: "cdc.mysql_sg_a", part: 0, group: "connect-kafka2s3-schema_changes", state: "STABLE", committed: 440, high: 440, lag: 0, ts: "2026-12-21 10:12:08" },
 ];
 const BINLOG = [
-  { name: "cdc2kafka-mysql_sg_a-orders", role: "source", file: "mysql-bin.000128", pos: 884120, ts: 1766285528, snap: false, master: "mysql-bin.000128", mpos: 884400, behind: 280, caught: true, collect: "2026-12-21 10:12:08" },
-  { name: "cdc2kafka-mysql_sg_a-pay", role: "source", file: "mysql-bin.000091", pos: 1200, ts: 1766285320, snap: false, master: "mysql-bin.000092", mpos: 44000, behind: 88200, caught: false, collect: "2026-12-21 10:08:40" },
+  { name: "cdc2kafka-mysql_sg_a-orders", role: "source", file: "mysql-bin.000128", pos: 884120, ts: 1797819120, snap: false, master: "mysql-bin.000128", mpos: 884400, behind: 280, caught: true, collect: "2026-12-21 10:12:08" },
+  { name: "cdc2kafka-mysql_sg_a-pay", role: "source", file: "mysql-bin.000091", pos: 1200, ts: 1797818912, snap: false, master: "mysql-bin.000092", mpos: 44000, behind: 88200, caught: false, collect: "2026-12-21 10:08:40" },
 ];
 const ALERTS = [
   { id: 201, level: "critical", title: "CDC Source 失败", source: "connector_monitor", message: "cdc2kafka-mysql_sg_a-pay 返回 FAILED。", delivery: "sent", created_at: "2026-12-21 10:08:42" },
@@ -411,13 +439,13 @@ const ONBOARD = [
   { id: 40, kind: "trigger_snapshot", status: "succeeded", tables: ["refund"], operator: "admin", note: "—", created: "2026-12-21 09:40:11", finished: "2026-12-21 09:52:03" },
 ];
 const HIST = [
-  { ts: "2026-12-20 18:11:09", eventId: "8821", table: "orders.order_item", ddl: "ALTER", evolved: true, evolvedAt: "2026-12-20 18:11:20", sql: "ALTER TABLE order_item ADD COLUMN coupon_id bigint", commentSync: "未同步", note: "{comment_sync_note}", binlog: "mysql-bin.000144:81920", ods: "starhub.cdc.order_item_mysql_sg_a", appliedOds: true, appliedDwd: false, lastEvolved: "2026-12-20 18:12:00" },
-  { ts: "2026-12-18 04:02:00", eventId: "9104", table: "pay.txn", ddl: "CREATE", evolved: true, evolvedAt: "2026-12-18 04:02:11", sql: "CREATE TABLE txn (...)", commentSync: "已同步", note: "—", binlog: "mysql-bin.000150:128", ods: "starhub.cdc.txn_mysql_sg_a", appliedOds: true, appliedDwd: true, lastEvolved: "2026-12-18 04:03:00" },
-  { ts: "2026-12-21 09:10:00", eventId: "9201", table: "orders.order_item", ddl: "ALTER", evolved: false, evolvedAt: "", sql: "ALTER TABLE order_item ADD COLUMN ext_json json", commentSync: "未同步", note: "—", binlog: "mysql-bin.000151:64", ods: "starhub.cdc.order_item_mysql_sg_a", appliedOds: false, appliedDwd: false, lastEvolved: "" },
+  { ts: "2026-12-20 18:11:09", eventId: "8821", table: "orders.order_item", ddl: "ALTER", evolved: true, evolvedAt: "2026-12-20 18:11:20", sql: "ALTER TABLE order_item ADD COLUMN coupon_id bigint", commentSync: "未同步", note: "{comment_sync_note}", binlog: "mysql-bin.000144:81920", ods: "starhub.cdc.ods_orders__order_item_mysql_sg_a_hi", appliedOds: true, appliedDwd: false, lastEvolved: "2026-12-20 18:12:00" },
+  { ts: "2026-12-18 04:02:00", eventId: "9104", table: "pay.txn", ddl: "CREATE", evolved: true, evolvedAt: "2026-12-18 04:02:11", sql: "CREATE TABLE txn (...)", commentSync: "已同步", note: "—", binlog: "mysql-bin.000150:128", ods: "starhub.cdc.ods_pay__txn_mysql_sg_a_hi", appliedOds: true, appliedDwd: true, lastEvolved: "2026-12-18 04:03:00" },
+  { ts: "2026-12-21 09:10:00", eventId: "9201", table: "orders.order_item", ddl: "ALTER", evolved: false, evolvedAt: "", sql: "ALTER TABLE order_item ADD COLUMN ext_json json", commentSync: "未同步", note: "—", binlog: "mysql-bin.000151:64", ods: "starhub.cdc.ods_orders__order_item_mysql_sg_a_hi", appliedOds: false, appliedDwd: false, lastEvolved: "" },
 ];
 
 const S = {
-  user: null, page: "console", loginLocal: null,
+  user: null, page: "console", loginLocal: null, consoleTab: "volume",
   jobId: "", detailTab: "overview", connName: "", runKey: "",
   srcTab: "mysql", connTab: "all", readyTab: "table", offTab: "kafka", histTab: "src", histLayer: "binlog", histFrom: "", diffFrom: "sch-wh", tech: false,
   moreJob: false, createType: "cdc", pick: [], modes: {}, enableId: "", tbQ: "", tablePick: [], dwdQ: "", mgJob: "", dwdPick: [], dwdCfg: {}, mgOds: {}, whTab: "binlog",
@@ -425,7 +453,8 @@ const S = {
   formCols: [], jdbcWhereOk: false, sqlOk: false, pathParsed: false,
   fJob: { q: "", type: "", src: "", run: "", miss: false },
   fReady: { type: "", status: "", job: "", inst: "", schema: "", table: "", land: "", fromDate: "2026-12-21", fromHour: "10", toDate: "2026-12-21", toHour: "10" },
-  fRun: { state: "", kind: "", fromDate: "2026-12-21", fromHour: "10", toDate: "2026-12-21", toHour: "10" },
+  fRun: { state: "", kind: "", type: "", job: "", dag: "", fromDate: "2026-12-21", fromHour: "10", toDate: "2026-12-21", toHour: "10" },
+  fLoad: { type: "", job: "", inst: "", schema: "", table: "", layer: "", status: "", fromDate: "2026-12-21", fromHour: "10", toDate: "2026-12-21", toHour: "11" },
   fAlert: { level: "" },
   fAudit: { action: "", target: "" },
   fAppr: "pending",
@@ -441,6 +470,7 @@ const S = {
   fWhCdcQ: { inst: "mysql_sg_a", schema: "orders", table: "", mode: "" },
   fWhBin: { inst: "mysql_sg_a", schema: "orders", table: "" },
   fWhBinQ: { inst: "mysql_sg_a", schema: "orders", table: "" },
+  fVol: { type: "", inst: "", schema: "", table: "", job: "", fromDate: "2026-12-15", toDate: "2026-12-21" },
 };
 
 function toast(msg) {
@@ -551,6 +581,30 @@ function hourLabel(h) {
   if (!h || h.length !== 10) return h || "—";
   return `${h.slice(0,4)}-${h.slice(4,6)}-${h.slice(6,8)} ${h.slice(8,10)}:00–${String(Number(h.slice(8,10))+1).padStart(2,"0")}:00`;
 }
+function offRoleLabel(role) {
+  if (role === "source_init") return "初始化";
+  if (role === "source") return "增量";
+  return role || "—";
+}
+function offBytes(bytes) {
+  if (bytes === null || bytes === undefined) return "—";
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KiB`;
+  if (bytes < 1024 * 1024 * 1024) return `${(bytes / 1024 / 1024).toFixed(1)} MiB`;
+  return `${(bytes / 1024 / 1024 / 1024).toFixed(2)} GiB`;
+}
+function offEpoch(tsSec) {
+  if (!tsSec || tsSec <= 0) return "—";
+  const d = new Date(tsSec * 1000);
+  if (Number.isNaN(d.getTime())) return "—";
+  const p = n => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${p(d.getMonth()+1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`;
+}
+function offBinlogStatus(r) {
+  if (r.role === "source_init") return r.snap ? ["初始化中", "st-warn"] : ["已完成", "st-ok"];
+  if (r.snap) return ["快照中", "st-warn"];
+  return r.caught ? ["已追上", "st-ok"] : ["追赶中", "st-warn"];
+}
 function jobOf(id) { return JOBS.find(j => j.id === id); }
 function lastRunOf(jobId, kind) { return RUNS.find(r => r.job === jobId && r.kind === kind); }
 function jdbcExtractKind(j) { return "ods_load"; }
@@ -623,7 +677,7 @@ function render() {
   const map = {
     console: pageConsole, jobs: pageJobs, "job-detail": pageJobDetail, sources: pageSources,
     connectors: pageConns, "conn-detail": pageConnDetail, readiness: pageReady, offsets: pageOff,
-    runs: pageRuns, "run-detail": pageRunDetail, alerts: pageAlerts,
+    runs: pageRuns, "run-detail": pageRunDetail, loads: pageLoads, alerts: pageAlerts,
     "sch-mysql": pageSchMysql, "sch-wh": pageSchWh, "sch-diff": pageDiff, "sch-hist": pageHist,
     sqlEngine: pageSqlEngine,
     templates: pageTpl, "tpl-detail": pageTplDetail, approvals: pageApprovals, roleAccess: pageRoleAccess,
@@ -647,7 +701,7 @@ function onJobTypeChange(type) {
 }
 function pageJobs() {
   let rows = JOBS.slice();
-  if (S.fJob.q) rows = rows.filter(j => (j.name + " " + j.obj).toLowerCase().includes(S.fJob.q.toLowerCase()));
+  if (S.fJob.q) rows = rows.filter(j => (j.name + " " + j.obj + " " + (j.table||"") + " " + (j.inst||"") + " " + (j.schema||"") + " " + (j.sourceName||"") + " " + (j.sourceRegion||"")).toLowerCase().includes(S.fJob.q.toLowerCase()));
   if (S.fJob.type) rows = rows.filter(j => j.type === S.fJob.type);
   if (S.fJob.src) rows = rows.filter(j => j.inst === S.fJob.src || j.sourceRegion === S.fJob.src || j.source === S.fJob.src);
   if (S.fJob.run) rows = rows.filter(j => j.run === S.fJob.run);
@@ -655,7 +709,7 @@ function pageJobs() {
   const srcOpts = jobSrcOptions(S.fJob.type);
   return head("接入", "接入任务", `<button class="btn primary" onclick="openCreate()">新建接入</button>`) +
     `<div class="filters">
-      <div class="f"><span>关键词</span><input id="jq" placeholder="任务名 / 对象" value="${S.fJob.q}" /></div>
+      <div class="f"><span>关键词</span><input id="jq" placeholder="任务名 / 表名 / instance / schema / source_name / 源 region" value="${S.fJob.q}" /></div>
       <div class="f"><span>类型</span><select id="jt" onchange="onJobTypeChange(this.value)"><option value="">全部</option>${["cdc","jdbc","api"].map(t=>`<option value="${t}" ${S.fJob.type===t?"selected":""}>${typeLabel(t)}</option>`).join("")}</select></div>
       <div class="f"><span>数据源</span><select id="js"><option value="">全部</option>${srcOpts.map(n=>`<option value="${n}" ${S.fJob.src===n?"selected":""}>${n}</option>`).join("")}</select></div>
       <div class="f"><span>运行状态</span><select id="jr"><option value="">全部</option>${["待审批","已驳回","运行中","部分运行","状态不一致","失败","已暂停","已停止","已停用","已登记"].map(t=>`<option ${S.fJob.run===t?"selected":""}>${t}</option>`).join("")}</select></div>
@@ -703,6 +757,9 @@ function applyReadyF() {
 function applyRunF() {
   S.fRun.kind = (document.getElementById("runKind") || {}).value || "";
   S.fRun.state = (document.getElementById("runState") || {}).value || "";
+  S.fRun.type = (document.getElementById("runType") || {}).value || "";
+  S.fRun.job = (document.getElementById("runJob") || {}).value || "";
+  S.fRun.dag = ((document.getElementById("runDag") || {}).value || "").trim();
   render();
 }
 function onWhTypeChange(type) {
@@ -837,7 +894,7 @@ function pipeline(j) {
       connCls = "st-warn";
     }
     steps.push(["Connector", connLab, connCls]);
-    steps.push(["enabled 表", String(j.n || 0), ""]);
+    steps.push(["Enabled 表", String(j.n || 0), ""]);
   }
   if (j.type === "jdbc") {
     const ex = RUNS.find(r => r.job === j.id && r.kind === jdbcExtractKind(j));
@@ -894,10 +951,10 @@ function pageJobDetail() {
     </tbody></table>`,
     ready: j.type === "cdc" ? cdcReadyTable(CDC_READY.filter(r => r.job === j.id)) : doneTable(DONES.filter(d => d.job === j.id)),
     dwd: dwdTab(j),
-    sched: `<div class="cards"><div class="card"><div class="v">${j.s3Source||"—"}</div><div class="l">S3 源</div></div>
+    sched: `<div class="cards"><div class="card"><div class="v">${j.s3Source||s3Readonly()}</div><div class="l">存储 Bucket</div></div>
       <div class="card"><div class="v">${j.freq||"hourly"}</div><div class="l">调度频率</div></div>
       <div class="card"><div class="v">${j.runAt||"—"}</div><div class="l">运行时间</div></div>
-      <div class="card"><div class="v">${pkFmt(j.freq)}</div><div class="l">partition_key</div></div></div>` + retryTable(j) + `<p class="hint">查看运行与补数请打开 Airflow。</p>` + dagTable(j),
+      <div class="card"><div class="v">${pkFmt(j.freq)}</div><div class="l">partition_key</div></div></div>` + retryTable(j) + `<p class="hint">查看运行与补数请打开 Airflow。<a onclick="goLoads(${j.type==="cdc"?`{type:'cdc',inst:'${j.inst}',schema:'${j.schema}'}`:`{type:'${j.type}',job:'${j.id}'}`})">查看加载记录</a></p>` + dagTable(j),
     schema: j.type === "cdc"
       ? `<p><button class="btn" onclick="S.fSch={inst:'${j.inst}',schema:'${j.schema}',table:'',q:''};S.fSchQ={inst:'${j.inst}',schema:'${j.schema}',table:'',q:''};go('sch-mysql')">源表清单</button>
       <button class="btn" onclick="S.histFrom='job-detail';S.fHist={inst:'${j.inst}',schema:'${j.schema}',table:'',ddl:'',evolved:'',appliedOnly:true};S.fHistQ={inst:'${j.inst}',schema:'${j.schema}',table:'',ddl:'',evolved:'',appliedOnly:true};go('sch-hist')">变更历史</button></p>`
@@ -1010,43 +1067,162 @@ function queueTable() {
   </tbody></table>`;
 }
 
+function goJobsByType(type) {
+  S.fJob = { q: "", type: type || "", src: "", run: "", miss: false };
+  go("jobs");
+}
+function runBucket(states) {
+  const b = { success: 0, failed: 0, running: 0, idle: 0 };
+  states.forEach(s => {
+    if (s === "success") b.success += 1;
+    else if (s === "failed") b.failed += 1;
+    else if (s === "running" || s === "queued") b.running += 1;
+    else b.idle += 1;
+  });
+  return b;
+}
+function metricLine(b) {
+  return `成功 <b>${b.success}</b> · 失败 <b class="${b.failed?"st-warn":""}">${b.failed}</b> · 运行中 <b class="${b.running?"st-info":""}">${b.running}</b> · 未运行 <b>${b.idle}</b>`;
+}
+function jobPrevKey(j) { return pkOf(j.freq || "hourly"); }
+function jobLoadKinds(j) { return j.type === "cdc" ? ["binlog_load", "ods_load"] : ["ods_load"]; }
+function jobDagKinds(j) { return j.type === "cdc" ? ["schema_load", "binlog_load", "ods_load"] : ["ods_load"]; }
+function runsOfJob(j, kinds) {
+  const key = jobPrevKey(j);
+  return RUNS.filter(r => r.job === j.id && kinds.includes(r.kind) && (r.hour === key || r.pk === key || (!r.pk && j.freq === "hourly" && r.hour === HOUR)));
+}
+function layerStates(j, kinds) {
+  const runs = runsOfJob(j, kinds);
+  if (!runs.length) return ["idle"];
+  return runs.map(r => r.state);
+}
+function prevCycleTitle() { return hourLabel(HOUR); }
+function volJobs() {
+  const t = S.fVol.type;
+  return JOBS.filter(j => j.enabled && (!t || j.type === t));
+}
+function onVolTypeChange(type) {
+  S.fVol.type = type;
+  S.fVol.inst = ""; S.fVol.schema = ""; S.fVol.table = ""; S.fVol.job = "";
+  render();
+}
+function volumeChartPanel() {
+  const f = S.fVol;
+  const jobs = volJobs().filter(j => {
+    if (f.job && j.id !== f.job) return false;
+    if (f.inst && j.inst !== f.inst && j.sourceRegion !== f.inst) return false;
+    if (f.schema && j.schema !== f.schema) return false;
+    if (f.table && j.table !== f.table && !(TBL[j.obj] || []).some(t => t.name === f.table && t.on)) return false;
+    return true;
+  });
+  let hint = "全局";
+  if (f.table) hint = f.table;
+  else if (f.job) hint = (jobOf(f.job) || {}).name || f.job;
+  else if (f.schema) hint = (f.inst || "") + "." + f.schema;
+  else if (f.inst) hint = f.inst;
+  else if (f.type) hint = typeLabel(f.type);
+  const totalN = jobs.length ? (f.table ? 88.8 : f.schema || f.job ? 1800.4 : f.inst ? 12400 : f.type === "cdc" ? 16200 : f.type ? 860 : 19000) : 0;
+  const total = totalN >= 10000 ? (totalN / 10000).toFixed(1) + "亿" : totalN >= 1 ? totalN + "万" : "0";
+  const yLabs = (f.table || f.schema || f.job) ? ["0", "50万", "100万"] : ["0", "5000万", "1亿"];
+  const W = 1000, H = 320, L = 56, R = 20, T = 16, B = 36;
+  const innerW = W - L - R, innerH = H - T - B;
+  const ys = jobs.length ? [0.82, 0.38, 0.96, 0.22, 0.09, 0.06, 0.05] : [0, 0, 0, 0, 0, 0, 0];
+  const pts = ys.map((p, i) => [L + (i / (ys.length - 1)) * innerW, T + innerH * (1 - p)]);
+  const line = pts.map((p, i) => (i ? "L" : "M") + p[0].toFixed(1) + "," + p[1].toFixed(1)).join(" ");
+  const last = pts[pts.length - 1], first = pts[0];
+  const area = line + " L" + last[0].toFixed(1) + "," + (T + innerH) + " L" + first[0].toFixed(1) + "," + (T + innerH) + " Z";
+  const yTick = [0, 0.5, 1].map((r, i) => {
+    const y = T + innerH * (1 - r);
+    return `<line x1="${L}" x2="${W - R}" y1="${y}" y2="${y}" stroke="#f0f0f0" stroke-width="1" vector-effect="non-scaling-stroke"/>
+      <text x="${L - 6}" y="${y + 4}" text-anchor="end" fill="#8c8c8c" font-size="10">${yLabs[i]}</text>`;
+  }).join("");
+  const xLabs = ["12-15", "12-16", "12-17", "12-18", "12-19", "12-20", "12-21"];
+  const xTick = xLabs.map((lab, i) => {
+    const x = L + (i / (xLabs.length - 1)) * innerW;
+    return `<text x="${x}" y="${H - 8}" text-anchor="middle" fill="#8c8c8c" font-size="10">${lab}</text>`;
+  }).join("");
+  const type = f.type;
+  let extra = "";
+  if (type === "cdc") {
+    extra = `<div class="f"><span>实例</span><select onchange="S.fVol.inst=this.value;S.fVol.schema='';S.fVol.table='';render()"><option value="">全部实例</option>${INST.map(i=>`<option value="${i.name}" ${f.inst===i.name?"selected":""}>${i.name}</option>`).join("")}</select></div>
+      <div class="f"><span>库</span><select onchange="S.fVol.schema=this.value;S.fVol.table='';render()"><option value="">全部库</option>${(f.inst?(SRC_DBS[f.inst]||[]):[]).map(s=>`<option ${f.schema===s?"selected":""}>${s}</option>`).join("")}</select></div>
+      <div class="f"><span>表</span><select onchange="S.fVol.table=this.value;render()"><option value="">全部表</option>${((TBL[(f.inst||"")+"."+(f.schema||"")]||[]).filter(t=>t.on).map(t=>t.name)).map(n=>`<option ${f.table===n?"selected":""}>${n}</option>`).join("")}</select></div>`;
+  } else if (type === "jdbc") {
+    extra = `<div class="f"><span>源 region</span><select onchange="S.fVol.inst=this.value;S.fVol.job='';render()"><option value="">全部</option>${JDBC.filter(i=>i.region!==REGION).map(i=>`<option value="${i.region}" ${f.inst===i.region?"selected":""}>${i.region}</option>`).join("")}</select></div>
+      <div class="f"><span>任务</span><select onchange="S.fVol.job=this.value;render()"><option value="">全部任务</option>${JOBS.filter(j=>j.enabled&&j.type==="jdbc"&&(!f.inst||j.sourceRegion===f.inst)).map(j=>`<option value="${j.id}" ${f.job===j.id?"selected":""}>${j.name}</option>`).join("")}</select></div>`;
+  } else if (type === "api") {
+    extra = `<div class="f"><span>任务</span><select onchange="S.fVol.job=this.value;render()"><option value="">全部任务</option>${JOBS.filter(j=>j.enabled&&j.type==="api").map(j=>`<option value="${j.id}" ${f.job===j.id?"selected":""}>${j.name}</option>`).join("")}</select></div>`;
+  }
+  return `<div class="panel">
+    <h3>接入数据量<span class="t2">${hint} · 合计 ${jobs.length ? total : "0"} 行</span></h3>
+    <div class="filters">
+      <div class="f"><span>时间范围</span><div style="display:flex;gap:6px;align-items:center">
+        <input type="date" value="${f.fromDate}" onchange="S.fVol.fromDate=this.value;render()" />
+        <span class="t2">—</span>
+        <input type="date" value="${f.toDate}" onchange="S.fVol.toDate=this.value;render()" />
+      </div></div>
+      <div class="f"><span>接入任务类型</span><select onchange="onVolTypeChange(this.value)"><option value="">全部</option>${["cdc","jdbc","api"].map(t=>`<option value="${t}" ${type===t?"selected":""}>${typeLabel(t)}</option>`).join("")}</select></div>
+      ${extra}
+    </div>
+    ${jobs.length ? `<div class="vol-wrap"><svg class="vol-svg" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none">${yTick}<path d="${area}" fill="rgba(31,122,77,.12)"/><path d="${line}" fill="none" stroke="#1f7a4d" stroke-width="1.8" vector-effect="non-scaling-stroke"/>${xTick}</svg></div>` : `<div class="st-muted">暂无接入数据量</div>`}
+  </div>`;
+}
+function cdcMetricCell(b, n) {
+  const total = b.success + b.failed;
+  return `<div class="mcell">ok <b>${b.success}</b> · failed <b class="${b.failed?"st-warn":""}">${b.failed}</b> · skipped <b>0</b> · total <b>${total}</b> · enabled <b>${n}</b></div>`;
+}
+function cdcHourStatusPanel() {
+  const rows = JOBS.filter(j => j.enabled && j.type === "cdc");
+  return `<div class="panel">
+    <table><thead><tr><th>实例.库</th><th>ODS（Binlog）</th><th>ODS（数仓）</th></tr></thead><tbody>
+    ${rows.map(j => {
+      const bin = runBucket(layerStates(j, ["binlog_load"]));
+      const ods = runBucket(layerStates(j, ["ods_load"]));
+      return `<tr><td class="t1">${j.name}</td><td>${cdcMetricCell(bin, j.n||0)}</td><td>${cdcMetricCell(ods, j.ods||0)}</td></tr>`;
+    }).join("") || `<tr><td colspan="3" class="st-muted">无数据</td></tr>`}
+    </tbody></table></div>`;
+}
 function pageConsole() {
   const enabled = JOBS.filter(j => j.enabled);
-  const doneOk = enabled.filter(j => j.done === "valid" || j.done === "empty_valid").length;
   const failRuns = RUNS.filter(r => r.state === "failed");
   const failConn = CONNS.filter(c => c.run === "FAILED" || c.run === "PAUSED" || c.run === "STOPPED");
   const miss = MOCK_MINUTES_AFTER_HOUR >= DONE_ALERT_GRACE_MINUTES ? enabled.filter(j => j.done === "missing" || j.done === "invalid") : [];
+  const land = { ready: 0, empty: 0, missing: 0, waiting: 0, invalid: 0 };
+  enabled.forEach(j => {
+    if (j.done === "valid") land.ready += 1;
+    else if (j.done === "empty_valid") land.empty += 1;
+    else if (j.done === "missing") land.missing += 1;
+    else if (j.done === "waiting") land.waiting += 1;
+    else if (j.done === "invalid") land.invalid += 1;
+  });
+  const odsB = runBucket(enabled.flatMap(j => layerStates(j, jobLoadKinds(j))));
+  const dagB = runBucket(enabled.flatMap(j => layerStates(j, jobDagKinds(j))));
+  const tab = S.consoleTab === "cdc" ? "cdc" : "volume";
+  const tabs = [["volume","接入数据量"],["cdc","上一小时 CDC 任务状态"]];
+  const tabBody = tab === "cdc" ? cdcHourStatusPanel() : volumeChartPanel();
   return head("接入", "控制台", `<button class="btn" onclick="toast('已刷新快照')">刷新</button><button class="btn primary" onclick="openCreate()">新建接入</button>`) +
-    `<div class="cards">
-      <div class="card"><div class="v">${enabled.length}</div><div class="l">接入任务 · CDC 同步 ${enabled.filter(j=>j.type==="cdc").length} / 湖仓同步 ${enabled.filter(j=>j.type==="jdbc").length} / 二三方采集 ${enabled.filter(j=>j.type==="api").length}</div></div>
-      <div class="card"><div class="v ${doneOk===enabled.length?"st-ok":"st-info"}">${doneOk}/${enabled.length}</div><div class="l">上一分区业务 done</div></div>
-      <div class="card"><div class="v">${RUNS.filter(r=>(r.kind==="ods_load"||r.kind==="binlog_load")&&r.state==="success").length}</div><div class="l">上一分区 ODS 成功</div></div>
-      <div class="card"><div class="v ${failRuns.length?"st-warn":"st-ok"}">${failRuns.length}</div><div class="l">失败 DAG</div></div>
+    `<div class="cards cards-2">
+      <div class="card">
+        <h3><a onclick="goJobsByType('')">接入任务</a><span class="t2">${JOBS.length}</span></h3>
+        ${["cdc","jdbc","api"].map(t => `<a class="type-row" onclick="goJobsByType('${t}')"><span>${typeLabel(t)}</span><b>${JOBS.filter(j=>j.type===t).length}</b></a>`).join("")}
+      </div>
+      <div class="card">
+        <h3>上一周期统计<span class="t2">${prevCycleTitle()}</span></h3>
+        <div class="stat-grid">
+          <div class="g"><div class="n"><a onclick="go('readiness')">落地就绪</a></div><div class="brk">就绪 <b>${land.ready}</b> · 空分区 <b>${land.empty}</b> · 缺失 <b class="${land.missing?"st-warn":""}">${land.missing}</b> · 等待中 <b class="${land.waiting?"st-info":""}">${land.waiting}</b>${land.invalid?` · 异常 <b class="st-warn">${land.invalid}</b>`:""}</div></div>
+          <div class="g"><div class="n"><a onclick="go('runs')">ODS 加载</a></div><div class="brk">${metricLine(odsB)}</div></div>
+          <div class="g"><div class="n"><a onclick="go('runs')">DAG 汇总</a></div><div class="brk">${metricLine(dagB)}</div></div>
+        </div>
+      </div>
     </div>
-    <div class="two">
-      <div class="panel"><h3>失败与告警</h3><table><thead><tr><th>对象</th><th>原因</th><th class="ops"></th></tr></thead><tbody>
-        ${failConn.map(c=>`<tr><td><div class="t1">${c.name}</div><div class="t2">${c.role}</div></td><td class="st-warn">${c.error||c.run}</td><td><a onclick="openConn('${c.name}')">详情</a></td></tr>`).join("")}
-        ${miss.map(j=>`<tr><td><div class="t1">${j.name}</div><div class="t2">${typeLabel(j.type)}</div></td><td class="st-warn">${doneMeta(j.done)[0]}</td><td><a onclick="openJob('${j.id}','ready')">详情</a></td></tr>`).join("")}
-        ${failRuns.map(r=>`<tr><td><div class="t1">${r.dag}</div><div class="t2">${runTaskName(r)}</div></td><td class="st-warn">DagRun 失败</td><td><a onclick="openRun('${r.dag}','${r.run}')">详情</a></td></tr>`).join("")}
-      </tbody></table></div>
-      <div class="panel"><h3>接入任务</h3><table><thead><tr><th>任务</th><th>类型</th><th>上一分区落地</th><th>ODS</th><th class="ops"></th></tr></thead><tbody>
-        ${JOBS.map(j=>`<tr><td><div class="t1">${j.name}</div>${j.enabled?"":`<div class="t2">已停用</div>`}</td><td>${typeLabel(j.type)}</td><td class="${doneMeta(j.done)[1]}">${doneMeta(j.done)[0]}</td><td>${j.ods||"—"}</td><td class="ops"><a onclick="openJob('${j.id}')">详情</a></td></tr>`).join("")}
-      </tbody></table></div>
-    </div>
-    <div class="panel"><h3>上一分区接入汇总</h3>
-      <table><thead><tr><th>任务</th><th>抽取</th><th>业务 done</th><th>Schema done</th><th>ODS</th></tr></thead><tbody>
-      ${enabled.map(j => {
-        const ex = RUNS.find(r => r.job===j.id && r.kind===jdbcExtractKind(j));
-        const ods = RUNS.find(r => r.job===j.id && r.kind===loadKindOf(j.type));
-        const sd = j.type==="cdc" ? SCHEMA_DONES.find(x => x.inst===j.inst) : null;
-        return `<tr><td class="t1">${j.name}</td>
-          <td>${j.type==="jdbc"?(ex?runMeta(ex.state)[0]:"—"):"—"}</td>
-          <td class="${doneMeta(j.done)[1]}">${doneMeta(j.done)[0]}</td>
-          <td>${sd?doneMeta(sd.status)[0]:"—"}</td>
-          <td>${ods?runMeta(ods.state)[0]:"—"}</td></tr>`;
-      }).join("")}
-      </tbody></table>
-    </div>`;
+    <div class="panel"><h3>失败与告警</h3><table><thead><tr><th>对象</th><th>原因</th><th class="ops"></th></tr></thead><tbody>
+      ${failConn.map(c=>`<tr><td><div class="t1">${c.name}</div><div class="t2">${c.role}</div></td><td class="st-warn">${c.error||c.run}</td><td><a onclick="openConn('${c.name}')">详情</a></td></tr>`).join("")}
+      ${miss.map(j=>`<tr><td><div class="t1">${j.name}</div><div class="t2">${typeLabel(j.type)}</div></td><td class="st-warn">${doneMeta(j.done)[0]}</td><td><a onclick="openJob('${j.id}','ready')">详情</a></td></tr>`).join("")}
+      ${failRuns.map(r=>`<tr><td><div class="t1">${r.dag}</div><div class="t2">${runTaskName(r)}</div></td><td class="st-warn">DagRun 失败</td><td><a onclick="openRun('${r.dag}','${r.run}')">详情</a></td></tr>`).join("")}
+      ${!(failConn.length||miss.length||failRuns.length)?`<tr><td colspan="3" class="st-ok">全部正常</td></tr>`:""}
+    </tbody></table></div>
+    <div class="tabs">${tabs.map(([id,lab])=>`<button class="tab ${tab===id?"on":""}" onclick="S.consoleTab='${id}';render()">${lab}</button>`).join("")}</div>
+    ${tabBody}`;
 }
 
 function s3Readonly() { const s = S3SRC[0]; return s ? `${s.name} · ${s.region} · ${s.bucket}` : "本区 S3 源未配置"; }
@@ -1167,7 +1343,7 @@ function dwdTab(j) {
   const all = dwdOf(j.id);
   const rows = all.filter(r => !q || (r.table + " ods_cdc_" + j.schema + "__" + r.table + "_" + j.inst + "_" + r.mode).toLowerCase().includes(q));
   return `<div class="toolbar"><input id="dwdTabQ" value="${S.dwdQ||""}" placeholder="搜索源表名或 ODS 表名" oninput="S.dwdQ=this.value;clearTimeout(dwdTab._t);dwdTab._t=setTimeout(render,300)" /><span class="hint">匹配 ${rows.length} / 共 ${all.length} 条配置</span><button class="btn primary" onclick="openDwdCreate('${j.id}')">新建 ODS（数仓）</button></div>
-    <table><thead><tr><th>源表</th><th>模式</th><th>schema</th><th>主键</th><th>跟踪列</th><th>分区保留</th><th>启用</th><th>最近 evolve</th><th>更新</th><th>cdc_ods_load</th><th class="ops">操作</th></tr></thead><tbody>
+    <table><thead><tr><th>源表</th><th>模式</th><th>schema</th><th>主键</th><th>跟踪列</th><th>分区保留</th><th>启用</th><th>最近 evolve</th><th>更新</th><th>数仓 DAG</th><th class="ops">操作</th></tr></thead><tbody>
     ${rows.map(r => `<tr><td class="mono">${r.table}<div class="t2">${j.inst}.${j.schema}</div></td><td class="mono">${r.mode}</td><td class="mono">${r.db||ODS_SCHEMA}</td><td class="mono">${r.pk}</td><td>${r.track||"—"}</td><td>${r.live||"—"}</td>
       <td>${r.enabled===false?'<span class="tag">停用</span>':'<span class="tag ok">启用</span>'}</td><td>${r.evolved||"从未"}</td><td>${r.updated||"—"}<div class="t2">${r.updatedBy||"—"}</div></td><td class="mono">${r.dag}</td>
       <td class="ops"><a onclick="openDwdEdit('${j.id}','${r.table}','${r.mode}')">编辑</a><a onclick="confirmDelDwd('${j.id}','${r.table}','${r.mode}')">删除</a></td></tr>`).join("") || `<tr><td colspan="11" class="st-muted">${all.length?"未找到匹配的表，请调整或清空搜索条件":`无 ODS（数仓）配置。<a onclick="openDwdCreate('${j.id}')">新建 ODS（数仓）</a>`}</td></tr>`}
@@ -1331,7 +1507,7 @@ function doneTable(rows) {
   </tbody></table>`;
 }
 function cdcReadyTable(rows) {
-  return `<table><thead><tr><th>表</th><th>⓪</th><th>①</th><th>② quiet</th><th>落地就绪</th><th>ODS（binlog）</th><th>检查</th><th class="ops">操作</th></tr></thead><tbody>
+  return `<table><thead><tr><th>表</th><th>⓪</th><th>①</th><th>② quiet</th><th>落地就绪</th><th>ODS（binlog）</th><th>检查次数</th><th class="ops">操作</th></tr></thead><tbody>
     ${rows.map(r => { const [lab, cls] = doneMeta(r.done); return `<tr>
       <td><div class="t1">${r.k}</div><div class="t2">hr=${r.hour} · ${hourLabel(r.hour)}</div></td>
       <td class="${r.c0?"st-ok":"st-warn"}">${r.c0?"通过":"未过"}</td>
@@ -1365,7 +1541,7 @@ function pageReady() {
       </div>
       <div class="cards"><div class="card"><div class="v">${rows.length}</div><div class="l">实例数</div></div>
         <div class="card"><div class="v">${rows.filter(x=>x.done==="valid"||x.done==="empty_valid").length} / ${rows.length}</div><div class="l">落地就绪</div></div></div>
-      <table><thead><tr><th>实例</th><th>⓪</th><th>①</th><th>② quiet</th><th>Schema 就绪</th><th>落地就绪</th><th>检查</th><th class="ops">操作</th></tr></thead><tbody>
+      <table><thead><tr><th>实例</th><th>⓪</th><th>①</th><th>② quiet</th><th>Schema 就绪</th><th>落地就绪</th><th>检查次数</th><th class="ops">操作</th></tr></thead><tbody>
       ${rows.map(r => { const [lab, cls] = doneMeta(r.done); return `<tr>
         <td><div class="t1">${r.inst}</div><div class="t2">hr=${r.hour} · topic=cdc.${r.inst}</div></td>
         <td class="${r.c0?"st-ok":"st-warn"}">${r.c0?"通过":"未过"}</td>
@@ -1432,7 +1608,8 @@ function openDone(job, obj) {
       <div>total_bytes</div><div>${r.bytes}</div><div>completed_at</div><div>${r.at}</div>
       <div>etag</div><div class="mono">${r.etag}</div><div>校验</div><div>${r.msg}</div>
     </div>
-    <p><a onclick="closeDrawer();S.fRun={state:'',kind:''};go('runs')">查看调度运行</a></p></div>`);
+    <p><a onclick="closeDrawer();S.fRun={state:'',kind:''};go('runs')">查看调度运行</a>
+      <a onclick="closeDrawer();goLoads(${r.type==="cdc"?`{type:'cdc',inst:'${(r.obj||"").split(".")[0]}',schema:'${(r.obj||"").split(".")[1]||""}',table:'${(r.obj||"").split(".")[2]||""}'}`:`{type:'${r.type}',job:'${r.job}'}`})">查看加载记录</a></p></div>`);
 }
 function openSchemaDone(inst) {
   const r = SCHEMA_DONES.find(x => x.inst===inst);
@@ -1464,7 +1641,8 @@ function openCdcReady(k) {
         <div>check_count</div><div>${r.n||1}</div>
       </div>
       <p><a onclick="closeDrawer();go('offsets')">同表 CDC 消费延迟</a>
-        <a onclick="closeDrawer();S.fRun={state:'',kind:''};go('runs')">查看调度运行</a></p></div>`);
+        <a onclick="closeDrawer();S.fRun={state:'',kind:''};go('runs')">查看调度运行</a>
+        <a onclick="closeDrawer();goCdcLoads('${r.k}')">同表加载记录</a></p></div>`);
 }
 function openSchemaReady(inst) {
   const r = SCHEMA_READY.find(x => x.inst===inst);
@@ -1496,8 +1674,8 @@ function pageOff() {
       <div class="f"><span>实例 *</span><select id="oi" onchange="S.fOff.inst=this.value;render()"><option value="">请选择实例</option>${INST.map(i=>`<option value="${i.name}" ${S.fOff.inst===i.name?"selected":""}>${i.name}</option>`).join("")}</select></div>
       <button class="btn primary" onclick="S.fOff.inst=document.getElementById('oi').value;render()">查询</button>
     </div>` + (ready
-      ? `<table><thead><tr><th>实例</th><th>topic</th><th>partition_id</th><th>group_id</th><th>group_state</th><th>committed / high</th><th>lag</th><th>collect_ts</th></tr></thead><tbody>
-        ${SCHEMA_OFF.filter(r=>r.inst===S.fOff.inst).map(r=>`<tr><td>${r.inst}</td><td class="mono">${r.topic}</td><td>${r.part}</td><td class="mono">${r.group}</td><td>${r.state}</td><td>${r.committed} / ${r.high}</td><td class="${r.lag>0?"st-warn":"st-ok"}">${r.lag}</td><td>${r.ts}</td></tr>`).join("") || `<tr><td colspan="8" class="st-muted">无位点数据</td></tr>`}
+      ? `<table><thead><tr><th>实例</th><th>topic</th><th>p</th><th>group</th><th>state</th><th>committed / high</th><th>lag</th><th>collect_ts</th></tr></thead><tbody>
+        ${SCHEMA_OFF.filter(r=>r.inst===S.fOff.inst).map(r=>`<tr><td class="mono">${r.inst}</td><td class="mono">${r.topic}</td><td>${r.part}</td><td class="mono">${r.group}</td><td>${r.state}</td><td>${r.committed} / ${r.high}</td><td class="${r.lag>0?"st-warn":"st-ok"}">${r.lag}</td><td>${r.ts}</td></tr>`).join("") || `<tr><td colspan="8" class="st-muted">无位点数据</td></tr>`}
         </tbody></table>`
       : `<table><tbody><tr><td class="st-muted">请选择实例后点击查询（topic=cdc.{instance}）</td></tr></tbody></table>`);
   } else if (tab === "binlog") {
@@ -1509,8 +1687,8 @@ function pageOff() {
       <div class="f"><span>角色</span><select id="orole"><option value="">全部角色</option><option value="source" ${S.fOff.role==="source"?"selected":""}>source</option><option value="source_init" ${S.fOff.role==="source_init"?"selected":""}>source_init</option></select></div>
       <button class="btn primary" onclick="S.fOff.inst=document.getElementById('oi').value;S.fOff.schema=document.getElementById('os').value;S.fOff.role=document.getElementById('orole').value;render()">查询</button>
     </div>` + (ready
-      ? `<table><thead><tr><th>connector_name</th><th>connector_role</th><th>binlog_file</th><th>binlog_pos</th><th>ts_sec</th><th>snapshot_in_progress</th><th>master_file</th><th>master_pos</th><th>behind_bytes</th><th>caught_up</th><th>collect_ts</th></tr></thead><tbody>
-        ${rows.map(r=>`<tr><td class="mono">${r.name}</td><td>${r.role}</td><td class="mono">${r.file}</td><td>${r.pos}</td><td>${r.ts}</td><td>${r.snap?"是":"否"}</td><td class="mono">${r.master}</td><td>${r.mpos}</td><td class="${r.behind>0?"st-warn":""}">${r.role==="source_init"?"—":r.behind}</td><td class="${r.caught?"st-ok":"st-warn"}">${r.caught?"是":"否"}</td><td>${r.collect}</td></tr>`).join("") || `<tr><td colspan="10" class="st-muted">无位点数据</td></tr>`}
+      ? `<table><thead><tr><th>connector</th><th>角色</th><th>消费位点 (file:pos)</th><th>源库位点 (file:pos)</th><th>落后字节</th><th>事件时间</th><th>状态</th><th>collect_ts</th></tr></thead><tbody>
+        ${rows.map(r=>{ const [st, cls] = offBinlogStatus(r); return `<tr><td class="mono">${r.name}</td><td>${offRoleLabel(r.role)}</td><td class="mono">${r.file ?? "—"}:${r.pos ?? "—"}</td><td class="mono">${r.master ?? "—"}:${r.mpos ?? "—"}</td><td>${r.role==="source_init"?"—":offBytes(r.behind)}</td><td>${offEpoch(r.ts)}</td><td class="${cls}">${st}</td><td>${r.collect}</td></tr>`; }).join("") || `<tr><td colspan="8" class="st-muted">无位点数据</td></tr>`}
         </tbody></table>`
       : `<table><tbody><tr><td class="st-muted">请选择实例和库后点击查询</td></tr></tbody></table>`);
   } else {
@@ -1522,14 +1700,14 @@ function pageOff() {
       <div class="f"><span>表</span><select id="ot"><option value="">全部表</option>${tables.map(t=>`<option ${S.fOff.table===t?"selected":""}>${t}</option>`).join("")}</select></div>
       <button class="btn primary" onclick="S.fOff.inst=document.getElementById('oi').value;S.fOff.schema=document.getElementById('os').value;S.fOff.table=document.getElementById('ot').value;render()">查询</button>
     </div>` + (ready
-      ? `<table><thead><tr><th>topic</th><th>partition_id</th><th>group_id</th><th>group_state</th><th>committed_offset</th><th>low_watermark</th><th>high_watermark</th><th>lag</th><th>collect_ts</th></tr></thead><tbody>
-        ${rows.map(r=>`<tr><td class="mono">${r.topic}</td><td>${r.part}</td><td class="mono">${r.group}</td><td>${r.state}</td><td>${r.committed}</td><td>${r.low}</td><td>${r.high}</td><td class="${r.lag>0?"st-warn":"st-ok"}">${r.lag}</td><td>${r.ts}</td></tr>`).join("") || `<tr><td colspan="9" class="st-muted">无位点数据</td></tr>`}
+      ? `<table><thead><tr><th>topic</th><th>p</th><th>group</th><th>state</th><th>committed / high</th><th>lag</th><th>collect_ts</th></tr></thead><tbody>
+        ${rows.map(r=>`<tr><td class="mono">${r.topic}</td><td>${r.part}</td><td class="mono">${r.group}</td><td>${r.state ?? "—"}</td><td>${r.committed ?? "—"} / ${r.high ?? "—"}</td><td class="${r.lag>0?"st-warn":"st-ok"}">${r.lag ?? "—"}</td><td>${r.ts}</td></tr>`).join("") || `<tr><td colspan="7" class="st-muted">无位点数据</td></tr>`}
         </tbody></table>`
       : `<table><tbody><tr><td class="st-muted">请选择实例和库后点击查询</td></tr></tbody></table>`);
   }
   return head("运行", "CDC 消费延迟", `<button class="btn primary" onclick="toast('${collect}')">立即采集</button>`) +
     `<div class="tabs">
-      <button class="tab ${tab==="kafka"?"on":""}" onclick="S.offTab='kafka';render()">Kafka Offset</button>
+      <button class="tab ${tab==="kafka"?"on":""}" onclick="S.offTab='kafka';render()">Table Topic</button>
       <button class="tab ${tab==="schema"?"on":""}" onclick="S.offTab='schema';render()">Schema Topic</button>
       <button class="tab ${tab==="binlog"?"on":""}" onclick="S.offTab='binlog';render()">Binlog 消费</button>
     </div>` + body;
@@ -1588,15 +1766,113 @@ function pageRuns() {
   let rows = RUNS.slice();
   if (S.fRun.state) rows = rows.filter(r => r.state === S.fRun.state);
   if (S.fRun.kind) rows = rows.filter(r => r.kind === S.fRun.kind);
+  if (S.fRun.type) rows = rows.filter(r => ((jobOf(r.job) || {}).type) === S.fRun.type);
+  if (S.fRun.job) rows = rows.filter(r => r.job === S.fRun.job);
+  if (S.fRun.dag) rows = rows.filter(r => (r.dag || "").toLowerCase().includes(S.fRun.dag.toLowerCase()));
+  const jobs = JOBS.filter(j => !S.fRun.type || j.type === S.fRun.type);
   return head("运行", "调度运行") +
     `<div class="filters">${hourFilters(S.fRun)}
+      <div class="f"><span>接入类型</span><select id="runType" onchange="S.fRun.type=this.value;S.fRun.job='';render()"><option value="">全部</option>${["cdc","jdbc","api"].map(t=>`<option value="${t}" ${S.fRun.type===t?"selected":""}>${typeLabel(t)}</option>`).join("")}</select></div>
+      <div class="f"><span>任务</span><select id="runJob"><option value="">全部任务</option>${jobs.map(j=>`<option value="${j.id}" ${S.fRun.job===j.id?"selected":""}>${j.name}</option>`).join("")}</select></div>
+      <div class="f"><span>DAG</span><input id="runDag" value="${S.fRun.dag||""}" placeholder="dag_id" /></div>
       <div class="f"><span>类型</span><select id="runKind"><option value="">全部</option>${RUN_KINDS.map(k=>`<option value="${k}" ${S.fRun.kind===k?"selected":""}>${k}</option>`).join("")}</select></div>
       <div class="f"><span>状态</span><select id="runState"><option value="">全部</option>${["queued","running","success","failed"].map(s=>`<option value="${s}" ${S.fRun.state===s?"selected":""}>${runMeta(s)[0]}</option>`).join("")}</select></div>
-      <button class="btn ghost" onclick="S.fRun={state:'',kind:'',fromDate:'2026-12-21',fromHour:'10',toDate:'2026-12-21',toHour:'10'};render()">重置</button>
+      <button class="btn ghost" onclick="S.fRun={state:'',kind:'',type:'',job:'',dag:'',fromDate:'2026-12-21',fromHour:'10',toDate:'2026-12-21',toHour:'10'};render()">重置</button>
       <button class="btn primary" onclick="applyRunF()">查询</button>
     </div>${runTable(rows)}${pager(rows.length)}`;
 }
 function openRun(dag, run) { S.runKey = dag + "|" + run; go("run-detail"); }
+function stLoad(s) {
+  return { ok: ["ok", "st-ok"], failed: ["failed", "st-warn"], skipped: ["skipped", "st-muted"] }[s] || [s || "—", "st-muted"];
+}
+function loadLayerKey(r) {
+  if (r.type === "cdc" && r.layer === "binlog") return "binlog";
+  return "ods";
+}
+function loadLayerLabel(r) {
+  return loadLayerKey(r) === "binlog" ? "Binlog" : "ODS";
+}
+function partitionLabel(pk) {
+  return pk || "—";
+}
+function loadLayerOptions(type) {
+  if (type === "jdbc" || type === "api") return [["", "全部层"], ["ods", "ODS"]];
+  return [["", "全部层"], ["binlog", "Binlog"], ["ods", "ODS"]];
+}
+function blankLoadF() {
+  return { type: "", job: "", inst: "", schema: "", table: "", layer: "", status: "", fromDate: "2026-12-21", fromHour: "10", toDate: "2026-12-21", toHour: "11" };
+}
+function goLoads(patch) {
+  S.fLoad = Object.assign(blankLoadF(), patch || {});
+  go("loads");
+}
+function goCdcLoads(k) {
+  const parts = String(k || "").split(".");
+  const table = parts.pop() || "";
+  const schema = parts.pop() || "";
+  goLoads({ type: "cdc", inst: parts.join("."), schema, table });
+}
+function onLoadTypeChange(type) {
+  S.fLoad.type = type;
+  S.fLoad.job = "";
+  S.fLoad.inst = "";
+  S.fLoad.schema = "";
+  S.fLoad.table = "";
+  S.fLoad.layer = "";
+  render();
+}
+function applyLoadF() {
+  S.fLoad.job = (document.getElementById("ldJob") || {}).value || "";
+  S.fLoad.inst = (document.getElementById("ldInst") || {}).value || "";
+  S.fLoad.schema = (document.getElementById("ldSch") || {}).value || "";
+  S.fLoad.table = (document.getElementById("ldTbl") || {}).value || "";
+  S.fLoad.layer = (document.getElementById("ldLayer") || {}).value || "";
+  S.fLoad.status = (document.getElementById("ldStatus") || {}).value || "";
+  render();
+}
+function pageLoads() {
+  const f = S.fLoad;
+  let rows = LOADS.slice();
+  if (f.type) rows = rows.filter(r => r.type === f.type);
+  if (f.job) rows = rows.filter(r => r.job === f.job);
+  if (f.inst) rows = rows.filter(r => r.inst === f.inst);
+  if (f.schema) rows = rows.filter(r => r.schema === f.schema);
+  if (f.table) rows = rows.filter(r => r.table === f.table);
+  if (f.layer) rows = rows.filter(r => loadLayerKey(r) === f.layer);
+  if (f.status) rows = rows.filter(r => r.status === f.status);
+  const jobs = JOBS.filter(j => !f.type || j.type === f.type);
+  const schemas = f.inst ? (SRC_DBS[f.inst] || []) : [];
+  const tables = (f.inst && f.schema) ? ((TBL[f.inst + "." + f.schema] || SRC_TABLES[f.inst + "." + f.schema] || []).map(t => t.name)) : [];
+  const objectCell = r => {
+    if (r.type === "cdc") return `<div class="t1">${r.table}</div><div class="t2">${r.inst}.${r.schema}</div>`;
+    const job = jobOf(r.job) || {};
+    return `<div class="t1">${job.name || r.table}</div><div class="t2">${typeLabel(r.type)}</div>`;
+  };
+  return head("运行", "加载记录") +
+    `<div class="filters">${hourFilters(f)}
+      <div class="f"><span>接入任务类型</span><select onchange="onLoadTypeChange(this.value)">${[["","全部"],["cdc","CDC 同步"],["jdbc","湖仓同步"],["api","二三方采集"]].map(([v,l])=>`<option value="${v}" ${f.type===v?"selected":""}>${l}</option>`).join("")}</select></div>
+      ${f.type==="cdc"?`<div class="f"><span>实例</span><select id="ldInst"><option value="">全部实例</option>${INST.map(i=>`<option value="${i.name}" ${f.inst===i.name?"selected":""}>${i.name}</option>`).join("")}</select></div>
+        <div class="f"><span>库</span><select id="ldSch"><option value="">全部库</option>${schemas.map(s=>`<option value="${s}" ${f.schema===s?"selected":""}>${s}</option>`).join("")}</select></div>
+        <div class="f"><span>表</span><select id="ldTbl"><option value="">全部表</option>${tables.map(t=>`<option value="${t}" ${f.table===t?"selected":""}>${t}</option>`).join("")}</select></div>`
+        :`<div class="f"><span>任务</span><select id="ldJob"><option value="">全部任务</option>${jobs.map(j=>`<option value="${j.id}" ${f.job===j.id?"selected":""}>${j.name}</option>`).join("")}</select></div>`}
+      <div class="f"><span>层</span><select id="ldLayer">${loadLayerOptions(f.type).map(([v,l])=>`<option value="${v}" ${f.layer===v?"selected":""}>${l}</option>`).join("")}</select></div>
+      <div class="f"><span>状态</span><select id="ldStatus">${[["","全部"],["ok","ok"],["failed","failed"],["skipped","skipped"]].map(([v,l])=>`<option value="${v}" ${f.status===v?"selected":""}>${l}</option>`).join("")}</select></div>
+      <button class="btn ghost" onclick="S.fLoad=blankLoadF();render()">重置</button>
+      <button class="btn primary" onclick="applyLoadF()">查询</button>
+    </div>
+    <table><thead><tr><th>对象</th><th>接入类型</th><th>层</th><th>分区</th><th>状态</th><th>行数</th><th>写入</th><th class="ops">操作</th></tr></thead><tbody>
+      ${rows.map(r => { const [lab,cls]=stLoad(r.status); return `<tr>
+        <td>${objectCell(r)}</td>
+        <td>${typeLabel(r.type)}</td>
+        <td class="mono">${loadLayerLabel(r)}</td>
+        <td class="mono">${partitionLabel(r.pk)}</td>
+        <td class="${cls}">${lab}</td>
+        <td>${r.status==="ok"&&r.rows!=null?r.rows:"—"}</td>
+        <td>${r.at}</td>
+        <td class="ops">${r.dag?`<a onclick="openRun('${r.dag}','${r.run}')">调度运行</a>`:`<a onclick="go('runs')">调度运行</a>`}</td>
+      </tr>`; }).join("") || `<tr><td colspan="8" class="st-muted">无加载记录</td></tr>`}
+    </tbody></table>${pager(rows.length)}`;
+}
 function pageRunDetail() {
   const [dag, run] = S.runKey.split("|");
   const r = RUNS.find(x => x.dag===dag && x.run===run);
@@ -1615,6 +1891,7 @@ function pageRunDetail() {
     <div class="cards">
       <div class="card"><div class="v ${runMeta(r.state)[1]}">${runMeta(r.state)[0]}</div><div class="l">DagRun</div></div>
       <div class="card"><div class="v">${r.pk||r.hour}</div><div class="l">partition_key</div></div>
+      <div class="card"><div class="v">${(JOBS.find(j=>j.id===r.job)||{}).type==="cdc"?(r.hour||"—"):"—"}</div><div class="l">hour</div></div>
       <div class="card"><div class="v">${(JOBS.find(j=>j.id===r.job)||{}).type==="cdc"?(r.schemaHour||r.hour):"—"}</div><div class="l">schema_hour</div></div>
       <div class="card"><div class="v">${rt.retries}</div><div class="l">失败重跑次数</div></div>
       <div class="card"><div class="v">${r.kind}</div><div class="l">类型</div></div>
