@@ -1,4 +1,4 @@
-"""StarHub 海外接入 API：jobs / 数据源 / 分级分类 / 湖仓引擎 / DAG / 运行。"""
+"""StarHub 海外接入 API：jobs / 数据源 / 湖仓引擎 / DAG / 运行 / 二三方采集。"""
 
 from __future__ import annotations
 
@@ -12,17 +12,13 @@ from app.db import get_db
 from app.http_errors import http_from_exc
 from app.services import (
     airflow_client,
-    classify,
+    collect,
     dag_registry,
     jdbc_sources,
     jobs,
-    s3_path,
     s3_sources,
     sql_engine,
 )
-from app.services.s3_client import list_keys
-from app.services.databricks_client import execute_sql
-from app.services.sql_engine import require_engine
 
 router = APIRouter(prefix="/api/v1", tags=["starhub"], dependencies=[Depends(require_user)])
 
@@ -69,8 +65,10 @@ def get_job(job_id: str, db: Session = Depends(get_db)):
 def update_job(job_id: str, body: dict[str, Any], db: Session = Depends(get_db)):
     try:
         row = jobs.get_job(db, job_id)
-        if body.get("schedule"):
+        if body.get("schedule") and not body.get("resubmit"):
             return jobs.update_schedule(db, job_id, body["schedule"])
+        if row.lifecycle == "rejected" or body.get("resubmit"):
+            return jobs.resubmit_job(db, job_id, body)
         return jobs.job_out(row, db)
     except Exception as exc:
         raise http_from_exc(exc) from exc
@@ -108,6 +106,8 @@ def patch_job_tables(job_id: str, body: dict[str, Any], db: Session = Depends(ge
     job = jobs.get_job(db, job_id)
     if job.ingest_type != "cdc":
         raise http_from_exc(ValueError("tables patch is CDC only"))
+    if job.lifecycle in ("pending_approval", "rejected") or not job.enabled:
+        raise http_from_exc(ValueError("job is not enabled"))
     return patch_tables(job.source_ref, job.schema_name or "", TablesPatch(**body), db)
 
 
@@ -117,6 +117,8 @@ def snapshot_job(job_id: str, body: dict[str, Any], db: Session = Depends(get_db
     from app.schemas import SnapshotRequest
 
     job = jobs.get_job(db, job_id)
+    if job.lifecycle in ("pending_approval", "rejected") or not job.enabled:
+        raise http_from_exc(ValueError("job is not enabled"))
     return trigger_snapshot(job.source_ref, job.schema_name or "", SnapshotRequest(**body), db)
 
 
@@ -228,85 +230,6 @@ def probe_s3(name: str, db: Session = Depends(get_db)):
         raise http_from_exc(exc) from exc
 
 
-@router.post("/s3-sources/{name}/parse-path")
-def parse_path(name: str, body: dict[str, Any], db: Session = Depends(get_db)):
-    try:
-        s3_sources.get_source(db, name)
-        return s3_path.parse_s3_path(str(body.get("path") or ""))
-    except Exception as exc:
-        raise http_from_exc(exc) from exc
-
-
-@router.post("/s3-sources/{name}/parquet-schema")
-def parquet_schema(name: str, body: dict[str, Any], db: Session = Depends(get_db)):
-    try:
-        source = s3_sources.get_source(db, name)
-        path = str(body.get("path") or "").strip().strip("/")
-        engine = require_engine(db)
-        keys = list_keys(source, path + "/", max_keys=50)
-        parquet = next((k["Key"] for k in keys if str(k.get("Key", "")).endswith(".parquet")), None)
-        if not parquet:
-            raise ValueError("no parquet file found under path")
-        desc = execute_sql(
-            f"DESCRIBE QUERY SELECT * FROM parquet.`s3://{source.bucket}/{parquet}`",
-            engine=engine,
-        )
-        rows: list[dict[str, Any]] = []
-        columns = []
-        for row in desc:
-            columns.append(
-                {
-                    "name": row.get("col_name") or row.get("column_name") or row.get("name"),
-                    "type": row.get("data_type") or row.get("type"),
-                    "nullable": True,
-                    "comment": row.get("comment") or "",
-                }
-            )
-        if not columns:
-            raise ValueError("parquet schema is empty")
-        return {"path": path, "file": parquet, "columns": columns, "sample_rows": rows}
-    except Exception as exc:
-        raise http_from_exc(exc) from exc
-
-
-@router.get("/jdbc-instances")
-def list_jdbc_instances(db: Session = Depends(get_db)):
-    return {"items": jdbc_sources.list_instances(db)}
-
-
-@router.post("/jdbc-instances", status_code=201)
-def create_jdbc_instance(body: dict[str, Any], db: Session = Depends(get_db)):
-    try:
-        return jdbc_sources.create_instance(db, body)
-    except Exception as exc:
-        raise http_from_exc(exc) from exc
-
-
-@router.get("/jdbc-instances/{name}")
-def get_jdbc_instance(name: str, db: Session = Depends(get_db)):
-    try:
-        return jdbc_sources.instance_out(jdbc_sources.get_instance(db, name))
-    except Exception as exc:
-        raise http_from_exc(exc) from exc
-
-
-@router.put("/jdbc-instances/{name}")
-def put_jdbc_instance(name: str, body: dict[str, Any], db: Session = Depends(get_db)):
-    try:
-        return jdbc_sources.update_instance(db, name, body)
-    except Exception as exc:
-        raise http_from_exc(exc) from exc
-
-
-@router.delete("/jdbc-instances/{name}")
-def delete_jdbc_instance(name: str, db: Session = Depends(get_db)):
-    try:
-        jdbc_sources.delete_instance(db, name)
-        return {"deleted": name}
-    except Exception as exc:
-        raise http_from_exc(exc) from exc
-
-
 @router.get("/jdbc-sources")
 def list_jdbc_sources(db: Session = Depends(get_db)):
     return {"items": jdbc_sources.list_sources(db)}
@@ -320,62 +243,83 @@ def create_jdbc_source(body: dict[str, Any], db: Session = Depends(get_db)):
         raise http_from_exc(exc) from exc
 
 
-@router.get("/jdbc-sources/{name}")
-def get_jdbc_source(name: str, db: Session = Depends(get_db)):
+@router.get("/jdbc-sources/{region}")
+def get_jdbc_source(region: str, db: Session = Depends(get_db)):
     try:
-        src = jdbc_sources.get_source(db, name)
-        inst = jdbc_sources.get_instance(db, src.instance_name)
-        return jdbc_sources.source_out(src, inst)
+        src = jdbc_sources.get_source(db, region)
+        return jdbc_sources.source_out(src)
     except Exception as exc:
         raise http_from_exc(exc) from exc
 
 
-@router.put("/jdbc-sources/{name}")
-def put_jdbc_source(name: str, body: dict[str, Any], db: Session = Depends(get_db)):
+@router.put("/jdbc-sources/{region}")
+def put_jdbc_source(region: str, body: dict[str, Any], db: Session = Depends(get_db)):
     try:
-        return jdbc_sources.update_source_row(db, name, body)
+        return jdbc_sources.update_source_row(db, region, body)
     except Exception as exc:
         raise http_from_exc(exc) from exc
 
 
-@router.delete("/jdbc-sources/{name}")
-def delete_jdbc_source(name: str, db: Session = Depends(get_db)):
+@router.delete("/jdbc-sources/{region}")
+def delete_jdbc_source(region: str, db: Session = Depends(get_db)):
     try:
-        jdbc_sources.delete_source_row(db, name)
-        return {"deleted": name}
+        jdbc_sources.delete_source_row(db, region)
+        return {"deleted": region}
     except Exception as exc:
         raise http_from_exc(exc) from exc
 
 
-@router.post("/jdbc-sources/{name}/probe")
-def probe_jdbc(name: str, db: Session = Depends(get_db)):
+@router.post("/jdbc-sources/{region}/probe")
+def probe_jdbc(region: str, db: Session = Depends(get_db)):
     try:
-        return jdbc_sources.probe_source(db, name)
+        return jdbc_sources.probe_source(db, region)
     except Exception as exc:
         raise http_from_exc(exc) from exc
 
 
-@router.get("/jdbc-sources/{name}/tables")
-def jdbc_tables(name: str, schema: str = Query(...), db: Session = Depends(get_db)):
+@router.get("/jdbc-sources/{region}/tables")
+def jdbc_tables(region: str, schema: str | None = Query(None), db: Session = Depends(get_db)):
     try:
-        items = jdbc_sources.list_tables(db, name, schema)
-        return {"schema": schema, "count": len(items), "items": items}
+        src = jdbc_sources.get_source(db, region)
+        items = jdbc_sources.list_tables(db, region, schema or src.database_name)
+        return {"schema": schema or src.database_name, "count": len(items), "items": items}
     except Exception as exc:
         raise http_from_exc(exc) from exc
 
 
-@router.post("/jdbc-sources/{name}/validate")
-def jdbc_validate(name: str, body: dict[str, Any], db: Session = Depends(get_db)):
+@router.post("/jdbc-sources/{region}/validate")
+def jdbc_validate(region: str, body: dict[str, Any], db: Session = Depends(get_db)):
     try:
-        return jdbc_sources.validate_sql(db, name, body)
+        return jdbc_sources.validate_sql(db, region, body)
     except Exception as exc:
         raise http_from_exc(exc) from exc
 
 
-@router.post("/jdbc-sources/{name}/describe")
-def jdbc_describe(name: str, body: dict[str, Any], db: Session = Depends(get_db)):
+@router.post("/jdbc-sources/{region}/describe")
+def jdbc_describe(region: str, body: dict[str, Any], db: Session = Depends(get_db)):
     try:
-        return jdbc_sources.describe_source(db, name, body)
+        return jdbc_sources.describe_source(db, region, body)
+    except Exception as exc:
+        raise http_from_exc(exc) from exc
+
+
+@router.post("/collect/jobs", status_code=201)
+def create_collect_job(body: dict[str, Any], db: Session = Depends(get_db)):
+    try:
+        return collect.create_job(db, body)
+    except Exception as exc:
+        raise http_from_exc(exc) from exc
+
+
+@router.post("/collect/jobs/{job_id}/partitions/{partition_key}/push")
+def push_collect_partition(
+    job_id: str,
+    partition_key: str,
+    body: dict[str, Any],
+    db: Session = Depends(get_db),
+):
+    try:
+        return collect.push_partition(db, job_id, partition_key, body)
     except Exception as exc:
         raise http_from_exc(exc) from exc
 
@@ -403,50 +347,6 @@ def probe_sql_engine(db: Session = Depends(get_db), _admin: CurrentUser = Depend
         return sql_engine.probe_engine(db)
     except Exception as exc:
         raise http_from_exc(exc) from exc
-
-
-@router.get("/classify/tasks")
-def classify_list(
-    job_id: str | None = Query(None),
-    ingest_type: str | None = Query(None),
-    status: str | None = Query(None),
-    db: Session = Depends(get_db),
-):
-    items = classify.list_tasks(db, job_id=job_id, ingest_type=ingest_type, status=status)
-    return {"count": len(items), "items": items}
-
-
-@router.get("/classify/tasks/{task_id}")
-def classify_get(task_id: str, db: Session = Depends(get_db)):
-    try:
-        return classify.get_task(db, task_id)
-    except Exception as exc:
-        raise http_from_exc(exc) from exc
-
-
-@router.put("/classify/tasks/{task_id}")
-def classify_put(task_id: str, body: dict[str, Any], db: Session = Depends(get_db)):
-    try:
-        return classify.save_task(db, task_id, body)
-    except Exception as exc:
-        raise http_from_exc(exc) from exc
-
-
-@router.post("/classify/tasks/{task_id}/submit")
-def classify_submit(
-    task_id: str,
-    db: Session = Depends(get_db),
-    user: CurrentUser = Depends(require_user),
-):
-    try:
-        return classify.submit_task(db, task_id, user.username, user.display_name)
-    except Exception as exc:
-        raise http_from_exc(exc) from exc
-
-
-@router.post("/classify/tasks/{task_id}/auto")
-def classify_auto(task_id: str):
-    raise http_from_exc(ValueError("auto classify is not enabled in this release"))
 
 
 @router.get("/dags")

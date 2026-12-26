@@ -9,11 +9,13 @@ dayjs.locale('zh-cn')
 import App from './App.vue'
 import router from './router'
 import { resourceDirective } from './directives/resource'
+import { useAppStore } from './stores/app'
 import './styles/global.css'
 
 const app = createApp(App)
 
 app.use(createPinia())
+useAppStore().initRegion()
 app.use(router)
 app.directive('resource', resourceDirective)
 

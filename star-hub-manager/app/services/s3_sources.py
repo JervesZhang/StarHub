@@ -1,4 +1,4 @@
-"""S3 源登记、探测与 CDC Landing 解析。"""
+"""本区唯一 S3 源登记、探测。"""
 
 from __future__ import annotations
 
@@ -21,24 +21,17 @@ AUTH_MODES = frozenset({"iam_role", "access_key"})
 MASK = "***"
 
 
-def _scope(region: str) -> str:
-    local = (get_settings().aws_region or "").strip()
-    return "local" if region == local else "cross_region"
-
-
 def source_out(row: HubS3Source, job_count: int = 0) -> dict[str, Any]:
     return {
         "name": row.name,
         "region": row.region,
         "bucket": row.bucket,
-        "scope": _scope(row.region),
         "auth_mode": row.auth_mode,
         "role_arn": row.role_arn,
         "access_key_id": row.access_key_id,
         "secret_access_key": MASK if row.secret_access_key else "",
         "expected_bucket_owner": row.expected_bucket_owner,
         "kms_key_arn": row.kms_key_arn,
-        "is_default_landing": bool(row.is_default_landing),
         "job_count": job_count,
         "created_by": row.created_by,
         "updated_by": row.updated_by,
@@ -57,28 +50,29 @@ def get_source(db: Session, name: str) -> HubS3Source:
     return row
 
 
-def default_landing(db: Session) -> HubS3Source | None:
+def unique_source(db: Session) -> HubS3Source | None:
+    """当前 Manager 至多一条有效 S3 源。"""
     return db.scalar(
-        select(HubS3Source).where(
-            HubS3Source.is_default_landing == 1,
-            not_deleted(HubS3Source),
-        )
+        select(HubS3Source).where(not_deleted(HubS3Source)).order_by(HubS3Source.id)
     )
 
 
-def resolve_cdc_source(db: Session, name: str | None, *, create_lake: bool = True) -> HubS3Source:
-    """CDC 创建/启用必须使用已登记 S3 源；缺省取本区默认 Landing。"""
-    if name:
-        row = get_source(db, name)
-    else:
-        row = default_landing(db)
-        if row is None:
-            raise ValueError("s3_source required: register a default landing S3 source")
-    if create_lake and _scope(row.region) != "local":
-        raise ValueError("create_lake jobs must use a local S3 source")
-    if not create_lake and _scope(row.region) == "local":
-        raise ValueError("create_lake=false requires a cross-region S3 source")
+def default_landing(db: Session) -> HubS3Source | None:
+    return unique_source(db)
+
+
+def resolve_unique_source(db: Session) -> HubS3Source:
+    """接入任务绑定本区唯一 S3；调用方不可指定 bucket。"""
+    row = unique_source(db)
+    if row is None:
+        raise ValueError("本区 S3 未配置，请联系管理员 / 数据治理配置")
     return row
+
+
+def resolve_cdc_source(db: Session, name: str | None = None, *, create_lake: bool = True) -> HubS3Source:
+    """兼容旧调用：忽略可选源名，始终绑定本区唯一 S3。"""
+    del name, create_lake
+    return resolve_unique_source(db)
 
 
 def _job_counts(db: Session) -> dict[str, int]:
@@ -98,19 +92,10 @@ def list_sources(db: Session) -> list[dict[str, Any]]:
     return [source_out(r, counts.get(r.name, 0)) for r in rows]
 
 
-def _clear_default(db: Session, keep: str | None) -> None:
-    rows = db.scalars(
-        select(HubS3Source).where(
-            HubS3Source.is_default_landing == 1, not_deleted(HubS3Source)
-        )
-    ).all()
-    for row in rows:
-        if keep and row.name == keep:
-            continue
-        row.is_default_landing = 0
-
-
 def create_source(db: Session, body: dict[str, Any]) -> dict[str, Any]:
+    existing_live = unique_source(db)
+    if existing_live is not None:
+        raise ConflictError("本区已配置唯一 S3 源，不可再建第二条")
     name = require_ident(body.get("name"), "name")
     existing = db.scalar(select(HubS3Source).where(HubS3Source.name == name))
     if is_alive(existing):
@@ -119,6 +104,9 @@ def create_source(db: Session, body: dict[str, Any]) -> dict[str, Any]:
     bucket = (body.get("bucket") or "").strip()
     if not region or not bucket:
         raise ValueError("region and bucket required")
+    expected_region = (get_settings().aws_region or "").strip()
+    if expected_region and region != expected_region:
+        raise ValueError(f"region must equal current data center AWS region: {expected_region}")
     auth_mode = (body.get("auth_mode") or "iam_role").strip()
     if auth_mode not in AUTH_MODES:
         raise ValueError("auth_mode must be iam_role or access_key")
@@ -129,12 +117,7 @@ def create_source(db: Session, body: dict[str, Any]) -> dict[str, Any]:
         or not (body.get("secret_access_key") or "").strip()
     ):
         raise ValueError("access_key_id and secret_access_key required")
-    is_default = bool(body.get("is_default_landing"))
-    if is_default and _scope(region) != "local":
-        raise ValueError("default landing must be a local S3 source")
     now = now_utc_naive()
-    if is_default:
-        _clear_default(db, None)
     row = existing or HubS3Source(name=name, created_at=now)
     row.region = region
     row.bucket = bucket
@@ -146,7 +129,7 @@ def create_source(db: Session, body: dict[str, Any]) -> dict[str, Any]:
         row.secret_access_key = secret
     row.expected_bucket_owner = body.get("expected_bucket_owner") or None
     row.kms_key_arn = body.get("kms_key_arn") or None
-    row.is_default_landing = 1 if is_default else 0
+    row.is_default_landing = 1
     row.created_by = row.created_by or current_operator()
     row.updated_by = current_operator()
     row.updated_at = now
@@ -160,7 +143,11 @@ def create_source(db: Session, body: dict[str, Any]) -> dict[str, Any]:
 def update_source(db: Session, name: str, body: dict[str, Any]) -> dict[str, Any]:
     row = get_source(db, name)
     if body.get("region"):
-        row.region = str(body["region"]).strip()
+        region = str(body["region"]).strip()
+        expected_region = (get_settings().aws_region or "").strip()
+        if expected_region and region != expected_region:
+            raise ValueError(f"region must equal current data center AWS region: {expected_region}")
+        row.region = region
     if body.get("bucket"):
         row.bucket = str(body["bucket"]).strip()
     if body.get("auth_mode"):
@@ -179,13 +166,6 @@ def update_source(db: Session, name: str, body: dict[str, Any]) -> dict[str, Any
         row.expected_bucket_owner = body.get("expected_bucket_owner") or None
     if "kms_key_arn" in body:
         row.kms_key_arn = body.get("kms_key_arn") or None
-    if "is_default_landing" in body:
-        is_default = bool(body.get("is_default_landing"))
-        if is_default and _scope(row.region) != "local":
-            raise ValueError("default landing must be a local S3 source")
-        if is_default:
-            _clear_default(db, row.name)
-        row.is_default_landing = 1 if is_default else 0
     row.updated_by = current_operator()
     row.updated_at = now_utc_naive()
     db.flush()
@@ -204,19 +184,6 @@ def delete_source(db: Session, name: str) -> None:
             f"s3 source {name} is referenced by enabled jobs",
             refs=[{"type": "job", "id": j.job_id} for j in refs],
         )
-    if row.is_default_landing:
-        enabled_cdc = db.scalar(
-            select(func.count()).select_from(HubJob).where(
-                HubJob.ingest_type == "cdc",
-                HubJob.enabled == 1,
-                not_deleted(HubJob),
-            )
-        )
-        if enabled_cdc:
-            raise DownstreamRefError(
-                "default landing cannot be deleted while CDC jobs are enabled",
-                refs=[{"type": "s3_source", "id": name}],
-            )
     mark_deleted(row, now_utc_naive())
     row.updated_by = current_operator()
 

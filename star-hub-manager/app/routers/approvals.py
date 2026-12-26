@@ -582,7 +582,7 @@ def reject_request(
         {"requester": row.requester, "operation": row.operation, "reviewer": admin.username},
     )
     if row.resource_key == "action.job.publish" and row.target:
-        from app.services.classify import reject_job
+        from app.services.jobs import reject_job
 
         reject_job(db, row.target)
     db.commit()

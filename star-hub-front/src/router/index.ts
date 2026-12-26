@@ -83,6 +83,12 @@ export const routes: RouteRecordRaw[] = [
     meta: { resource: 'menu.run.detail', title: '运行详情' },
   },
   {
+    path: '/loads',
+    name: 'Loads',
+    component: () => import('@/views/loads/LoadsView.vue'),
+    meta: { resource: 'menu.loads', title: '加载记录' },
+  },
+  {
     path: '/alerts',
     name: 'Alerts',
     component: () => import('@/views/alerts/AlertsView.vue'),
@@ -111,19 +117,6 @@ export const routes: RouteRecordRaw[] = [
     name: 'SchHistory',
     component: () => import('@/views/schema/SchemaHistoryView.vue'),
     meta: { resource: 'menu.schema.history', title: 'CDC 变更历史' },
-  },
-  {
-    path: '/classify',
-    name: 'Classify',
-    component: () => import('@/views/classify/ClassifyListView.vue'),
-    meta: { resource: 'menu.classify', title: '分级分类标注' },
-  },
-  {
-    path: '/classify/:taskId',
-    name: 'ClassifyDetail',
-    component: () => import('@/views/classify/ClassifyDetailView.vue'),
-    props: true,
-    meta: { resource: 'menu.classify.detail', title: '标注详情' },
   },
   {
     path: '/sql-engine',
@@ -204,11 +197,11 @@ const LANDING_ROUTES = [
   { name: 'Offsets', resource: 'menu.offsets' },
   { name: 'Readiness', resource: 'menu.readiness' },
   { name: 'Runs', resource: 'menu.runs' },
+  { name: 'Loads', resource: 'menu.loads' },
   { name: 'Alerts', resource: 'menu.alerts' },
   { name: 'SchMysql', resource: 'menu.schema.mysql' },
   { name: 'SchHistory', resource: 'menu.schema.history' },
   { name: 'SchWarehouse', resource: 'menu.schema.warehouse' },
-  { name: 'Classify', resource: 'menu.classify' },
   { name: 'Approvals', resource: 'menu.approvals' },
   { name: 'RolesPermissions', resource: 'menu.role_access', adminOnly: true },
   { name: 'Audit', resource: 'menu.audit' },
@@ -273,8 +266,8 @@ router.beforeEach(async (to) => {
 })
 
 router.afterEach((to) => {
-  const title = (to.meta.title as string | undefined) ?? 'StarHub'
-  document.title = `StarHub · ${title}`
+  const title = (to.meta.title as string | undefined) ?? '数据集成'
+  document.title = `数据集成 · ${title}`
 })
 
 export default router

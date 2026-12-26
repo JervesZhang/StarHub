@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Depends, Path, Query
+from fastapi import APIRouter, Depends, Query
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -6,7 +6,6 @@ from app.auth import CurrentUser, require_user
 from app.db import get_db
 from app.http_errors import http_from_exc
 from app.models import CdcConnector, CdcPartitionReadiness
-from app.schemas import FinalizeReadiness
 from app.serialize import (
     cached_connector_out,
     dt_iso,
@@ -16,9 +15,8 @@ from app.serialize import (
     require_ts_order,
 )
 from app.services.load_records import (
-    delete_load_record,
     query_ingest_volume,
-    query_load_records,
+    query_starhub_load_records,
     summarize_load_records,
 )
 from app.services.cache import cache, copy_connector
@@ -41,13 +39,12 @@ from app.services.user_display import attach_user_display_names
 from app.services.readiness import (
     evaluate_hour,
     evaluate_table,
-    finalize_ods,
     init_gate_blocked_tables,
     previous_utc_hour_key,
 )
 from app.soft_delete import not_deleted
 from app.templating import instance_source_name, schema_sink_name, topic_prefix
-from app.tz import partition_tz_name
+from app.tz import partition_tz_name, previous_partition_hour_key
 from app.validate import require_hour_key, require_ident, resolve_hour_span
 
 router = APIRouter(
@@ -567,39 +564,6 @@ def post_evaluate(
         raise http_from_exc(exc) from exc
 
 
-@router.post("/readiness/{instance}/{schema}/{table}/{biz_hour_key}/finalize")
-def post_finalize(
-    instance: str,
-    schema: str,
-    table: str,
-    biz_hour_key: str,
-    body: FinalizeReadiness,
-    db: Session = Depends(get_db),
-    _user: CurrentUser = Depends(require_user),
-):
-    try:
-        require_ident(instance, "instance")
-        require_ident(schema, "schema")
-        require_ident(table, "table")
-        require_hour_key(biz_hour_key)
-        row = finalize_ods(
-            db,
-            instance,
-            schema,
-            table,
-            biz_hour_key,
-            last_stg_ingest_ts=parse_utc_naive(body.last_stg_ingest_ts),
-            last_ods_ingest_ts=parse_utc_naive(body.last_ods_ingest_ts),
-            ods_consumed=body.ods_consumed,
-        )
-        db.flush()
-        return readiness_out_with_gate(
-            row, blocked_keys=init_gate_blocked_tables(db, biz_hour_key)
-        )
-    except Exception as exc:
-        raise http_from_exc(exc) from exc
-
-
 @router.get("/offsets")
 def get_offsets(
     instance: str = Query(...),
@@ -650,6 +614,7 @@ def get_offsets(
             "partition_id": r.partition_id,
             "group_id": r.group_id,
             "group_state": r.group_state,
+            "state": r.group_state,
             "committed_offset": r.committed_offset,
             "high_watermark": r.high_watermark,
             "low_watermark": r.low_watermark,
@@ -727,29 +692,32 @@ def post_collect_binlog_offsets(
 
 @router.get("/load-records")
 def get_load_records(
+    ingest_type: str | None = Query(None),
+    job_id: str | None = Query(None),
     instance: str | None = Query(None),
     schema: str | None = Query(None),
     table: str | None = Query(None),
-    layer: str | None = Query(
-        None, pattern=r"^(stg|ods|dwd_(cur|chain|hi|di|hf|df))$"
-    ),
-    biz_hour_key: str | None = Query(None, pattern=r"^\d{10}$"),
-    from_hour: str | None = Query(None, pattern=r"^\d{10}$"),
-    to_hour: str | None = Query(None, pattern=r"^\d{10}$"),
+    layer: str | None = Query(None, pattern=r"^(binlog|ods)$"),
+    from_partition: str | None = Query(None),
+    to_partition: str | None = Query(None),
+    from_hour: str | None = Query(None),
+    to_hour: str | None = Query(None),
     status: str | None = Query(None, pattern=r"^(ok|failed|skipped)$"),
     limit: int = Query(200, ge=1, le=2000),
     offset: int = Query(0, ge=0),
     db: Session = Depends(get_db),
 ):
     try:
-        keys = resolve_hour_span(biz_hour_key, from_hour, to_hour)
-        rows, total = query_load_records(
+        rows, total = query_starhub_load_records(
             db,
+            ingest_type=ingest_type,
+            job_id=job_id,
             instance=instance,
             schema=schema,
             table=table,
             layer=layer,
-            hour_keys=keys or None,
+            from_partition=from_partition or from_hour,
+            to_partition=to_partition or to_hour,
             status=status,
             limit=limit,
             offset=offset,
@@ -761,8 +729,8 @@ def get_load_records(
         "total": total,
         "limit": limit,
         "offset": offset,
-        "from_hour": keys[0] if keys else None,
-        "to_hour": keys[-1] if keys else None,
+        "from_partition": from_partition or from_hour,
+        "to_partition": to_partition or to_hour,
         "items": [load_record_out(r) for r in rows],
     }
 
@@ -774,9 +742,11 @@ def get_ingest_volume(
     instance: str | None = Query(None),
     schema: str | None = Query(None),
     table: str | None = Query(None),
+    ingest_type: str | None = Query(None),
+    job_id: str | None = Query(None),
     db: Session = Depends(get_db),
 ):
-    """接入数据量曲线：ODS（Binlog）成功加载 rows_hint 按时/日汇总。最长 31 天；≤7 天按小时。"""
+    """接入数据量曲线：成功加载 rows_hint 按时/日汇总。最长 31 天；≤7 天按小时。"""
     try:
         return query_ingest_volume(
             db,
@@ -785,6 +755,8 @@ def get_ingest_volume(
             instance=instance,
             schema=schema,
             table=table,
+            ingest_type=ingest_type,
+            job_id=job_id,
         )
     except Exception as exc:
         raise http_from_exc(exc) from exc
@@ -802,7 +774,7 @@ def get_load_summary(
     enabled 分母只计 first_hour_key 为空或 <= 该小时的表；当前小时新接入不计入上一小时。
     """
     try:
-        hour = require_hour_key(biz_hour_key) if biz_hour_key else previous_utc_hour_key()
+        hour = require_hour_key(biz_hour_key) if biz_hour_key else previous_partition_hour_key()
         return summarize_load_records(
             db, biz_hour_key=hour, instance=instance, schema=schema
         )
@@ -819,31 +791,6 @@ def get_dwd_stats(
     """实例库 DWD 表启用/停用统计。"""
     try:
         return dwd_tables.summarize_dwd_tables(db, instance=instance, schema=schema)
-    except Exception as exc:
-        raise http_from_exc(exc) from exc
-
-
-@router.delete("/load-records/{instance}/{schema}/{table}/{layer}/{biz_hour_key}")
-def remove_load_record(
-    instance: str,
-    schema: str,
-    table: str,
-    layer: str = Path(pattern=r"^(stg|ods|dwd_(cur|chain|hi|di|hf|df))$"),
-    biz_hour_key: str = Path(pattern=r"^\d{10}$"),
-    db: Session = Depends(get_db),
-    _user: CurrentUser = Depends(require_user),
-):
-    """删除加载记录以强制 Dataphin 重跑该层；不删仓内数据。删 ods 同时解开该小时 Signal③。"""
-    try:
-        target = delete_load_record(
-            db,
-            instance=instance,
-            schema=schema,
-            table=table,
-            layer=layer,
-            biz_hour_key=biz_hour_key,
-        )
-        return {"deleted": target}
     except Exception as exc:
         raise http_from_exc(exc) from exc
 
@@ -904,42 +851,7 @@ def post_done_refresh(
 
 
 @router.get("/console-summary")
-def console_summary(db: Session = Depends(get_db)):
-    from sqlalchemy import func, select
+def get_console_summary(db: Session = Depends(get_db)):
+    from app.services.console import console_summary
 
-    from app.models import HubDoneObservation, HubJob
-    from app.services.airflow_client import configured, list_dag_runs
-    from app.services.dag_registry import list_dags
-    from app.soft_delete import not_deleted
-    from app.tz import previous_partition_hour_key
-
-    jobs = db.scalars(select(HubJob).where(not_deleted(HubJob))).all()
-    by_type = {"cdc": 0, "s3": 0, "jdbc": 0, "api": 0}
-    for job in jobs:
-        by_type[job.ingest_type] = by_type.get(job.ingest_type, 0) + 1
-    hour = previous_partition_hour_key()
-    done_rows = db.scalars(
-        select(HubDoneObservation).where(
-            HubDoneObservation.partition_key == hour,
-            HubDoneObservation.kind == "data",
-        )
-    ).all()
-    valid = sum(1 for r in done_rows if r.status in ("valid", "empty_valid"))
-    failed_dags = 0
-    if configured():
-        for dag in list_dags(db):
-            try:
-                runs = list_dag_runs(dag["dag_id"], limit=1)
-            except Exception:
-                continue
-            if runs and str(runs[0].get("state") or "").lower() == "failed":
-                failed_dags += 1
-    return {
-        "jobs": by_type,
-        "job_count": len(jobs),
-        "previous_partition": hour,
-        "done_valid": valid,
-        "done_expected": len(done_rows),
-        "failed_dags": failed_dags,
-        "ods_success": None,
-    }
+    return console_summary(db)

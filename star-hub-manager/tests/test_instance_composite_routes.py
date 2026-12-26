@@ -74,21 +74,14 @@ class CompositeInstanceRouteTest(unittest.TestCase):
     def test_create_and_enable_preflight_before_connector_mutation(self):
         create_body = SchemaCreate(schema_name="sales", tables=["orders"], ods_tables=[ods()])
         enable_body = SchemaEnable(tables=["orders"], ods_tables=[ods()])
-        for method_name, body in (("create_schema", create_body), ("enable_schema", enable_body)):
-            events: list[str] = []
-            catalog_method = getattr(instances.catalog, method_name)
-            with (
-                patch.object(instances, "_preflight_ods_tables", side_effect=lambda *a, **k: events.append("preflight")),
-                patch.object(instances.catalog, method_name, side_effect=lambda *a, **k: events.append("connector") or {"schema": "sales"}),
-                patch.object(instances, "_create_ods_tables", side_effect=lambda *a, **k: events.append("ods") or [{"src_table": "orders"}]),
-            ):
-                if method_name == "create_schema":
-                    result = instances.create_schema("mysql_a", body, self.db, MagicMock())
-                else:
-                    result = instances.enable_schema("mysql_a", "sales", body, self.db, MagicMock())
-            self.assertEqual(["preflight", "connector", "ods"], events)
-            self.assertEqual(1, result["ods_created"])
-            self.assertIsNotNone(catalog_method)
+        with self.assertRaises(HTTPException) as raised:
+            instances.create_schema("mysql_a", create_body, self.db, MagicMock())
+        self.assertEqual(400, raised.exception.status_code)
+        self.assertIn("POST /api/v1/jobs", str(raised.exception.detail))
+        with self.assertRaises(HTTPException) as enable_raised:
+            instances.enable_schema("mysql_a", "sales", enable_body, self.db, MagicMock())
+        self.assertEqual(400, enable_raised.exception.status_code)
+        self.assertIn("POST /api/v1/jobs/{job_id}/enable", str(enable_raised.exception.detail))
 
     def test_batch_dwd_create_preflights_and_creates_all_items_once(self):
         body = DwdTableBatchCreate(tables=[ods("orders"), ods("customers", "cur")])

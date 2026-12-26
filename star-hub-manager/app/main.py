@@ -398,7 +398,7 @@ async def lifespan(_app: FastAPI):
 
 app = FastAPI(
     title="star-hub-manager",
-    description="StarHub 海外接入控制面：CDC / S3 / JDBC / API、S3 done、Airflow 调度与 Databricks 仓",
+    description="数据集成控制面：CDC 同步 / 湖仓同步 / 二三方采集、S3 done、Airflow 调度与 Databricks 仓",
     version="1.0.0",
     lifespan=lifespan,
 )

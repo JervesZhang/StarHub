@@ -12,6 +12,9 @@ StarHub 海外接入控制面。每个数据中心独立部署、独立配置。
 mysql < sql/mysql_schema.sql
 # 已有 CDC 元数据库升级：
 # mysql < sql/mysql_alter_starhub.sql
+# mysql < sql/mysql_alter_prd_v241.sql
+# 已有 StarHub 库升级到 PRD v2.41：
+# mysql < sql/mysql_alter_prd_v241.sql
 ```
 
 库名默认 `starhub_metadata`。控制面 `DATETIME` 存 UTC；API 绝对时间按 `PARTITION_TIMEZONE`（默认 `Asia/Singapore`）输出带偏移量的 ISO8601。

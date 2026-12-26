@@ -10,7 +10,7 @@
 | 时区      | `PARTITION_TIMEZONE`**（IANA）**。取当前所选数据中心 Manager 的 `/health.timezone`。CDC 业务小时 / S3 `hr=` / Sink `timezone` 与此相同。湖仓同步 / 二三方采集的 `partition_key` 也按此时区从调度窗口生成。控制面 DATETIME 存 UTC；**API 绝对时间出参按** `PARTITION_TIMEZONE` **转换**（ISO8601 带偏移量），前端按该时区展示与筛选 |
 | 区域      | 一套 `star-hub-front` 配置多个数据中心（region）的 `star-hub-manager`。各数据中心 Manager **独立部署、独立配置**。用户通过顶栏用户角标切换数据中心；切换后全部请求打到该数据中心 Manager。控制台不跨区调度、不跨区接管                                                                                                          |
 | 交付      | 一期页面、弹层、全局能力同迭代上线；DWS / ADS、跨境调度、RootData 业务入口不在本期。CDC ODS（数仓）多模式进入本期                                                                                                                                                                                |
-| 版本      | v2.41（2026-12-26，PRD 审核修订）                                                                                                                                                                                                               |
+| 版本      | v2.42（2026-12-26，调度配置与时间控件）                                                                                                                                                                                                               |
 | 配套设计    | 同目录 [`前端设计.md`](./前端设计.md)                                                                                                                                                                                                                           |
 | 高保真稿    | 用浏览器打开同目录 [`前端PRD.html`](./前端PRD.html)（交互式 HTML）                                                                                                                                                                                                     |
 
@@ -22,6 +22,7 @@ CDC 集成是原 CDC 控制台功能的扩展。除本文列出的变更外，�
 
 | 版本 | 日期 | 汇总 |
 | --- | --- | --- |
+| v2.42 | 2026-12-26 | 运行时间改为时间控件。湖仓同步新建调度配置不展示任务名与 `partition_key`，频率与运行时间同一行。 |
 | v2.41 | 2026-12-26 | 审核修订：原型与 PRD 对齐；变更记录收敛。 |
 | v2.33–v2.40 | 2026-12-26 | 控制台收成接入任务卡与上一周期统计；Tab 为接入数据量、上一小时 CDC 任务状态。新增只读加载记录，CDC 层为 Binlog / ODS，分区列展示 `partition_key`，无说明列。CDC 消费延迟 Table Topic 增加 `state`。 |
 | v2.22–v2.32 | 2026-12-26 | 接入类型收口为 CDC 同步 / 湖仓同步 / 二三方采集。一套前端切换多数据中心。本区唯一 S3，新建不展示 S3 源。全部入湖。一期不做数据标注。入湖 catalog / schema 后端固化。概览只保留一行状态卡。落地属性展示存储 Bucket 与存储路径。 |
@@ -246,7 +247,7 @@ SSO 回调：`POST /api/v1/auth/erp/current-user`。前端不直接解析 ERP �
 
 ### 4.2 数据中心配置
 
-前端部署配置维护数据中心列表，每项含 `region`、展示名、Manager 入口。测试环境按独立 region 建设。并非每个 region 都区分生产与测试，顶栏不展示 env。登录后默认进入配置中的默认数据中心，或用户上次选择的数据中心。用户角标 Region 下拉切换后，同源 `/api`、`/health` 转发到该数据中心 Manager。各数据中心 Manager 独立部署、独立配置，互不共享任务、S3、公共数仓与调度。
+前端部署配置维护数据中心列表，每项含 `region`、展示名、Manager 入口。测试环境按独立 region 建设。并非每个 region 都区分生产与测试，顶栏不展示 env。登录后默认进入配置中的默认数据中心，或用户上次选择的数据中心。用户角标 Region 下拉切换后，前端直连该数据中心 Manager 的 `/api`、`/health`。各数据中心 Manager 独立部署、独立配置，互不共享任务、S3、公共数仓与调度。
 
 ---
 
@@ -325,7 +326,7 @@ SSO 回调：`POST /api/v1/auth/erp/current-user`。前端不直接解析 ERP �
 
 **卡片 3 已选配置**：catalog、ODS（binlog）schema 与 ODS schema 只读，取后端固化值。ODS（binlog）表名只读预览。已选表逐行选数仓 mode，mode 默认 `di`，可选「无」。无主键表跳过 ODS（数仓）创建并在成功消息中说明。
 
-**卡片 4 调度与重跑**：频率固定 hourly；运行时间默认每小时第 5 分钟。失败重跑按 `schema_load` / `binlog_load` / `ods_load` 分行。
+**卡片 4 调度与重跑**：调度频率固定 hourly；运行时间用时间控件，选每小时第 M 分钟，默认 `05`。失败重跑按 `schema_load` / `binlog_load` / `ods_load` 分行。
 
 不展示 Kafka / `topic_partitions` / `server_id` / S3 源。提交时后端绑定本区唯一 S3，前端不传可选 S3 源。
 
@@ -388,8 +389,7 @@ Airflow 湖仓同步 DAG 在执行前用该分区的 `partition_key` 计算 `win
 | 数据源配置 | 源 region / schema / 表 | 只读 |
 | 数据源配置 | 接入方式 | 只读，等于步骤 1 所选 `incr` / `full` |
 | 数据源配置 | 增量字段 / 抽取 SQL | 只读。`incr` 同时展示分区抽取样例 |
-| 调度配置 | 任务名 | 只读，等于数仓 ODS 表名 |
-| 调度配置 | 调度频率 / 运行时间 | 同 §5.2.5，作用于本任务全部 Airflow DAG |
+| 调度配置 | 调度频率 / 运行时间 | 同 §5.2.5，作用于本任务全部 Airflow DAG。不展示任务名与 `partition_key`。频率、星期或日期、运行时间同一行。运行时间用时间控件 |
 | 调度配置 | 失败重跑 | 按 `ods_load` 分行 |
 | ODS 目标 | ODS catalog / schema | catalog 与 schema 均只读固化 |
 | ODS 目标 | ODS `table` | 只读 `ods_jdbc_{src_schema}__{src_table}_{src_region}_{mod}`。`mod` 见 §5.2.7，不可修改 |
@@ -429,7 +429,7 @@ push 数据接口按任务与 `partition_key` 接收数据。Manager 写成规�
 | `weekly` | 当周周一 `yyyyMMdd` | 周一 00:00 至下周一 00:00 | 每周星期几 + `HH:mm`，默认周一 `01:00` |
 | `monthly` | `yyyyMM` | 当月 1 日 00:00 至下月 1 日 00:00 | 每月 D 日 + `HH:mm`，默认 `1` 日 `01:00` |
 
-时区均为 `PARTITION_TIMEZONE`。禁止手填 `partition_key`。CDC 固定小时，`hr=yyyyMMddHH`，运行时间默认每小时第 5 分钟。
+时区均为 `PARTITION_TIMEZONE`。禁止手填 `partition_key`。CDC 固定小时，`hr=yyyyMMddHH`，运行时间默认每小时第 5 分钟。运行时间用时间控件：`hourly` 选分钟，其它频率选 `HH:mm`。
 
 频率、运行时间、`partition_key` 写入该接入下每一个 Airflow DAG。失败重跑次数（0–10）与间隔（秒）按 `run_kind` 分行，不共用一个值。创建后频率不可改；运行时间与各类型重跑可在调度 Tab 修改，`PUT /jobs/{job_id}/schedule`。
 
@@ -581,7 +581,7 @@ CDC 表级 DAG 按已接入表展开；新增 mode 增一条数仓 DAG，不改 
 
 **落地 Tab**：预滤该任务的落地就绪表，复用 5.8。CDC 展示原表就绪列，落地就绪取目录 done 状态。
 
-**调度 Tab**：展示只读存储 Bucket、调度频率、运行时间、`partition_key`。失败重跑按 DAG类型分行，表头为 DAG类型。下列该任务已登记 DAG，读 `GET /api/v1/dags?job_id=`，不拉 DagRun。列：DAG 主文为 `dag_id`，表级副文为 ODS 表名，CDC Schema 任务副文为 `{instance}`；类型 `run_kind`；状态为运行 / 已暂停。操作仅「打开 Airflow」，`ops_url` 由后端返回 DAG 级 Grid 外链；为空则不渲染。查看运行、补数、Clear 在 Airflow 完成。不提供「查看运行」，不提供触发补数，不提供编辑 DAG 代码。可改运行时间与各类型重跑，提交后由 Manager 更新已登记 DAG。频率创建后不可改。CDC 展示 `schema_load` / `binlog_load` / `ods_load`；湖仓同步 / 二三方采集展示 `ods_load`。待审批 / 已驳回或尚未发布时列表为空，空态「无已登记 DAG」。
+**调度 Tab**：展示只读存储 Bucket、调度频率、运行时间、`partition_key`。运行时间用时间控件修改。失败重跑按 DAG类型分行，表头为 DAG类型。下列该任务已登记 DAG，读 `GET /api/v1/dags?job_id=`，不拉 DagRun。列：DAG 主文为 `dag_id`，表级副文为 ODS 表名，CDC Schema 任务副文为 `{instance}`；类型 `run_kind`；状态为运行 / 已暂停。操作仅「打开 Airflow」，`ops_url` 由后端返回 DAG 级 Grid 外链；为空则不渲染。查看运行、补数、Clear 在 Airflow 完成。不提供「查看运行」，不提供触发补数，不提供编辑 DAG 代码。可改运行时间与各类型重跑，提交后由 Manager 更新已登记 DAG。频率创建后不可改。CDC 展示 `schema_load` / `binlog_load` / `ods_load`；湖仓同步 / 二三方采集展示 `ods_load`。待审批 / 已驳回或尚未发布时列表为空，空态「无已登记 DAG」。
 
 **ODS（数仓）Tab**（仅 CDC）：对齐原 CDC 5.12，差异仅为加载走 Airflow、不出现 Dataphin。列表上方搜索源表名或 ODS 表名，旁注「匹配 N / 共 M 条配置」。主按钮「新建 ODS（数仓）」。列：源表、模式、schema、主键、跟踪列、分区保留、启用、最近 evolve、更新、对应数仓表名 DAG、操作（编辑 / 删除）。schema 只读，取后端固化值。空态「无 ODS（数仓）配置」并提供新建入口。同表同 mode 409。停用或移出源表前须先删除其数仓配置。
 
@@ -1208,7 +1208,7 @@ CDC 同步：effective Source + Sink 聚合，规则同国内接入列表
 | 新建接入 | 仅 CDC 同步、湖仓同步可在控制台提交；CDC 走选表；ODS 目标必填；无 S3 接入类型；无二三方采集新建表单 |
 | S3 源 | 新建接入不展示 S3 源。提交由后端绑定本区唯一 S3，不可下拉选择、不可手填 bucket。一个 Manager 只有一个 S3。全部任务写该 S3 |
 | 不入湖 | 页面无「不入湖」。不登记 `done_ready` DAG。无跨区导出 / 导入 |
-| 任务名 | 湖仓同步 / 二三方采集无任务名输入，提交后任务名等于数仓 ODS 表名；CDC 任务名为 `{instance}.{schema}` |
+| 任务名 | 湖仓同步 / 二三方采集无任务名输入，提交后任务名等于数仓 ODS 表名；CDC 任务名为 `{instance}.{schema}`。湖仓同步新建调度配置不展示任务名与 `partition_key` |
 | Airflow 命名 | DAG id 符合 §5.2.8；调度运行列表副文展示新 DAG id |
 | done 就绪 | 由合并 DAG 内的 done 检测与落地就绪任务完成。CDC 原就绪判定通过后推送 done，推送成功更新落地就绪 |
 | 分类型重跑 | 同一接入的频率与运行时间一致；各 `run_kind` 的重跑次数与间隔可不同 |
@@ -1231,7 +1231,7 @@ CDC 同步：effective Source + Sink 聚合，规则同国内接入列表
 | 调度 Tab | 只展示已登记 DAG，不展示 DagRun。操作仅打开 Airflow。查看运行与补数在 Airflow 完成 |
 | 路径 | 湖仓同步 / API / Crawler 路径含 `incr|full`，规范见 §5.2.6；`partition_key` 随调度频率变化 |
 | 周调度 | 可选 weekly，须配置星期与时刻；周 `partition_key` 为当周周一 `yyyyMMdd` |
-| 运行时间 | 各频率须配置运行时间点 |
+| 运行时间 | 各频率须配置运行时间点，使用时间控件；`hourly` 选分钟，其它频率选 `HH:mm` |
 | 数据标注 | 无分级分类菜单、页面、详情 Tab、延后标注与 classify 接口 |
 | 接入审批 | 提交后生成接入审批；通过前不创建 Connector、不登记 DAG |
 | 湖仓引擎 | 未配置湖仓引擎时仓内结构查询失败并提示 |

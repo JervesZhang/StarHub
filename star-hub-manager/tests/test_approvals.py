@@ -206,9 +206,7 @@ class ApprovalServiceTest(unittest.TestCase):
             ("DELETE", "/api/v1/instances/mysql_a/schemas/orders/dwd-tables/order_item/hi", "删除 ODS（数仓）"),
             ("POST", "/api/v1/status/connectors/refresh", "刷新 Connector 状态"),
             ("POST", "/api/v1/status/readiness/evaluate", "重新计算就绪状态"),
-            ("POST", "/api/v1/status/readiness/mysql_a/orders/order_item/2026091816/finalize", "确认 ODS 就绪状态"),
             ("POST", "/api/v1/status/binlog-offsets/collect", "采集 Binlog 位点"),
-            ("DELETE", "/api/v1/status/load-records/mysql_a/orders/order_item/ods/2026091816", "删除加载记录"),
             ("POST", "/api/v1/status/offsets/collect", "采集 Connector Offset"),
             ("POST", "/api/v1/templates", "新建模板"),
             ("PUT", "/api/v1/templates/source", "修改模板"),
@@ -225,16 +223,13 @@ class ApprovalServiceTest(unittest.TestCase):
             ("POST", "/api/v1/s3-sources", "新建 S3 源"),
             ("PUT", "/api/v1/s3-sources/landing", "修改 S3 源"),
             ("DELETE", "/api/v1/s3-sources/landing", "删除 S3 源"),
-            ("POST", "/api/v1/jdbc-instances", "新建 JDBC 实例"),
-            ("PUT", "/api/v1/jdbc-instances/sr_a", "修改 JDBC 实例"),
-            ("DELETE", "/api/v1/jdbc-instances/sr_a", "删除 JDBC 实例"),
-            ("POST", "/api/v1/jdbc-sources", "新建 JDBC 源"),
-            ("PUT", "/api/v1/jdbc-sources/jdbc_a", "修改 JDBC 源"),
-            ("DELETE", "/api/v1/jdbc-sources/jdbc_a", "删除 JDBC 源"),
+            ("POST", "/api/v1/jdbc-sources", "新建公共数仓"),
+            ("PUT", "/api/v1/jdbc-sources/jakarta", "修改公共数仓"),
+            ("DELETE", "/api/v1/jdbc-sources/jakarta", "删除公共数仓"),
             ("PUT", "/api/v1/sql-engine", "保存湖仓引擎"),
             ("POST", "/api/v1/status/done/refresh", "刷新观测"),
         ]
-        self.assertEqual(48, len(cases))
+        self.assertEqual(43, len(cases))
         for method, path, expected in cases:
             with self.subTest(method=method, path=path):
                 self.assertEqual(expected, operation_label(method, path))
@@ -649,7 +644,7 @@ class ResourcePermissionTest(unittest.TestCase):
             self.assertTrue(all("action_key" in row for row in payloads))
             self.assertTrue(all("group_key" in row for row in payloads))
             self.assertTrue(all("inherit_parent_visibility" in row for row in payloads))
-            self.assertEqual(48, sum(1 for row in payloads if row["approval_configurable"]))
+            self.assertEqual(43, sum(1 for row in payloads if row["approval_configurable"]))
             by_key = {row["resource_key"]: row for row in payloads}
             analysis_buttons = {
                 "button.task.tables.analysis": "tab.task.tables",
@@ -662,11 +657,11 @@ class ResourcePermissionTest(unittest.TestCase):
                 self.assertTrue(by_key[key]["inherit_parent_visibility"])
                 self.assertFalse(by_key[key]["approval_configurable"])
             self.assertNotIn("menu.dataphin", by_key)
-            self.assertNotIn("menu.loads", by_key)
+            self.assertIn("menu.loads", by_key)
             self.assertNotIn("menu.dwd", by_key)
             self.assertIn("menu.jobs", by_key)
             self.assertIn("menu.sources", by_key)
-            self.assertIn("menu.classify", by_key)
+            self.assertNotIn("menu.classify", by_key)
             self.assertIn("menu.sql_engine", by_key)
             # 源/仓对照只保留为仓内结构的操作，不再拥有独立菜单或旧入口资源。
             self.assertTrue(

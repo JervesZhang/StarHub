@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>数据集成 · 前端 PRD v2.41</title>
+  <title>数据集成 · 前端 PRD v2.42</title>
   <style>
     :root {
       --brand: #1f7a4d; --brand-soft: #e7f4ec; --sidebar: #f4f6f5; --page: #f5f7f6;
@@ -2337,14 +2337,18 @@ function cdcCreate(enable, job) {
     </div>${scheduleCard()}`;
 }
 function dval(k, fallback="") { return (S.draft && S.draft[k] != null && S.draft[k] !== "") ? S.draft[k] : fallback; }
+function hourlyMinute(runAt) {
+  const raw = String(runAt || "05");
+  return (raw.includes(":") ? raw.slice(-2) : raw).padStart(2, "0");
+}
 function runAtFields(freq) {
   const runAt = dval("runAt", freq==="hourly"?"05":"01:00");
-  if (freq === "hourly") return `<div class="f"><span>运行时间</span><select id="crRunAt">${Array.from({length:60},(_,i)=>`<option value="${String(i).padStart(2,"0")}" ${runAt===String(i).padStart(2,"0")?"selected":""}>每小时第 ${String(i).padStart(2,"0")} 分</option>`).join("")}</select></div>`;
-  if (freq === "weekly") return `<div class="f"><span>运行星期</span><select id="crWeekday">${["周一","周二","周三","周四","周五","周六","周日"].map((d,i)=>`<option value="${i+1}" ${dval("weekday","1")===String(i+1)?"selected":""}>${d}</option>`).join("")}</select></div>
-      <div class="f"><span>运行时刻</span><input id="crRunAt" value="${runAt.includes(":")?runAt:"01:00"}" /></div>`;
-  if (freq === "monthly") return `<div class="f"><span>运行日</span><input id="crMonthDay" value="${dval("monthDay","1")}" /></div>
-      <div class="f"><span>运行时刻</span><input id="crRunAt" value="${runAt.includes(":")?runAt:"01:00"}" /></div>`;
-  return `<div class="f"><span>运行时间</span><input id="crRunAt" value="${runAt.includes(":")?runAt:"01:00"}" /></div>`;
+  if (freq === "hourly") return `<div class="f"><span>运行时间</span><input type="time" id="crRunAt" value="00:${hourlyMinute(runAt)}" /></div>`;
+  if (freq === "weekly") return `<div class="f"><span>星期</span><select id="crWeekday">${["周一","周二","周三","周四","周五","周六","周日"].map((d,i)=>`<option value="${i+1}" ${dval("weekday","1")===String(i+1)?"selected":""}>${d}</option>`).join("")}</select></div>
+      <div class="f"><span>运行时间</span><input type="time" id="crRunAt" value="${runAt.includes(":")?runAt:"01:00"}" /></div>`;
+  if (freq === "monthly") return `<div class="f"><span>日期</span><input id="crMonthDay" value="${dval("monthDay","1")}" /></div>
+      <div class="f"><span>运行时间</span><input type="time" id="crRunAt" value="${runAt.includes(":")?runAt:"01:00"}" /></div>`;
+  return `<div class="f"><span>运行时间</span><input type="time" id="crRunAt" value="${runAt.includes(":")?runAt:"01:00"}" /></div>`;
 }
 function scheduleCard() {
   const cdc = S.createType === "cdc";
@@ -2352,10 +2356,7 @@ function scheduleCard() {
   const kinds = createKinds();
   const map = (S.draft && S.draft.retryByKind) || {};
   return `<div class="panel"><h3>${cdc?"调度与重跑":"调度配置"}</h3><div class="form-grid">
-      ${cdc?"":jobNamePreview()}
-      
       <div class="f"><span>调度频率</span>${cdc?`<div class="ro">hourly</div>`:`<select id="crFreq" onchange="onFreqChange(this.value)"><option value="hourly" ${freq==="hourly"?"selected":""}>hourly</option><option value="daily" ${freq==="daily"?"selected":""}>daily</option><option value="weekly" ${freq==="weekly"?"selected":""}>weekly</option><option value="monthly" ${freq==="monthly"?"selected":""}>monthly</option></select>`}</div>
-      <div class="f"><span>partition_key</span><div class="ro" id="crPk">${pkFmt(freq)}</div></div>
       ${runAtFields(freq)}
     </div>
     ${kinds.length ? `<table><thead><tr><th>DAG类型</th><th>失败重跑次数</th><th>重跑间隔（秒）</th></tr></thead><tbody>
@@ -2416,10 +2417,6 @@ function generatedJobName() {
     return inst && sch ? inst + "." + sch : "";
   }
   return (defaultOdsTable() || dval("odsTable") || "").trim();
-}
-function jobNamePreview() {
-  const name = generatedJobName();
-  return `<div class="f"><span>任务名</span><div class="ro mono" id="crJobName">${name || "按规则自动生成"}</div></div>`;
 }
 function detectFreqFromPath(path) {
   const p = (path || "").replace(/\\/g, "/").replace(/\/+$/, "");
@@ -2485,7 +2482,12 @@ function captureDraft() {
   ["name","table","s3","freq","runAt","retries","delay","jdbc","schema","srcTable","sql","inc","loadMode","where","path","sourceType","collectMethod","sourceName","module","odsTable","odsPk","odsLive","weekday","monthDay"].forEach(k => {
     const id = { name:"crName", table:"crTable", s3:"crS3", freq:"crFreq", runAt:"crRunAt", retries:"crRetry", delay:"crDelay", jdbc:"crJdbc", schema:"crSchema", srcTable:"crSrcTable", sql:"crSql", inc:"crInc", loadMode:"crLoadMode", where:"crWhere", path:"crPathIn", sourceType:"crSourceType", collectMethod:"crMethod", sourceName:"crSourceName", module:"crModule", odsTable:"crOdsTbl", odsPk:"crOdsPk", odsLive:"crOdsLive", weekday:"crWeekday", monthDay:"crMonthDay" }[k];
     const el = document.getElementById(id);
-    if (el && (el.tagName === "INPUT" || el.tagName === "SELECT" || el.tagName === "TEXTAREA")) S.draft[k] = el.value;
+    if (el && (el.tagName === "INPUT" || el.tagName === "SELECT" || el.tagName === "TEXTAREA")) {
+      if (k === "runAt") {
+        const freq = ((document.getElementById("crFreq") || {}).value) || S.draft.freq || "hourly";
+        S.draft.runAt = (S.createType === "cdc" || freq === "hourly") ? hourlyMinute(el.value) : el.value;
+      } else S.draft[k] = el.value;
+    }
   });
   S.draft.retryByKind = S.draft.retryByKind || {};
   createKinds().forEach(k => {

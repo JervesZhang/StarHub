@@ -110,6 +110,34 @@ def put_json(source: HubS3Source, key: str, payload: dict[str, Any]) -> str:
     return (resp.get("ETag") or "").strip('"')
 
 
+def put_bytes(
+    source: HubS3Source,
+    key: str,
+    body: bytes,
+    *,
+    content_type: str = "application/octet-stream",
+) -> str:
+    _, BotoCoreError, ClientError = _boto3()
+    cli = client_for(source)
+    extra: dict[str, Any] = {}
+    if source.expected_bucket_owner:
+        extra["ExpectedBucketOwner"] = source.expected_bucket_owner
+    if source.kms_key_arn:
+        extra["ServerSideEncryption"] = "aws:kms"
+        extra["SSEKMSKeyId"] = source.kms_key_arn
+    try:
+        resp = cli.put_object(
+            Bucket=source.bucket,
+            Key=key,
+            Body=body,
+            ContentType=content_type,
+            **extra,
+        )
+    except (BotoCoreError, ClientError) as exc:
+        raise S3Error(f"S3 put failed: {exc}") from exc
+    return (resp.get("ETag") or "").strip('"')
+
+
 def list_keys(source: HubS3Source, prefix: str, *, max_keys: int = 1000) -> list[dict[str, Any]]:
     _, BotoCoreError, ClientError = _boto3()
     cli = client_for(source)

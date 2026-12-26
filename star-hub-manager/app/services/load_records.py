@@ -1,12 +1,13 @@
 from __future__ import annotations
 
 from datetime import datetime, timedelta
+from typing import Any
 
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.queries import get_by_business_key
-from app.models import CdcDwdTable, CdcLoadRecord, CdcPartitionReadiness
+from app.models import CdcDwdTable, CdcLoadRecord, CdcPartitionReadiness, HubJob, HubLoadRecord
 from app.services.cache import cache
 from app.soft_delete import not_deleted
 from app.tz import hour_key_range, partition_hour_key, partition_tz_name
@@ -22,8 +23,10 @@ INGEST_VOLUME_HOUR_GRAIN_MAX = 168
 
 _VALID_STATUS = frozenset({"ok", "failed", "skipped"})
 _VALID_LAYER = frozenset(
-    {"stg", "ods", "dwd_cur", "dwd_chain", "dwd_hi", "dwd_di", "dwd_hf", "dwd_df"}
+    {"stg", "ods", "binlog", "dwd_cur", "dwd_chain", "dwd_hi", "dwd_di", "dwd_hf", "dwd_df"}
 )
+_STARHUB_LAYER = frozenset({"binlog", "ods"})
+_INGEST_TYPES = frozenset({"cdc", "jdbc", "api"})
 
 
 def _require_layer(layer: str) -> str:
@@ -78,6 +81,163 @@ def query_load_records(
         q.order_by(CdcLoadRecord.loaded_at.desc()).limit(limit).offset(offset)
     ).all()
     return list(rows), total
+
+
+def _map_cdc_layer(layer: str) -> str | None:
+    """CDC 加载层映射：ods→binlog，dwd_*→ods；stg 不进入只读账本。"""
+    value = (layer or "").strip().lower()
+    if value == "ods":
+        return "binlog"
+    if value.startswith("dwd_"):
+        return "ods"
+    return None
+
+
+def _cdc_record_out(row: CdcLoadRecord) -> dict[str, Any] | None:
+    mapped = _map_cdc_layer(row.layer)
+    if mapped is None:
+        return None
+    job_id = f"{row.src_instance}.{row.src_schema}"
+    return {
+        "ingest_type": "cdc",
+        "job_id": job_id,
+        "job_name": job_id,
+        "object": row.src_table,
+        "src_instance": row.src_instance,
+        "src_schema": row.src_schema,
+        "src_table": row.src_table,
+        "layer": mapped,
+        "partition_key": row.biz_hour_key,
+        "biz_hour_key": row.biz_hour_key,
+        "status": row.status,
+        "clear_mode": row.clear_mode,
+        "rows_hint": row.rows_hint if row.status == "ok" else None,
+        "message": row.message,
+        "dag_id": None,
+        "run_id": None,
+        "loaded_at": row.loaded_at,
+    }
+
+
+def _hub_record_out(row: HubLoadRecord, job: HubJob | None) -> dict[str, Any]:
+    job_name = job.job_name if job is not None else row.job_id
+    return {
+        "ingest_type": row.ingest_type,
+        "job_id": row.job_id,
+        "job_name": job_name,
+        "object": job_name,
+        "src_instance": job.source_ref if job is not None else None,
+        "src_schema": job.schema_name if job is not None else None,
+        "src_table": job.table_name if job is not None else row.ods_table,
+        "layer": row.layer or "ods",
+        "partition_key": row.partition_key,
+        "biz_hour_key": row.partition_key,
+        "status": row.status,
+        "clear_mode": None,
+        "rows_hint": row.rows_hint if row.status == "ok" else None,
+        "message": None,
+        "dag_id": row.dag_id,
+        "run_id": row.run_id,
+        "loaded_at": row.loaded_at,
+    }
+
+
+def query_starhub_load_records(
+    db: Session,
+    *,
+    ingest_type: str | None = None,
+    job_id: str | None = None,
+    instance: str | None = None,
+    schema: str | None = None,
+    table: str | None = None,
+    layer: str | None = None,
+    from_partition: str | None = None,
+    to_partition: str | None = None,
+    status: str | None = None,
+    limit: int = 200,
+    offset: int = 0,
+) -> tuple[list[dict[str, Any]], int]:
+    """只读加载账本：CDC 映射 binlog/ods，湖仓同步 / 二三方采集读 hub_load_record。"""
+    if ingest_type:
+        ingest_type = ingest_type.strip().lower()
+        if ingest_type not in _INGEST_TYPES:
+            raise ValueError(f"illegal ingest_type: {ingest_type!r}")
+    if layer:
+        layer = layer.strip().lower()
+        if layer not in _STARHUB_LAYER:
+            raise ValueError(f"illegal layer: {layer!r}")
+    if status:
+        status = status.strip().lower()
+        if status not in _VALID_STATUS:
+            raise ValueError(f"illegal status: {status!r}")
+    if instance:
+        require_ident(instance, "instance")
+    if schema:
+        require_ident(schema, "schema")
+    if table:
+        require_ident(table, "table")
+
+    items: list[dict[str, Any]] = []
+    include_cdc = ingest_type in (None, "cdc")
+    include_hub = ingest_type in (None, "jdbc", "api")
+    if include_cdc:
+        q = select(CdcLoadRecord)
+        if instance:
+            q = q.where(CdcLoadRecord.src_instance == instance)
+        if schema:
+            q = q.where(CdcLoadRecord.src_schema == schema)
+        if table:
+            q = q.where(CdcLoadRecord.src_table == table)
+        if job_id:
+            if "." not in job_id:
+                include_cdc = False
+            else:
+                inst, sch = job_id.split(".", 1)
+                q = q.where(CdcLoadRecord.src_instance == inst, CdcLoadRecord.src_schema == sch)
+        if from_partition:
+            q = q.where(CdcLoadRecord.biz_hour_key >= from_partition)
+        if to_partition:
+            q = q.where(CdcLoadRecord.biz_hour_key <= to_partition)
+        if status:
+            q = q.where(CdcLoadRecord.status == status)
+        if include_cdc:
+            for row in db.scalars(q).all():
+                item = _cdc_record_out(row)
+                if item is None:
+                    continue
+                if layer and item["layer"] != layer:
+                    continue
+                items.append(item)
+    if include_hub:
+        q = select(HubLoadRecord)
+        if ingest_type in ("jdbc", "api"):
+            q = q.where(HubLoadRecord.ingest_type == ingest_type)
+        if job_id:
+            q = q.where(HubLoadRecord.job_id == job_id)
+        if from_partition:
+            q = q.where(HubLoadRecord.partition_key >= from_partition)
+        if to_partition:
+            q = q.where(HubLoadRecord.partition_key <= to_partition)
+        if status:
+            q = q.where(HubLoadRecord.status == status)
+        if layer:
+            q = q.where(HubLoadRecord.layer == layer)
+        jobs = {
+            row.job_id: row
+            for row in db.scalars(select(HubJob).where(not_deleted(HubJob))).all()
+        }
+        for row in db.scalars(q).all():
+            job = jobs.get(row.job_id)
+            if instance and (job is None or job.source_ref != instance):
+                continue
+            if schema and (job is None or job.schema_name != schema):
+                continue
+            if table and (job is None or job.table_name != table):
+                continue
+            items.append(_hub_record_out(row, job))
+    items.sort(key=lambda x: (str(x.get("loaded_at") or ""), str(x.get("partition_key") or "")), reverse=True)
+    total = len(items)
+    return items[offset : offset + limit], total
 
 
 def summarize_load_records(
@@ -172,6 +332,10 @@ def summarize_load_records(
                 "ods_failed": 0,
                 "ods_skipped": 0,
                 "ods_total": 0,
+                "binlog_ok": 0,
+                "binlog_failed": 0,
+                "binlog_skipped": 0,
+                "binlog_total": 0,
                 "dwd_ok": 0,
                 "dwd_failed": 0,
                 "dwd_skipped": 0,
@@ -196,12 +360,22 @@ def summarize_load_records(
         elif layer.startswith("dwd_") and _dwd_key(r) in dwd_enabled_keys:
             item[f"dwd_{r.status}"] += 1
             item["dwd_total"] += 1
+    for item in by_schema.values():
+        item["binlog_ok"] = item["ods_ok"]
+        item["binlog_failed"] = item["ods_failed"]
+        item["binlog_skipped"] = item["ods_skipped"]
+        item["binlog_total"] = item["ods_total"]
+        item["warehouse_ok"] = item["dwd_ok"]
+        item["warehouse_failed"] = item["dwd_failed"]
+        item["warehouse_skipped"] = item["dwd_skipped"]
+        item["warehouse_total"] = item["dwd_total"]
+        item["warehouse_enabled"] = item["dwd_enabled"]
 
     return {
         "biz_hour_key": biz_hour_key,
         "partition_timezone": partition_tz_name(),
         "enabled_tables": enabled_n,
-        "layers": {"stg": stg, "ods": ods, "dwd": dwd},
+        "layers": {"stg": stg, "ods": ods, "dwd": dwd, "binlog": ods, "warehouse": dwd},
         "by_schema": [by_schema[k] for k in sorted(by_schema)],
     }
 
@@ -267,6 +441,30 @@ def fill_ingest_volume_points(
     return [{"bucket": key, "rows": int(rows_by_bucket.get(key, 0))} for key in buckets]
 
 
+def _hub_partition_in_range(partition_key: str, start: str, end: str) -> bool:
+    key = (partition_key or "").strip()
+    if len(key) == 10:
+        return start <= key <= end
+    if len(key) == 8:
+        return start[:8] <= key <= end[:8]
+    if len(key) == 6:
+        return start[:6] <= key <= end[:6]
+    return False
+
+
+def _hub_bucket(partition_key: str, grain: str) -> str:
+    key = (partition_key or "").strip()
+    if grain == "day":
+        return key[:8] if len(key) >= 8 else key
+    if len(key) == 10:
+        return key
+    if len(key) == 8:
+        return f"{key}00"
+    if len(key) == 6:
+        return f"{key}0100"
+    return key
+
+
 def query_ingest_volume(
     db: Session,
     *,
@@ -275,15 +473,17 @@ def query_ingest_volume(
     instance: str | None = None,
     schema: str | None = None,
     table: str | None = None,
+    ingest_type: str | None = None,
+    job_id: str | None = None,
 ) -> dict:
-    """接入数据量：ODS（Binlog）层成功加载 rows_hint 按时/日汇总。
-
-    默认全局（无 instance/schema/table）；库级任务详情传入 instance+schema。
-    只计 status=ok，失败/跳过不计入曲线。
-    """
+    """接入数据量：CDC 计 ODS（Binlog）成功行数；湖仓同步 / 二三方采集计 ODS 成功行数。"""
     start = require_hour_key(from_hour)
     end = require_hour_key(to_hour)
     grain = ingest_volume_grain(ingest_volume_hour_count(start, end))
+    if ingest_type:
+        ingest_type = ingest_type.strip().lower()
+        if ingest_type not in _INGEST_TYPES:
+            raise ValueError(f"illegal ingest_type: {ingest_type!r}")
     if instance:
         require_ident(instance, "instance")
     if schema:
@@ -295,31 +495,63 @@ def query_ingest_volume(
     if table and not schema:
         raise ValueError("table requires schema")
 
-    if grain == "day":
-        bucket_expr = func.substr(CdcLoadRecord.biz_hour_key, 1, 8)
-    else:
-        bucket_expr = CdcLoadRecord.biz_hour_key
-
-    stmt = (
-        select(
-            bucket_expr.label("bucket"),
-            func.coalesce(func.sum(func.coalesce(CdcLoadRecord.rows_hint, 0)), 0).label(
-                "rows"
-            ),
+    raw: dict[str, int] = {}
+    include_cdc = ingest_type in (None, "cdc")
+    include_hub = ingest_type in (None, "jdbc", "api")
+    if include_cdc:
+        if grain == "day":
+            bucket_expr = func.substr(CdcLoadRecord.biz_hour_key, 1, 8)
+        else:
+            bucket_expr = CdcLoadRecord.biz_hour_key
+        stmt = (
+            select(
+                bucket_expr.label("bucket"),
+                func.coalesce(func.sum(func.coalesce(CdcLoadRecord.rows_hint, 0)), 0).label(
+                    "rows"
+                ),
+            )
+            .where(CdcLoadRecord.layer == INGEST_VOLUME_LAYER)
+            .where(CdcLoadRecord.status == INGEST_VOLUME_OK_STATUS)
+            .where(CdcLoadRecord.biz_hour_key >= start)
+            .where(CdcLoadRecord.biz_hour_key <= end)
         )
-        .where(CdcLoadRecord.layer == INGEST_VOLUME_LAYER)
-        .where(CdcLoadRecord.status == INGEST_VOLUME_OK_STATUS)
-        .where(CdcLoadRecord.biz_hour_key >= start)
-        .where(CdcLoadRecord.biz_hour_key <= end)
-    )
-    if instance:
-        stmt = stmt.where(CdcLoadRecord.src_instance == instance)
-    if schema:
-        stmt = stmt.where(CdcLoadRecord.src_schema == schema)
-    if table:
-        stmt = stmt.where(CdcLoadRecord.src_table == table)
-    stmt = stmt.group_by(bucket_expr)
-    raw = {str(row.bucket): int(row.rows or 0) for row in db.execute(stmt)}
+        if instance:
+            stmt = stmt.where(CdcLoadRecord.src_instance == instance)
+        if schema:
+            stmt = stmt.where(CdcLoadRecord.src_schema == schema)
+        if table:
+            stmt = stmt.where(CdcLoadRecord.src_table == table)
+        if job_id and "." in job_id:
+            inst, sch = job_id.split(".", 1)
+            stmt = stmt.where(CdcLoadRecord.src_instance == inst, CdcLoadRecord.src_schema == sch)
+        stmt = stmt.group_by(bucket_expr)
+        for row in db.execute(stmt):
+            raw[str(row.bucket)] = raw.get(str(row.bucket), 0) + int(row.rows or 0)
+    if include_hub:
+        q = select(HubLoadRecord).where(
+            HubLoadRecord.layer == "ods",
+            HubLoadRecord.status == INGEST_VOLUME_OK_STATUS,
+        )
+        if ingest_type in ("jdbc", "api"):
+            q = q.where(HubLoadRecord.ingest_type == ingest_type)
+        if job_id:
+            q = q.where(HubLoadRecord.job_id == job_id)
+        jobs = {
+            row.job_id: row
+            for row in db.scalars(select(HubJob).where(not_deleted(HubJob))).all()
+        }
+        for row in db.scalars(q).all():
+            if not _hub_partition_in_range(row.partition_key, start, end):
+                continue
+            job = jobs.get(row.job_id)
+            if instance and (job is None or job.source_ref != instance):
+                continue
+            if schema and (job is None or job.schema_name != schema):
+                continue
+            if table and (job is None or job.table_name != table):
+                continue
+            bucket = _hub_bucket(row.partition_key, grain)
+            raw[bucket] = raw.get(bucket, 0) + int(row.rows_hint or 0)
     buckets = ingest_volume_buckets(start, end, grain)
     points = fill_ingest_volume_points(buckets, raw)
     total_rows = sum(p["rows"] for p in points)
@@ -331,6 +563,9 @@ def query_ingest_volume(
         "layer": INGEST_VOLUME_LAYER,
         "partition_timezone": partition_tz_name(),
         "total_rows": total_rows,
+        "has_rows": total_rows > 0 or any(
+            (p.get("rows") or 0) > 0 for p in points
+        ),
         "points": points,
     }
 

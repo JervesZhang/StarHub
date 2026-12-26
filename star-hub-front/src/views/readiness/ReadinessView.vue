@@ -2,10 +2,11 @@
 import { ref, reactive, computed, onMounted, watch } from 'vue'
 import { useRouter, useRoute } from 'vue-router'
 import { message } from 'ant-design-vue'
-import { getReadiness, getSchemaReadiness, evaluateReadiness, getDoneObservations, refreshDoneObservations } from '@/api/index'
-import type { DoneObservation, ReadinessItem, ReadinessResp, SchemaReadinessItem, SchemaReadinessResp } from '@/api/types'
+import { getJobs, getReadiness, getSchemaReadiness, evaluateReadiness, getDoneObservations, refreshDoneObservations } from '@/api/index'
+import type { DoneObservation, Job, ReadinessItem, ReadinessResp, SchemaReadinessItem, SchemaReadinessResp } from '@/api/types'
 import DoneStatusTag from '@/components/DoneStatusTag.vue'
 import HourRangeFilters from '@/components/HourRangeFilters.vue'
+import PartitionRangeFilters from '@/components/PartitionRangeFilters.vue'
 import { useAppStore } from '@/stores/app'
 import {
   defaultHourRange,
@@ -14,6 +15,7 @@ import {
   hourKeysFromRange,
   hourRangeError,
   hourRangeLabel,
+  loadRangeError,
   zonedHourStartIso,
 } from '@/utils/time'
 import { handleApiError, withCatalogLoad } from '@/utils/error'
@@ -65,7 +67,22 @@ const doneRows = ref<DoneObservation[]>([])
 const doneSummary = ref({ object_count: 0, done_valid: 0, ods_success: 0 })
 const doneDetailOpen = ref(false)
 const doneDetail = ref<DoneObservation | null>(null)
-const otherFilter = reactive({ ingest_type: undefined as string | undefined, job: '', status: undefined as string | undefined })
+const otherFilter = reactive({
+  ingest_type: undefined as string | undefined,
+  job: '',
+  status: undefined as string | undefined,
+  fromMonth: '',
+  toMonth: '',
+})
+const otherJobs = ref<Job[]>([])
+const otherFrequency = computed(() => {
+  const selected = otherJobs.value.find((j) => j.job_id === otherFilter.job)
+  if (selected?.schedule?.frequency) return selected.schedule.frequency
+  const pool = otherJobs.value.filter((j) => !otherFilter.ingest_type || j.ingest_type === otherFilter.ingest_type)
+  const freqs = new Set(pool.map((j) => j.schedule?.frequency || 'hourly'))
+  if (freqs.size === 1) return [...freqs][0] || 'hourly'
+  return 'hourly'
+})
 
 async function loadTable() {
   const gen = ++loadGen
@@ -112,9 +129,19 @@ async function loadOther() {
   const gen = ++loadGen
   loading.value = true
   try {
+    const freq = otherFrequency.value
+    let from_partition = hourKeys.value.from_hour
+    let to_partition = hourKeys.value.to_hour
+    if (freq === 'monthly') {
+      from_partition = (otherFilter.fromMonth || '').replace('-', '')
+      to_partition = (otherFilter.toMonth || '').replace('-', '')
+    } else if (freq === 'daily' || freq === 'weekly') {
+      from_partition = filter.fromDate.replace(/-/g, '')
+      to_partition = filter.toDate.replace(/-/g, '')
+    }
     const next = await getDoneObservations({
-      from_partition: hourKeys.value.from_hour,
-      to_partition: hourKeys.value.to_hour,
+      from_partition,
+      to_partition,
       ingest_type: otherFilter.ingest_type,
       job_id: otherFilter.job || undefined,
       status: otherFilter.status,
@@ -135,14 +162,40 @@ async function loadOther() {
 }
 
 async function load() {
+  if (activeTab.value === 'other') {
+    const freq = otherFrequency.value
+    const range = freq === 'monthly'
+      ? { fromDate: `${otherFilter.fromMonth}-01`, fromHour: '00', toDate: `${otherFilter.toMonth}-01`, toHour: '00' }
+      : filter
+    const err = freq === 'hourly' ? hourRangeError(filter) : loadRangeError(range, freq)
+    if (err) {
+      message.warning(err)
+      return
+    }
+    return loadOther()
+  }
   const err = hourRangeError(filter)
   if (err) {
     message.warning(err)
     return
   }
   if (activeTab.value === 'schema') return loadSchema()
-  if (activeTab.value === 'other') return loadOther()
   return loadTable()
+}
+
+function resetFilter() {
+  Object.assign(filter, defaultHourRange(app.timezone || 'UTC'))
+  filter.inst = undefined
+  filter.schema = undefined
+  filter.table = undefined
+  filter.land = undefined
+  filter.ready = undefined
+  otherFilter.ingest_type = undefined
+  otherFilter.job = ''
+  otherFilter.status = undefined
+  otherFilter.fromMonth = ''
+  otherFilter.toMonth = ''
+  load()
 }
 
 function onTabChange(key: string | number) {
@@ -157,6 +210,7 @@ onMounted(async () => {
     /* ignore */
   }
   await withCatalogLoad(() => app.loadCatalog())
+  otherJobs.value = await getJobs().catch(() => [])
   Object.assign(filter, defaultHourRange(app.timezone))
   if (route.query.inst) filter.inst = String(route.query.inst)
   if (route.query.schema) filter.schema = String(route.query.schema)
@@ -394,7 +448,19 @@ const schemaColumns = [
     <a-empty v-if="!visibleTabs.length" description="当前角色无可见标签页" />
 
     <div v-if="visibleTabs.length" class="filters">
+      <PartitionRangeFilters
+        v-if="activeTab === 'other'"
+        :frequency="otherFrequency"
+        v-model:from-date="filter.fromDate"
+        v-model:from-hour="filter.fromHour"
+        v-model:to-date="filter.toDate"
+        v-model:to-hour="filter.toHour"
+        v-model:from-month="otherFilter.fromMonth"
+        v-model:to-month="otherFilter.toMonth"
+        :tz-label="app.timezone"
+      />
       <HourRangeFilters
+        v-else
         v-model:from-date="filter.fromDate"
         v-model:from-hour="filter.fromHour"
         v-model:to-date="filter.toDate"
@@ -461,21 +527,23 @@ const schemaColumns = [
       <template v-else>
         <div class="f"><span>类型</span>
           <a-select v-model:value="otherFilter.ingest_type" allow-clear placeholder="全部" style="width: 120px">
-            <a-select-option value="s3">S3</a-select-option>
-            <a-select-option value="jdbc">JDBC</a-select-option>
-            <a-select-option value="api">API</a-select-option>
+            <a-select-option value="jdbc">湖仓同步</a-select-option>
+            <a-select-option value="api">二三方采集</a-select-option>
           </a-select>
         </div>
         <div class="f"><span>任务 / 表</span><a-input v-model:value="otherFilter.job" style="width: 180px" /></div>
         <div class="f"><span>done 状态</span>
           <a-select v-model:value="otherFilter.status" allow-clear placeholder="全部" style="width: 140px">
             <a-select-option value="valid">valid</a-select-option>
+            <a-select-option value="empty_valid">empty_valid</a-select-option>
             <a-select-option value="waiting">waiting</a-select-option>
             <a-select-option value="missing">missing</a-select-option>
             <a-select-option value="invalid">invalid</a-select-option>
+            <a-select-option value="not_applicable">not_applicable</a-select-option>
           </a-select>
         </div>
       </template>
+      <a-button @click="resetFilter">重置</a-button>
       <a-button v-resource="'button.readiness.query'" type="primary" @click="load">查询</a-button>
     </div>
 

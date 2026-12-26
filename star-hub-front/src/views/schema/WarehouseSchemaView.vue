@@ -343,9 +343,8 @@ function goHistory(table: string) {
       <div class="f">
         <span>类型</span>
         <a-select v-model:value="filter.ingest_type" allow-clear placeholder="全部" style="width: 120px">
-          <a-select-option value="jdbc">JDBC</a-select-option>
-          <a-select-option value="s3">S3</a-select-option>
-          <a-select-option value="api">API</a-select-option>
+          <a-select-option value="jdbc">湖仓同步</a-select-option>
+          <a-select-option value="api">二三方采集</a-select-option>
         </a-select>
       </div>
       <div class="f">
@@ -470,8 +469,7 @@ function goHistory(table: string) {
         <template v-else-if="column.key === 'type'"><JobTypeTag :type="record.ingest_type" /></template>
         <template v-else-if="column.key === 'wh'"><span class="mono">{{ warehouseName(record as WarehouseJobTable) }}</span></template>
         <template v-else-if="column.key === 'modeled'">
-          <span v-if="record.create_lake === false">—</span>
-          <a-tag v-else-if="record.modeled" color="success">已建模</a-tag>
+          <a-tag v-if="record.modeled" color="success">已建模</a-tag>
           <a-tag v-else>未建模</a-tag>
         </template>
         <template v-else-if="column.key === 'pk'">{{ Array.isArray(record.pk_columns) ? record.pk_columns.join(',') : (record.pk_columns || '—') }}</template>

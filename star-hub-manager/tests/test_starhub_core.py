@@ -2,13 +2,13 @@ from types import SimpleNamespace
 
 from app.main import _health_payload
 from app.services.ods_names import (
+    api_dags,
     api_ods,
     cdc_binlog_ods,
     cdc_dags,
     cdc_warehouse_ods,
     jdbc_dags,
     jdbc_ods,
-    s3_api_dags,
 )
 from app.routers.schema import _compare_job_columns
 from app.services.s3_path import infer_frequency, parse_s3_path
@@ -54,23 +54,8 @@ def test_ods_name_generation():
     assert api_ods("crawler", "shop", "sku", "goods", "incr", "weekly") == "ods_crawler_shop__sku_goods_wi"
 
 
-def test_cdc_dag_ids_create_lake_false():
-    rows = cdc_dags("mysql_sg_a", "orders", ["order_item"], [("order_item", "di")], create_lake=False)
-    ids = [r["dag_id"] for r in rows]
-    assert "mysql_sg_a.schema.ready" in ids
-    assert "ods_orders__order_item_mysql_sg_a_hi.binlog.ready" in ids
-    assert "mysql_sg_a.schema" not in ids
-    assert "ods_cdc_orders__order_item_mysql_sg_a_di" not in ids
-    jdbc = jdbc_dags("ods_jdbc_dw__fact_sr_a_hi", create_lake=False)
-    assert [r["dag_id"] for r in jdbc] == ["ods_jdbc_dw__fact_sr_a_hi.ready"]
-    assert jdbc[0]["run_kind"] == "done_ready"
-    s3 = s3_api_dags("ods_api_shop__sku_goods_di", create_lake=True)
-    assert [r["dag_id"] for r in s3] == ["ods_api_shop__sku_goods_di"]
-    assert [r["run_kind"] for r in s3] == ["ods_load"]
-
-
-def test_cdc_dag_ids_create_lake_true():
-    rows = cdc_dags("mysql_sg_a", "orders", ["order_item"], [("order_item", "di")], create_lake=True)
+def test_cdc_dag_ids_always_lake():
+    rows = cdc_dags("mysql_sg_a", "orders", ["order_item"], [("order_item", "di")])
     ids = [r["dag_id"] for r in rows]
     assert ids == [
         "mysql_sg_a.schema",
@@ -78,10 +63,12 @@ def test_cdc_dag_ids_create_lake_true():
         "ods_cdc_orders__order_item_mysql_sg_a_di",
     ]
     assert [r["run_kind"] for r in rows] == ["schema_load", "binlog_load", "ods_load"]
-    jdbc = jdbc_dags("ods_jdbc_dw__fact_sr_a_hi", create_lake=True)
+    jdbc = jdbc_dags("ods_jdbc_dw__fact_sr_a_hi")
     assert [r["dag_id"] for r in jdbc] == ["ods_jdbc_dw__fact_sr_a_hi"]
-    s3 = s3_api_dags("ods_api_shop__sku_goods_di", create_lake=False)
-    assert [r["dag_id"] for r in s3] == ["ods_api_shop__sku_goods_di.ready"]
+    assert jdbc[0]["run_kind"] == "ods_load"
+    api = api_dags("ods_api_shop__sku_goods_di")
+    assert [r["dag_id"] for r in api] == ["ods_api_shop__sku_goods_di"]
+    assert [r["run_kind"] for r in api] == ["ods_load"]
 
 
 def test_jobs_list_mapping_object_label():
@@ -148,3 +135,86 @@ def test_compare_job_columns_unmodeled_warehouse_dash():
             "comment": "pk",
         }
     ]
+
+
+def test_publish_job_requires_approval_and_pending_lifecycle():
+    from datetime import datetime
+
+    from sqlalchemy import create_engine
+    from sqlalchemy.orm import Session
+
+    from app.models import HubJob
+    from app.services.approvals import approval_execution
+    from app.services.jobs import publish_job
+
+    engine = create_engine("sqlite:///:memory:")
+    HubJob.__table__.create(engine)
+    db = Session(engine)
+    now = datetime(2026, 12, 26, 1, 0, 0)
+    db.add(
+        HubJob(
+            job_id="mysql_a.sales",
+            job_name="mysql_a.sales",
+            ingest_type="cdc",
+            lifecycle="pending_approval",
+            enabled=0,
+            source_ref="mysql_a",
+            s3_source="landing",
+            schema_name="sales",
+            created_at=now,
+            updated_at=now,
+        )
+    )
+    db.commit()
+    try:
+        publish_job(db, "mysql_a.sales")
+        raise AssertionError("direct publish should fail")
+    except ValueError as exc:
+        assert "审批" in str(exc)
+    row = db.query(HubJob).one()
+    row.lifecycle = "rejected"
+    db.commit()
+    try:
+        with approval_execution("reviewer"):
+            publish_job(db, "mysql_a.sales")
+        raise AssertionError("rejected publish should fail")
+    except ValueError as exc:
+        assert "重新提交" in str(exc)
+    db.close()
+    engine.dispose()
+
+
+def test_extract_now_requires_enabled_job():
+    from datetime import datetime
+
+    from sqlalchemy import create_engine
+    from sqlalchemy.orm import Session
+
+    from app.models import HubJob
+    from app.services.jobs import extract_now
+
+    engine = create_engine("sqlite:///:memory:")
+    HubJob.__table__.create(engine)
+    db = Session(engine)
+    now = datetime(2026, 12, 26, 1, 0, 0)
+    db.add(
+        HubJob(
+            job_id="ods_jdbc_dw__fact_sr_a_hi",
+            job_name="ods_jdbc_dw__fact_sr_a_hi",
+            ingest_type="jdbc",
+            lifecycle="pending_approval",
+            enabled=0,
+            source_ref="jakarta",
+            s3_source="landing",
+            created_at=now,
+            updated_at=now,
+        )
+    )
+    db.commit()
+    try:
+        extract_now(db, "ods_jdbc_dw__fact_sr_a_hi", "2026122601")
+        raise AssertionError("pending extract should fail")
+    except ValueError as exc:
+        assert "enabled" in str(exc)
+    db.close()
+    engine.dispose()

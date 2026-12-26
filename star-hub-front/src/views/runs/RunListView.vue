@@ -105,6 +105,13 @@ onMounted(async () => {
   filter.toHour = to.toHour
   if (route.query.job_id) filter.job_id = String(route.query.job_id)
   if (route.query.dag_id) filter.dag_id = String(route.query.dag_id)
+  if (route.query.ingest_type) filter.ingest_type = String(route.query.ingest_type)
+  if (route.query.run_kind) filter.run_kind = String(route.query.run_kind)
+  if (route.query.state) filter.state = String(route.query.state)
+  if (route.query.fromDate) filter.fromDate = String(route.query.fromDate)
+  if (route.query.fromHour) filter.fromHour = String(route.query.fromHour)
+  if (route.query.toDate) filter.toDate = String(route.query.toDate)
+  if (route.query.toHour) filter.toHour = String(route.query.toHour)
   jobs.value = await getJobs().catch(() => [])
   await load()
 })
@@ -139,10 +146,9 @@ const columns = [
       <div class="f">
         <span>接入类型</span>
         <a-select v-model:value="filter.ingest_type" allow-clear placeholder="全部" style="width: 120px">
-          <a-select-option value="cdc">CDC</a-select-option>
-          <a-select-option value="s3">S3</a-select-option>
-          <a-select-option value="jdbc">JDBC</a-select-option>
-          <a-select-option value="api">API</a-select-option>
+          <a-select-option value="cdc">CDC同步</a-select-option>
+          <a-select-option value="jdbc">湖仓同步</a-select-option>
+          <a-select-option value="api">二三方采集</a-select-option>
         </a-select>
       </div>
       <div class="f">
@@ -190,7 +196,7 @@ const columns = [
           <div class="t2">{{ record.subtitle || record.job_name || record.dag_id }}</div>
         </template>
         <template v-else-if="column.key === 'part'">{{ record.partition_key || '—' }}</template>
-        <template v-else-if="column.key === 'kind'">{{ record.run_kind }}</template>
+        <template v-else-if="column.key === 'kind'">{{ RUN_KIND_LABEL[record.run_kind as keyof typeof RUN_KIND_LABEL] || record.run_kind }}</template>
         <template v-else-if="column.key === 'st'"><StatusTag :value="record.state" /></template>
         <template v-else-if="column.dataIndex === 'started_at'">{{ formatUtc(record.started_at) }}</template>
         <template v-else-if="column.dataIndex === 'ended_at'">{{ formatUtc(record.ended_at) }}</template>

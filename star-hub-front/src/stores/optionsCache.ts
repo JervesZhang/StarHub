@@ -256,6 +256,21 @@ export const useOptionsCacheStore = defineStore('optionsCache', () => {
     }
   }
 
+  function clearAll() {
+    for (const key of Object.keys(dbByInst)) delete dbByInst[key]
+    for (const key of Object.keys(tablesByKey)) delete tablesByKey[key]
+    for (const key of Object.keys(whDbByKey)) delete whDbByKey[key]
+    for (const key of Object.keys(whTablesByKey)) delete whTablesByKey[key]
+    dbAt.clear()
+    tableAt.clear()
+    dbInflight.clear()
+    tableInflight.clear()
+    whDbAt.clear()
+    whTableAt.clear()
+    whDbInflight.clear()
+    whTableInflight.clear()
+  }
+
   return {
     databasesOf,
     databaseOptions,
@@ -270,5 +285,6 @@ export const useOptionsCacheStore = defineStore('optionsCache', () => {
     warehouseTableOptions,
     loadWarehouseSchemas,
     loadWarehouseTables,
+    clearAll,
   }
 })

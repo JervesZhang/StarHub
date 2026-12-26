@@ -42,7 +42,7 @@ export interface RolePermissions {
 export type ConnectorRole = 'source' | 'source_instance' | 'sink' | 'schema_sink' | 'source_init'
 export type SourceConnectorMode = 'schema' | 'instance'
 export type DwdTableMode = 'cur' | 'chain' | 'hi' | 'di' | 'hf' | 'df'
-export type LoadLayer = 'stg' | 'ods' | 'dwd_cur' | 'dwd_chain' | 'dwd_hi' | 'dwd_di' | 'dwd_hf' | 'dwd_df'
+export type LoadLayer = 'binlog' | 'ods'
 export type LoadStatus = 'ok' | 'failed' | 'skipped'
 /** stg 仅存量仓内表；新链路默认 ods */
 export type WarehouseLayer = 'stg' | 'ods' | 'dwd'
@@ -123,16 +123,14 @@ export interface HealthResult {
   [k: string]: unknown
 }
 
-export type IngestType = 'cdc' | 's3' | 'jdbc' | 'api'
+export type IngestType = 'cdc' | 'jdbc' | 'api'
 export type LoadMode = 'incr' | 'full'
 export type ScheduleFrequency = 'hourly' | 'daily' | 'weekly' | 'monthly'
-export type RunKind = 'done_ready' | 'schema_load' | 'binlog_load' | 'ods_load'
+export type RunKind = 'schema_load' | 'binlog_load' | 'ods_load'
 export type DoneStatus = 'valid' | 'empty_valid' | 'waiting' | 'missing' | 'invalid' | 'not_applicable'
-export type JobLifecycle = 'pending_classify' | 'pending_approval' | 'enabled' | 'disabled'
-export type ClassifyLevel = 'L1' | 'L2' | 'L3' | 'L4' | 'L5'
-export type JdbcEngine = 'mysql' | 'starrocks'
+export type JobLifecycle = 'pending_approval' | 'rejected' | 'enabled' | 'disabled'
+export type JdbcEngine = 'starrocks'
 export type S3AuthMode = 'iam_role' | 'access_key'
-export type S3Scope = 'local' | 'cross_region'
 
 export interface RetryConfig {
   retries: number
@@ -207,8 +205,8 @@ export interface Job {
   lifecycle?: JobLifecycle | string
   enabled: boolean
   source_ref?: string | null
+  source_region?: string | null
   s3_source?: string | null
-  create_lake?: boolean
   instance?: string | null
   schema_name?: string | null
   table?: string | null
@@ -219,7 +217,6 @@ export interface Job {
   extract?: JobExtract | null
   producer?: JobProducer | null
   registered_schema?: JobRegisteredColumn[]
-  classify_deferred?: boolean
   run_status?: string | null
   last_done_status?: DoneStatus | string | null
   ods_count?: number | null
@@ -238,24 +235,14 @@ export interface JobListResp {
   total?: number
 }
 
-export interface JdbcInstance {
-  name: string
-  engine: JdbcEngine | string
+export interface JdbcSource {
+  region: string
+  engine?: JdbcEngine | string
   host: string
   port: number
-  source_count?: number
-  created_at?: string | null
-  updated_at?: string | null
-}
-
-export interface JdbcSource {
-  name: string
-  instance: string
-  engine?: string
   database: string
   user: string
-  host?: string
-  port?: number
+  password?: string
   job_count?: number
   created_at?: string | null
   updated_at?: string | null
@@ -265,13 +252,12 @@ export interface S3Source {
   name: string
   region: string
   bucket: string
-  scope?: S3Scope | string
   auth_mode: S3AuthMode | string
   role_arn?: string | null
   access_key_id?: string | null
+  secret_access_key?: string | null
   expected_bucket_owner?: string | null
   kms_key_arn?: string | null
-  is_default_landing?: boolean
   job_count?: number
   created_at?: string | null
   updated_at?: string | null
@@ -280,6 +266,8 @@ export interface S3Source {
 export interface WarehouseCatalog {
   catalog: string
   schema?: string
+  ods_schema?: string
+  cdc_binlog_schema?: string
   binlog_schema?: string
 }
 
@@ -287,26 +275,6 @@ export interface WarehouseSchemaListResp {
   items?: { schema_name?: string; name?: string }[] | string[]
   schemas?: string[]
   default?: string
-}
-
-export interface ParsePathResult {
-  source_type?: string
-  ingest_type?: string
-  load_mode?: LoadMode | string | null
-  suggested_frequency?: ScheduleFrequency | string | null
-  instance?: string
-  schema?: string
-  topic?: string
-  table?: string
-  collect_method?: string
-  source_name?: string
-  module?: string
-  path?: string
-  [k: string]: unknown
-}
-
-export interface ParquetSchemaResult {
-  columns: JobRegisteredColumn[]
 }
 
 export interface JdbcDescribeResult {
@@ -408,32 +376,6 @@ export interface DagRunListResp {
   total?: number
 }
 
-export interface ClassifyColumn {
-  name: string
-  type?: string
-  level?: ClassifyLevel | string | null
-}
-
-export interface ClassifyTask {
-  task_id: string
-  job_id: string
-  job_name?: string
-  ingest_type?: IngestType | string
-  table_name: string
-  table_level?: ClassifyLevel | string | null
-  columns?: ClassifyColumn[]
-  labeled_columns?: number
-  total_columns?: number
-  status?: string
-  lifecycle?: string
-}
-
-export interface ClassifyTaskListResp {
-  items: ClassifyTask[]
-  count?: number
-  total?: number
-}
-
 export interface SqlEngineConfig {
   engine_type: string
   workspace_url: string
@@ -441,16 +383,34 @@ export interface SqlEngineConfig {
   configured?: boolean
 }
 
+export interface ConsoleRunBucket {
+  success: number
+  failed: number
+  running: number
+  not_run: number
+}
+
+export interface ConsoleLandingBucket {
+  ready: number
+  empty: number
+  missing: number
+  invalid: number
+  waiting: number
+}
+
 export interface ConsoleSummary {
   job_counts?: Partial<Record<IngestType, number>>
   job_total?: number
+  previous_hour?: string
+  previous_window?: string
+  landing?: ConsoleLandingBucket
+  ods_load?: ConsoleRunBucket
+  dag_summary?: ConsoleRunBucket
   done_valid?: number
   done_expected?: number
   ods_success?: number
   failed_dags?: number
   failures?: Array<{ object?: string; reason?: string; kind?: string; job_id?: string; connector?: string }>
-  jobs?: Job[]
-  partitions?: Array<Record<string, unknown>>
 }
 
 export interface WarehouseJobColumn {
@@ -475,7 +435,6 @@ export interface WarehouseJobTable {
   src_table?: string | null
   table_mode?: string | null
   enabled?: boolean
-  create_lake?: boolean
   columns?: WarehouseJobColumn[]
 }
 
@@ -725,17 +684,22 @@ export interface BinlogOffsetRow {
 }
 
 export interface LoadRecord {
-  src_instance: string
-  src_schema: string
-  src_table: string
+  ingest_type?: IngestType | string
+  job_id?: string | null
+  job_name?: string | null
+  object?: string | null
+  src_instance?: string | null
+  src_schema?: string | null
+  src_table?: string | null
   layer: string
-  biz_hour_key: string
-  partition_timezone: string
+  partition_key: string
+  biz_hour_key?: string | null
+  partition_timezone?: string
   status: string
-  clear_mode: string | null
   rows_hint: number | null
-  message: string | null
   loaded_at: string | null
+  dag_id?: string | null
+  run_id?: string | null
 }
 
 export interface LoadRecordResp {
@@ -743,8 +707,8 @@ export interface LoadRecordResp {
   total: number
   limit: number
   offset: number
-  from_hour?: string | null
-  to_hour?: string | null
+  from_partition?: string | null
+  to_partition?: string | null
   items: LoadRecord[]
 }
 
@@ -768,11 +732,20 @@ export interface LoadSummarySchema {
   ods_failed?: number
   ods_skipped?: number
   ods_total?: number
+  binlog_ok?: number
+  binlog_failed?: number
+  binlog_skipped?: number
+  binlog_total?: number
   dwd_ok?: number
   dwd_failed?: number
   dwd_skipped?: number
   dwd_total?: number
   dwd_enabled?: number
+  warehouse_ok?: number
+  warehouse_failed?: number
+  warehouse_skipped?: number
+  warehouse_total?: number
+  warehouse_enabled?: number
 }
 
 export interface LoadSummary {

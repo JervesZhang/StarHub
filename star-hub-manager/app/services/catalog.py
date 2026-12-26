@@ -543,13 +543,9 @@ def _upsert_schema(
         if body.topic_replication is not None
         else get_settings().topic_replication_factor
     )
-    from app.services.s3_sources import resolve_cdc_source
+    from app.services.s3_sources import resolve_unique_source
 
-    s3_row = resolve_cdc_source(
-        db,
-        getattr(body, "s3_source", None),
-        create_lake=bool(getattr(body, "create_lake", True)),
-    )
+    s3_row = resolve_unique_source(db)
     now = utcnow()
     server_id, init_server_id = ensure_schema_server_ids(
         db,
@@ -763,7 +759,6 @@ def _upsert_schema(
         target,
         tables,
         dwd_modes,
-        create_lake=bool(getattr(body, "create_lake", True)),
     )
     replace_job_dags(db, f"{instance_name}.{target}", specs, {"frequency": "hourly"})
     dataphin_rows = []

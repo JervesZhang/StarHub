@@ -4,26 +4,22 @@ import { useRoute, useRouter } from 'vue-router'
 import { message } from 'ant-design-vue'
 import {
   createInstance,
-  createJdbcInstance,
   createJdbcSource,
   createS3Source,
   deleteInstance,
-  deleteJdbcInstance,
   deleteJdbcSource,
   deleteS3Source,
   getInstances,
   getInventory,
-  getJdbcInstances,
   getJdbcSources,
   getS3Sources,
   probeJdbcSource,
   probeS3Source,
   updateInstance,
-  updateJdbcInstance,
   updateJdbcSource,
   updateS3Source,
 } from '@/api/index'
-import type { Instance, InventoryInstance, JdbcInstance, JdbcSource, S3Source } from '@/api/types'
+import type { Instance, InventoryInstance, JdbcSource, S3Source } from '@/api/types'
 import { formatUtc } from '@/utils/time'
 import { confirmText, handleApiError } from '@/utils/error'
 import { tablePagination } from '@/utils/pagination'
@@ -36,10 +32,8 @@ const route = useRoute()
 const app = useAppStore()
 
 type SourceTab = 'mysql' | 'jdbc' | 's3'
-type JdbcSub = 'instance' | 'source'
 
 const tab = ref<SourceTab>('mysql')
-const jdbcSub = ref<JdbcSub>('instance')
 const { canSeeTab } = useResourceTabs(tab, [
   { key: 'mysql', resource: 'tab.sources.mysql' },
   { key: 'jdbc', resource: 'tab.sources.jdbc' },
@@ -49,27 +43,24 @@ const { canSeeTab } = useResourceTabs(tab, [
 const loading = ref(false)
 const instances = ref<Instance[]>([])
 const inventory = ref<InventoryInstance[]>([])
-const jdbcInstances = ref<JdbcInstance[]>([])
 const jdbcSources = ref<JdbcSource[]>([])
 const s3Sources = ref<S3Source[]>([])
+const s3Exists = computed(() => s3Sources.value.length > 0)
 
 async function load() {
   loading.value = true
   try {
-    const [inst, inv, ji, js, s3] = await Promise.allSettled([
+    const [inst, inv, js, s3] = await Promise.allSettled([
       getInstances(),
       getInventory(),
-      getJdbcInstances(),
       getJdbcSources(),
       getS3Sources(),
     ])
     if (inst.status === 'fulfilled') instances.value = inst.value
     else handleApiError(inst.reason, '加载 MySQL 实例失败')
     if (inv.status === 'fulfilled') inventory.value = inv.value
-    if (ji.status === 'fulfilled') jdbcInstances.value = ji.value
-    else handleApiError(ji.reason, '加载 JDBC 实例失败')
     if (js.status === 'fulfilled') jdbcSources.value = js.value
-    else handleApiError(js.reason, '加载 JDBC 源失败')
+    else handleApiError(js.reason, '加载公共数仓失败')
     if (s3.status === 'fulfilled') s3Sources.value = s3.value
     else handleApiError(s3.reason, '加载 S3 源失败')
   } finally {
@@ -163,62 +154,16 @@ async function removeMysql(name: string) {
   }
 }
 
-const jdbcInstOpen = ref(false)
-const jdbcInstEdit = ref('')
-const jdbcInstSaving = ref(false)
-const jdbcInstForm = reactive({ name: '', engine: 'mysql', host: '', port: 3306 })
-function openJdbcInst(row?: JdbcInstance) {
-  jdbcInstEdit.value = row?.name || ''
-  Object.assign(jdbcInstForm, {
-    name: row?.name || '',
-    engine: row?.engine || 'mysql',
-    host: row?.host || '',
-    port: row?.port || 3306,
-  })
-  jdbcInstOpen.value = true
-}
-async function saveJdbcInst() {
-  jdbcInstSaving.value = true
-  try {
-    if (jdbcInstEdit.value) {
-      await updateJdbcInstance(jdbcInstEdit.value, {
-        engine: jdbcInstForm.engine,
-        host: jdbcInstForm.host,
-        port: Number(jdbcInstForm.port),
-      })
-    } else {
-      await createJdbcInstance({ ...jdbcInstForm, port: Number(jdbcInstForm.port) })
-    }
-    message.success('已保存 JDBC 实例')
-    jdbcInstOpen.value = false
-    await load()
-  } catch (e) {
-    handleApiError(e, '保存 JDBC 实例失败')
-  } finally {
-    jdbcInstSaving.value = false
-  }
-}
-async function removeJdbcInst(name: string) {
-  const ok = await confirmText(`删除 JDBC 实例 ${name}`, '仍有 JDBC 源时会失败。', '删除', name)
-  if (!ok) return
-  try {
-    await deleteJdbcInstance(name)
-    message.success('已删除')
-    await load()
-  } catch (e) {
-    handleApiError(e, '无法删除 JDBC 实例')
-  }
-}
-
 const jdbcSrcOpen = ref(false)
 const jdbcSrcEdit = ref('')
 const jdbcSrcSaving = ref(false)
-const jdbcSrcForm = reactive({ name: '', instance: '', database: '', user: '', password: '' })
+const jdbcSrcForm = reactive({ region: '', host: '', port: 9030, database: '', user: '', password: '' })
 function openJdbcSrc(row?: JdbcSource) {
-  jdbcSrcEdit.value = row?.name || ''
+  jdbcSrcEdit.value = row?.region || ''
   Object.assign(jdbcSrcForm, {
-    name: row?.name || '',
-    instance: row?.instance || jdbcInstances.value[0]?.name || '',
+    region: row?.region || '',
+    host: row?.host || '',
+    port: row?.port || 9030,
     database: row?.database || '',
     user: row?.user || '',
     password: '',
@@ -226,47 +171,61 @@ function openJdbcSrc(row?: JdbcSource) {
   jdbcSrcOpen.value = true
 }
 async function saveJdbcSrc() {
+  if (!jdbcSrcForm.region || !jdbcSrcForm.host || !jdbcSrcForm.database || !jdbcSrcForm.user) {
+    message.error('region / host / database / user 必填')
+    return
+  }
   if (!jdbcSrcEdit.value && !jdbcSrcForm.password) {
     message.error('创建必须填密码')
     return
   }
   jdbcSrcSaving.value = true
   try {
-    const body = omitSecrets(
-      {
-        name: jdbcSrcForm.name,
-        instance: jdbcSrcForm.instance,
+    if (jdbcSrcEdit.value) {
+      const body = omitSecrets(
+        {
+          host: jdbcSrcForm.host,
+          port: Number(jdbcSrcForm.port),
+          database: jdbcSrcForm.database,
+          user: jdbcSrcForm.user,
+          password: jdbcSrcForm.password,
+        },
+        ['password'],
+      )
+      await updateJdbcSource(jdbcSrcEdit.value, body)
+    } else {
+      await createJdbcSource({
+        region: jdbcSrcForm.region,
+        host: jdbcSrcForm.host,
+        port: Number(jdbcSrcForm.port),
         database: jdbcSrcForm.database,
         user: jdbcSrcForm.user,
         password: jdbcSrcForm.password,
-      },
-      ['password'],
-    )
-    if (jdbcSrcEdit.value) await updateJdbcSource(jdbcSrcEdit.value, body)
-    else await createJdbcSource({ ...jdbcSrcForm })
-    message.success('已保存 JDBC 源')
+      })
+    }
+    message.success('已保存公共数仓')
     jdbcSrcOpen.value = false
     await load()
   } catch (e) {
-    handleApiError(e, '保存 JDBC 源失败')
+    handleApiError(e, '保存公共数仓失败')
   } finally {
     jdbcSrcSaving.value = false
   }
 }
-async function removeJdbcSrc(name: string) {
-  const ok = await confirmText(`删除 JDBC 源 ${name}`, '仍被启用任务引用时会失败。', '删除', name)
+async function removeJdbcSrc(region: string) {
+  const ok = await confirmText(`删除公共数仓 ${region}`, '仍被启用任务引用时会失败。', '删除', region)
   if (!ok) return
   try {
-    await deleteJdbcSource(name)
+    await deleteJdbcSource(region)
     message.success('已删除')
     await load()
   } catch (e) {
-    handleApiError(e, '无法删除 JDBC 源')
+    handleApiError(e, '无法删除公共数仓')
   }
 }
-async function probeJdbc(name: string) {
+async function probeJdbc(region: string) {
   try {
-    await probeJdbcSource(name)
+    await probeJdbcSource(region)
     message.success('连接成功')
   } catch (e) {
     handleApiError(e, '连通性探测失败')
@@ -286,7 +245,6 @@ const s3Form = reactive({
   secret_access_key: '',
   expected_bucket_owner: '',
   kms_key_arn: '',
-  is_default_landing: false,
 })
 function openS3(row?: S3Source) {
   s3Edit.value = row?.name || ''
@@ -300,7 +258,6 @@ function openS3(row?: S3Source) {
     secret_access_key: '',
     expected_bucket_owner: row?.expected_bucket_owner || '',
     kms_key_arn: row?.kms_key_arn || '',
-    is_default_landing: !!row?.is_default_landing,
   })
   s3Open.value = true
 }
@@ -324,7 +281,7 @@ async function saveS3() {
   }
 }
 async function removeS3(name: string) {
-  const ok = await confirmText(`删除 S3 源 ${name}`, '仍被启用任务引用或仍是默认 Landing 时会失败。', '删除', name)
+  const ok = await confirmText(`删除 S3 源 ${name}`, '仍被接入任务引用时会失败。', '删除', name)
   if (!ok) return
   try {
     await deleteS3Source(name)
@@ -342,8 +299,6 @@ async function probeS3(name: string) {
     handleApiError(e, '连通性探测失败')
   }
 }
-
-const jdbcInstOptions = computed(() => jdbcInstances.value.map((i) => ({ value: i.name, label: i.name })))
 </script>
 
 <template>
@@ -353,14 +308,13 @@ const jdbcInstOptions = computed(() => jdbcInstances.value.map((i) => ({ value: 
       <h1>数据源</h1>
       <div style="flex: 1" />
       <a-button v-if="tab === 'mysql'" type="primary" @click="openMysqlCreate">新建实例</a-button>
-      <a-button v-else-if="tab === 'jdbc' && jdbcSub === 'instance'" type="primary" @click="openJdbcInst()">新建 JDBC 实例</a-button>
-      <a-button v-else-if="tab === 'jdbc'" type="primary" @click="openJdbcSrc()">新建 JDBC 源</a-button>
-      <a-button v-else type="primary" @click="openS3()">新建 S3 源</a-button>
+      <a-button v-else-if="tab === 'jdbc'" type="primary" @click="openJdbcSrc()">新建公共数仓</a-button>
+      <a-button v-else-if="!s3Exists" type="primary" @click="openS3()">新建 S3 源</a-button>
     </div>
 
     <a-tabs v-model:active-key="tab" size="small">
       <a-tab-pane v-if="canSeeTab('mysql')" key="mysql" tab="MySQL 实例" />
-      <a-tab-pane v-if="canSeeTab('jdbc')" key="jdbc" tab="JDBC 源" />
+      <a-tab-pane v-if="canSeeTab('jdbc')" key="jdbc" tab="公共数仓" />
       <a-tab-pane v-if="canSeeTab('s3')" key="s3" tab="S3 源" />
     </a-tabs>
 
@@ -396,68 +350,33 @@ const jdbcInstOptions = computed(() => jdbcInstances.value.map((i) => ({ value: 
       </template>
     </a-table>
 
-    <template v-else-if="tab === 'jdbc'">
-      <a-tabs v-model:active-key="jdbcSub" size="small">
-        <a-tab-pane key="instance" tab="实例" />
-        <a-tab-pane key="source" tab="数据源" />
-      </a-tabs>
-      <a-table
-        v-if="jdbcSub === 'instance'"
-        :loading="loading"
-        :data-source="jdbcInstances"
-        row-key="name"
-        size="small"
-        :pagination="tablePagination()"
-        :columns="[
-          { title: '实例', dataIndex: 'name' },
-          { title: '引擎', dataIndex: 'engine', width: 120 },
-          { title: '连接', key: 'conn' },
-          { title: '数据源', dataIndex: 'source_count', width: 80 },
-          { title: '更新', dataIndex: 'updated_at', width: 180 },
-          { title: '操作', key: 'ops', width: 120 },
-        ]"
-      >
-        <template #bodyCell="{ column, record }">
-          <template v-if="column.key === 'conn'">{{ record.host }}:{{ record.port }}</template>
-          <template v-else-if="column.dataIndex === 'updated_at'">{{ formatUtc(record.updated_at) }}</template>
-          <template v-else-if="column.key === 'ops'">
-            <a-space>
-              <a @click="openJdbcInst(record as JdbcInstance)">编辑</a>
-              <a style="color: #b91c1c" @click="removeJdbcInst(record.name)">删除</a>
-            </a-space>
-          </template>
+    <a-table
+      v-else-if="tab === 'jdbc'"
+      :loading="loading"
+      :data-source="jdbcSources"
+      row-key="region"
+      size="small"
+      :pagination="tablePagination()"
+      :columns="[
+        { title: '数据中心', dataIndex: 'region' },
+        { title: '连接', key: 'conn' },
+        { title: '任务', dataIndex: 'job_count', width: 70 },
+        { title: '更新', dataIndex: 'updated_at', width: 180 },
+        { title: '操作', key: 'ops', width: 180 },
+      ]"
+    >
+      <template #bodyCell="{ column, record }">
+        <template v-if="column.key === 'conn'">{{ record.user }}@{{ record.host }}:{{ record.port }}/{{ record.database }}</template>
+        <template v-else-if="column.dataIndex === 'updated_at'">{{ formatUtc(record.updated_at) }}</template>
+        <template v-else-if="column.key === 'ops'">
+          <a-space>
+            <a @click="openJdbcSrc(record as JdbcSource)">编辑</a>
+            <a @click="probeJdbc(record.region)">连通性探测</a>
+            <a style="color: #b91c1c" @click="removeJdbcSrc(record.region)">删除</a>
+          </a-space>
         </template>
-      </a-table>
-      <a-table
-        v-else
-        :loading="loading"
-        :data-source="jdbcSources"
-        row-key="name"
-        size="small"
-        :pagination="tablePagination()"
-        :columns="[
-          { title: '源', dataIndex: 'name' },
-          { title: '实例', dataIndex: 'instance' },
-          { title: '引擎', dataIndex: 'engine', width: 100 },
-          { title: '连接', key: 'conn' },
-          { title: '任务', dataIndex: 'job_count', width: 70 },
-          { title: '更新', dataIndex: 'updated_at', width: 180 },
-          { title: '操作', key: 'ops', width: 180 },
-        ]"
-      >
-        <template #bodyCell="{ column, record }">
-          <template v-if="column.key === 'conn'">{{ record.user }}@{{ record.host }}:{{ record.port }}/{{ record.database }}</template>
-          <template v-else-if="column.dataIndex === 'updated_at'">{{ formatUtc(record.updated_at) }}</template>
-          <template v-else-if="column.key === 'ops'">
-            <a-space>
-              <a @click="openJdbcSrc(record as JdbcSource)">编辑</a>
-              <a @click="probeJdbc(record.name)">连通性探测</a>
-              <a style="color: #b91c1c" @click="removeJdbcSrc(record.name)">删除</a>
-            </a-space>
-          </template>
-        </template>
-      </a-table>
-    </template>
+      </template>
+    </a-table>
 
     <a-table
       v-else
@@ -469,9 +388,7 @@ const jdbcInstOptions = computed(() => jdbcInstances.value.map((i) => ({ value: 
       :columns="[
         { title: '源', dataIndex: 'name' },
         { title: '位置', key: 'loc' },
-        { title: '区域归属', key: 'scope', width: 90 },
         { title: '认证', dataIndex: 'auth_mode', width: 110 },
-        { title: '默认 Landing', key: 'def', width: 110 },
         { title: '任务', dataIndex: 'job_count', width: 70 },
         { title: '更新', dataIndex: 'updated_at', width: 180 },
         { title: '操作', key: 'ops', width: 220 },
@@ -479,18 +396,16 @@ const jdbcInstOptions = computed(() => jdbcInstances.value.map((i) => ({ value: 
     >
       <template #bodyCell="{ column, record }">
         <template v-if="column.key === 'loc'">{{ record.region }} / {{ record.bucket }}</template>
-        <template v-else-if="column.key === 'scope'">{{ record.scope === 'cross_region' ? '跨区' : '本区' }}</template>
-        <template v-else-if="column.key === 'def'">{{ record.is_default_landing ? '是' : '否' }}</template>
         <template v-else-if="column.dataIndex === 'updated_at'">{{ formatUtc(record.updated_at) }}</template>
         <template v-else-if="column.key === 'ops'">
           <a-space>
-            <a @click="router.push({ path: '/jobs', query: { source_ref: record.name } })">详情</a>
             <a @click="openS3(record as S3Source)">编辑</a>
             <a @click="probeS3(record.name)">连通性探测</a>
-            <a style="color: #b91c1c" @click="removeS3(record.name)">删除</a>
+            <a v-if="!record.job_count" style="color: #b91c1c" @click="removeS3(record.name)">删除</a>
           </a-space>
         </template>
       </template>
+      <template #emptyText><span class="st-muted">尚未配置本区 S3 源</span></template>
     </a-table>
 
     <a-drawer v-model:open="mysqlOpen" :title="mysqlEdit ? '编辑实例' : '新建实例'" width="480">
@@ -502,20 +417,10 @@ const jdbcInstOptions = computed(() => jdbcInstances.value.map((i) => ({ value: 
       <a-button type="primary" :loading="mysqlSaving" @click="saveMysql">保存</a-button>
     </a-drawer>
 
-    <a-drawer v-model:open="jdbcInstOpen" :title="jdbcInstEdit ? '编辑 JDBC 实例' : '新建 JDBC 实例'" width="480">
-      <div class="f" style="margin-bottom: 12px"><span>name</span><a-input v-model:value="jdbcInstForm.name" :disabled="!!jdbcInstEdit" /></div>
-      <div class="f" style="margin-bottom: 12px">
-        <span>engine</span>
-        <a-select v-model:value="jdbcInstForm.engine" :options="[{ value: 'mysql', label: 'MySQL' }, { value: 'starrocks', label: 'StarRocks' }]" />
-      </div>
-      <div class="f" style="margin-bottom: 12px"><span>host</span><a-input v-model:value="jdbcInstForm.host" /></div>
-      <div class="f" style="margin-bottom: 12px"><span>port</span><a-input-number v-model:value="jdbcInstForm.port" style="width: 100%" /></div>
-      <a-button type="primary" :loading="jdbcInstSaving" @click="saveJdbcInst">保存</a-button>
-    </a-drawer>
-
-    <a-drawer v-model:open="jdbcSrcOpen" :title="jdbcSrcEdit ? '编辑 JDBC 源' : '新建 JDBC 源'" width="480">
-      <div class="f" style="margin-bottom: 12px"><span>name</span><a-input v-model:value="jdbcSrcForm.name" :disabled="!!jdbcSrcEdit" /></div>
-      <div class="f" style="margin-bottom: 12px"><span>instance</span><a-select v-model:value="jdbcSrcForm.instance" :options="jdbcInstOptions" /></div>
+    <a-drawer v-model:open="jdbcSrcOpen" :title="jdbcSrcEdit ? '编辑公共数仓' : '新建公共数仓'" width="480">
+      <div class="f" style="margin-bottom: 12px"><span>region</span><a-input v-model:value="jdbcSrcForm.region" :disabled="!!jdbcSrcEdit" /></div>
+      <div class="f" style="margin-bottom: 12px"><span>host</span><a-input v-model:value="jdbcSrcForm.host" /></div>
+      <div class="f" style="margin-bottom: 12px"><span>port</span><a-input-number v-model:value="jdbcSrcForm.port" style="width: 100%" /></div>
       <div class="f" style="margin-bottom: 12px"><span>database</span><a-input v-model:value="jdbcSrcForm.database" /></div>
       <div class="f" style="margin-bottom: 12px"><span>user</span><a-input v-model:value="jdbcSrcForm.user" /></div>
       <div class="f" style="margin-bottom: 12px"><span>password</span><a-input-password v-model:value="jdbcSrcForm.password" :placeholder="jdbcSrcEdit ? '不修改请留空' : '必填'" /></div>
@@ -537,7 +442,6 @@ const jdbcInstOptions = computed(() => jdbcInstances.value.map((i) => ({ value: 
       </template>
       <div class="f" style="margin-bottom: 12px"><span>expected_bucket_owner</span><a-input v-model:value="s3Form.expected_bucket_owner" /></div>
       <div class="f" style="margin-bottom: 12px"><span>kms_key_arn</span><a-input v-model:value="s3Form.kms_key_arn" /></div>
-      <a-checkbox v-model:checked="s3Form.is_default_landing">默认 Landing</a-checkbox>
       <div style="margin-top: 16px"><a-button type="primary" :loading="s3Saving" @click="saveS3">保存</a-button></div>
     </a-drawer>
   </div>

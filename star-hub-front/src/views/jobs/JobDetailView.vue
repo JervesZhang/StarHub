@@ -1,38 +1,35 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue'
-import { useRoute, useRouter } from 'vue-router'
+import { useRouter } from 'vue-router'
 import { message } from 'ant-design-vue'
 import {
   disableJob,
   enableJob,
   getAudit,
-  getClassifyTasks,
   getDoneObservations,
   getJob,
   getJobSchema,
   getDags,
-  getWarehouseSchemaList,
+  updateJob,
   updateJobOdsTarget,
   updateJobSchedule,
 } from '@/api/index'
-import type { AuditRow, ClassifyTask, DoneObservation, HubDag, Job, JobRegisteredColumn } from '@/api/types'
+import type { AuditRow, DoneObservation, HubDag, Job, JobRegisteredColumn } from '@/api/types'
 import { handleApiError, confirmText } from '@/utils/error'
 import { formatUtc } from '@/utils/time'
 import { tablePagination } from '@/utils/pagination'
 import JobTypeTag from '@/components/JobTypeTag.vue'
-import PipelineStrip from '@/components/PipelineStrip.vue'
 import PathPreview from '@/components/PathPreview.vue'
 import DoneStatusTag from '@/components/DoneStatusTag.vue'
-import StatusTag from '@/components/StatusTag.vue'
 import CdcJobDetail from '@/views/jobs/CdcJobDetail.vue'
 import CreateJobOverlay from '@/views/jobs/create/CreateJobOverlay.vue'
 import ExtractPartitionModal from '@/components/ExtractPartitionModal.vue'
+import ScheduleRunAtPicker from '@/components/ScheduleRunAtPicker.vue'
 import { useAppStore } from '@/stores/app'
-import { injectWindowSql, jobRunKinds, windowBounds } from '@/utils/jobs'
+import { injectWindowSql, jobRunKinds, RUN_KIND_LABEL, windowBounds } from '@/utils/jobs'
 
 const props = defineProps<{ jobId: string }>()
 const router = useRouter()
-const route = useRoute()
 const app = useAppStore()
 
 const job = ref<Job | null>(null)
@@ -43,14 +40,14 @@ const schemaCols = ref<JobRegisteredColumn[]>([])
 const dags = ref<HubDag[]>([])
 const extractOpen = ref(false)
 const auditRows = ref<AuditRow[]>([])
-const classifyRows = ref<ClassifyTask[]>([])
 const doneRows = ref<DoneObservation[]>([])
 const enableOpen = ref(false)
-const odsSchema = ref('')
 const odsPk = ref('')
 const odsLive = ref<number | undefined>()
-const warehouseSchemas = ref<string[]>([])
 const scheduleRunAt = ref('')
+const scheduleWeekday = ref('1')
+const scheduleMonthDay = ref(1)
+const scheduleClock = ref('01:00')
 const scheduleRetries = ref<Record<string, { retries: number; retry_delay_sec: number }>>({})
 
 const isCdc = computed(() => job.value?.ingest_type === 'cdc' || (!job.value && props.jobId.includes('.')))
@@ -58,25 +55,40 @@ const cdcKey = computed(() => {
   if (job.value?.instance && job.value.schema_name) return `${job.value.instance}.${job.value.schema_name}`
   return props.jobId
 })
+const canEnable = computed(() => {
+  const life = job.value?.lifecycle
+  return !!job.value && !job.value.enabled && life !== 'pending_approval' && life !== 'rejected'
+})
 
 async function load() {
   loading.value = true
   loadFailed.value = false
   try {
     job.value = await getJob(props.jobId)
-    odsSchema.value = job.value.ods_target?.schema || ''
     odsPk.value = Array.isArray(job.value.ods_target?.pk_columns)
       ? job.value.ods_target?.pk_columns.join(',')
       : String(job.value.ods_target?.pk_columns || '')
     odsLive.value = job.value.ods_target?.partition_live_number ?? undefined
     scheduleRunAt.value = job.value.schedule?.run_at || ''
+    const freq = job.value.schedule?.frequency || 'hourly'
+    const raw = scheduleRunAt.value
+    if (freq === 'weekly') {
+      const [day, clock] = raw.split(/\s+/)
+      scheduleWeekday.value = day || '1'
+      scheduleClock.value = clock || '01:00'
+    } else if (freq === 'monthly') {
+      const [day, clock] = raw.split(/\s+/)
+      scheduleMonthDay.value = Number(day) || 1
+      scheduleClock.value = clock || '01:00'
+    } else if (freq === 'daily') {
+      scheduleClock.value = raw || '01:00'
+    }
     const src = job.value.schedule?.retries_by_kind || {}
     const next: Record<string, { retries: number; retry_delay_sec: number }> = {}
     for (const kind of jobRunKinds(job.value)) {
       next[kind] = src[kind] || { retries: 3, retry_delay_sec: 60 }
     }
     scheduleRetries.value = next
-    warehouseSchemas.value = await getWarehouseSchemaList().catch(() => [])
   } catch (e) {
     if (props.jobId.includes('.')) {
       job.value = {
@@ -113,9 +125,6 @@ async function loadTab(tab: string) {
       const res = await getAudit({ target: job.value.job_id, limit: 100 })
       auditRows.value = res.items
     }
-    if (tab === 'classify') {
-      classifyRows.value = await getClassifyTasks({ job_id: job.value.job_id })
-    }
     if (tab === 'ready') {
       const res = await getDoneObservations({ job_id: job.value.job_id })
       doneRows.value = res.items ?? []
@@ -127,28 +136,6 @@ async function loadTab(tab: string) {
 
 watch(activeTab, (tab) => {
   void loadTab(tab)
-})
-
-const pipeline = computed(() => {
-  const j = job.value
-  if (!j) return []
-  const lake = j.create_lake !== false
-  if (j.ingest_type === 'jdbc') {
-    const steps = [
-      { key: 'extract', label: '抽取', status: String(j.overview?.extract_status || '未开始') },
-      { key: 'done', label: '业务 done', status: j.last_done_status, done: true },
-      { key: 'ready', label: 'done 就绪', status: String(j.overview?.done_ready || '未开始') },
-    ]
-    if (lake) steps.push({ key: 'ods', label: 'ODS', status: String(j.overview?.ods_status || '未开始') })
-    return steps
-  }
-  const steps = [
-    { key: 'reg', label: '采集/登记', status: j.enabled ? '已登记' : '已停用' },
-    { key: 'done', label: 'S3 done', status: j.last_done_status, done: true },
-    { key: 'ready', label: 'done 就绪', status: String(j.overview?.done_ready || '未开始') },
-  ]
-  if (lake) steps.push({ key: 'ods', label: 'ODS', status: String(j.overview?.ods_status || '未开始') })
-  return steps
 })
 
 async function confirmDisable() {
@@ -179,8 +166,13 @@ const extractInjectedSql = computed(() => {
 async function saveSchedule() {
   if (!job.value) return
   try {
+    const freq = job.value.schedule?.frequency || 'hourly'
+    let runAt = scheduleRunAt.value
+    if (freq === 'weekly') runAt = `${scheduleWeekday.value} ${scheduleClock.value}`
+    else if (freq === 'monthly') runAt = `${scheduleMonthDay.value} ${scheduleClock.value}`
+    else if (freq === 'daily') runAt = scheduleClock.value
     await updateJobSchedule(job.value.job_id, {
-      run_at: scheduleRunAt.value,
+      run_at: runAt,
       retries_by_kind: scheduleRetries.value,
     })
     message.success('已更新调度')
@@ -194,7 +186,6 @@ async function saveOds() {
   if (!job.value) return
   try {
     await updateJobOdsTarget(job.value.job_id, {
-      schema: odsSchema.value,
       pk_columns: odsPk.value,
       partition_live_number: odsLive.value,
     })
@@ -211,12 +202,25 @@ async function confirmEnable() {
     enableOpen.value = true
     return
   }
+  const ok = await confirmText(`启用接入 ${job.value.job_name}`, '将恢复对应 DAG。', '启用', job.value.job_name)
+  if (!ok) return
   try {
     await enableJob(job.value.job_id)
     message.success('已启用')
     await load()
   } catch (e) {
     handleApiError(e, '启用失败')
+  }
+}
+
+async function resubmit() {
+  if (!job.value) return
+  try {
+    await updateJob(job.value.job_id, { resubmit: true })
+    message.success('已重新提交，进入接入审批')
+    await load()
+  } catch (e) {
+    handleApiError(e, '重新提交失败')
   }
 }
 </script>
@@ -243,48 +247,51 @@ async function confirmEnable() {
         <a-button v-if="job.ingest_type === 'jdbc'" @click="confirmExtract">立即抽取</a-button>
         <a-button danger @click="confirmDisable">停用</a-button>
       </template>
-      <a-button v-else-if="job.lifecycle !== 'pending_classify' && job.lifecycle !== 'pending_approval'" type="primary" @click="confirmEnable">启用</a-button>
+      <a-button v-else-if="job.lifecycle === 'rejected'" type="primary" @click="resubmit">重新提交</a-button>
+      <a-button v-else-if="canEnable" type="primary" @click="confirmEnable">启用</a-button>
     </div>
 
     <a-tabs v-model:active-key="activeTab" size="small">
       <a-tab-pane key="overview" tab="概览">
-        <div class="stat-row">
-          <div class="stat-card">
-            <DoneStatusTag :status="job.last_done_status" />
-            <div class="stat-l">上一分区 done</div>
-          </div>
-          <div class="stat-card">
-            <div class="stat-v">{{ job.create_lake === false ? '不入湖' : (job.overview?.ods_status || '未开始') }}</div>
-            <div class="stat-l">上一分区 ODS</div>
-          </div>
+        <div class="stat-row stat-row-3">
           <div v-if="job.ingest_type === 'jdbc'" class="stat-card">
             <div class="stat-v">{{ job.overview?.extract_status || '未开始' }}</div>
-            <div class="stat-l">上一分区抽取</div>
+            <div class="stat-l">抽取</div>
+          </div>
+          <div v-else class="stat-card">
+            <div class="stat-v">{{ job.enabled ? '已登记' : '已停用' }}</div>
+            <div class="stat-l">登记</div>
+          </div>
+          <div class="stat-card">
+            <DoneStatusTag :status="job.last_done_status" />
+            <div class="stat-l">数据抽取</div>
+          </div>
+          <div class="stat-card">
+            <div class="stat-v">{{ job.overview?.ods_status || '未开始' }}</div>
+            <div class="stat-l">ODS 加载</div>
           </div>
         </div>
-        <PipelineStrip :steps="pipeline" />
         <p>接入方式 {{ job.landing?.load_mode || job.producer?.load_mode || job.extract?.load_mode || '—' }}</p>
+        <p>存储 Bucket {{ job.landing?.bucket || '—' }}</p>
         <PathPreview :path="job.landing?.path" />
-        <div v-if="job.create_lake !== false && job.ods_target" style="margin-top: 12px">
+        <div v-if="job.ods_target" style="margin-top: 12px">
           <div class="form-grid">
             <div class="f"><span>catalog</span><a-input :value="job.ods_target.catalog" disabled /></div>
-            <div class="f"><span>schema</span><a-select v-model:value="odsSchema" :options="warehouseSchemas.map((s) => ({ value: s, label: s }))" /></div>
+            <div class="f"><span>schema</span><a-input :value="job.ods_target.schema" disabled /></div>
             <div class="f"><span>table</span><a-input :value="job.ods_target.table" disabled /></div>
             <div class="f"><span>pk_columns</span><a-input v-model:value="odsPk" /></div>
             <div class="f"><span>partition_live_number</span><a-input-number v-model:value="odsLive" :min="1" /></div>
+            <div class="f"><span>建模</span><a-input :value="job.overview?.modeled ? '已建模' : '未建模'" disabled /></div>
           </div>
           <a-button type="primary" style="margin-top: 8px" @click="saveOds">保存湖仓表</a-button>
         </div>
       </a-tab-pane>
       <a-tab-pane v-if="job.ingest_type === 'jdbc'" key="extract" tab="抽取">
-        <p>模式 {{ job.extract?.mode }} · 接入方式 {{ job.extract?.load_mode }} · 源 {{ job.source_ref }}</p>
+        <p>接入模式 {{ job.extract?.mode }} · 接入方式 {{ job.extract?.load_mode }} · 源 region {{ job.source_region || job.source_ref }}</p>
         <p>增量字段 {{ job.extract?.incremental_column || '—' }}</p>
-        <PathPreview :path="job.landing?.path" />
         <PathPreview :path="job.extract?.sql" />
-        <p v-if="job.extract?.load_mode === 'incr'" class="hint">Airflow 按 partition_key 注入窗口。当前分区注入预览：</p>
+        <p v-if="job.extract?.load_mode === 'incr'" class="hint">分区抽取样例</p>
         <PathPreview v-if="extractInjectedSql" :path="extractInjectedSql" />
-        <p class="hint">最近抽取取该 JDBC DAG 最近运行；无运行显示「未开始」。</p>
-        <StatusTag :value="String(job.overview?.extract_status || '未开始')" />
       </a-tab-pane>
       <a-tab-pane v-if="job.ingest_type === 'jdbc'" key="mapping" tab="字段映射">
         <a-table :data-source="job.extract?.columns || []" row-key="src_name" size="small" :pagination="false" :columns="[{ title: '源字段', dataIndex: 'src_name' }, { title: '源类型', dataIndex: 'src_type' }, { title: '输出字段名', dataIndex: 'out_name' }, { title: '输出类型', dataIndex: 'out_type' }]" />
@@ -298,22 +305,28 @@ async function confirmEnable() {
         </a-table>
       </a-tab-pane>
       <a-tab-pane key="schedule" tab="调度">
-        <p>入湖 {{ job.create_lake === false ? '否' : '是' }} · S3 源 {{ job.s3_source || '—' }} · 频率 {{ job.schedule?.frequency }} · partition_key {{ job.schedule?.partition_key_fmt || '只读' }}</p>
+        <p>存储 Bucket {{ job.landing?.bucket || '—' }} · 频率 {{ job.schedule?.frequency }} · partition_key {{ job.schedule?.partition_key_fmt || '只读' }}</p>
+        <a-button style="margin-bottom: 8px" @click="router.push({ path: '/loads', query: { ingest_type: job.ingest_type, job_id: job.job_id } })">查看加载记录</a-button>
         <div class="form-grid" style="margin-bottom: 12px">
-          <div class="f"><span>运行时间</span><a-input v-model:value="scheduleRunAt" /></div>
+          <div v-if="(job.schedule?.frequency || 'hourly') === 'hourly'" class="f"><span>运行时间</span><ScheduleRunAtPicker v-model="scheduleRunAt" hourly /></div>
+          <div v-else-if="job.schedule?.frequency === 'weekly'" class="f"><span>星期</span>
+            <a-select v-model:value="scheduleWeekday" :options="[{value:'1',label:'周一'},{value:'2',label:'周二'},{value:'3',label:'周三'},{value:'4',label:'周四'},{value:'5',label:'周五'},{value:'6',label:'周六'},{value:'7',label:'周日'}]" />
+          </div>
+          <div v-else-if="job.schedule?.frequency === 'monthly'" class="f"><span>日期</span><a-input-number v-model:value="scheduleMonthDay" :min="1" :max="28" /></div>
+          <div v-if="job.schedule?.frequency && job.schedule.frequency !== 'hourly'" class="f"><span>运行时间</span><ScheduleRunAtPicker v-model="scheduleClock" /></div>
         </div>
         <div v-for="(cfg, kind) in scheduleRetries" :key="kind" class="form-grid" style="margin-bottom: 8px">
           <div class="f"><span>{{ kind }} 重跑次数</span><a-input-number v-model:value="cfg.retries" :min="0" :max="10" /></div>
           <div class="f"><span>间隔（秒）</span><a-input-number v-model:value="cfg.retry_delay_sec" :min="1" /></div>
         </div>
         <a-button type="primary" style="margin-bottom: 12px" @click="saveSchedule">保存调度</a-button>
-        <p class="hint">查看运行与补数请打开 Airflow。</p>
-        <a-table :data-source="dags" row-key="dag_id" size="small" :pagination="tablePagination()" :columns="[{ title: 'DAG', key: 'name' }, { title: '类型', dataIndex: 'run_kind' }, { title: '状态', key: 'st' }, { title: '操作', key: 'ops' }]">
+        <a-table :data-source="dags" row-key="dag_id" size="small" :pagination="tablePagination()" :columns="[{ title: 'DAG', key: 'name' }, { title: '类型', key: 'kind' }, { title: '状态', key: 'st' }, { title: '操作', key: 'ops' }]">
           <template #bodyCell="{ column, record }">
             <template v-if="column.key === 'name'">
               <div class="t1">{{ record.dag_id }}</div>
               <div class="t2">{{ record.subtitle || record.ods_table || job.job_name }}</div>
             </template>
+            <template v-else-if="column.key === 'kind'">{{ RUN_KIND_LABEL[record.run_kind as keyof typeof RUN_KIND_LABEL] || record.run_kind }}</template>
             <template v-else-if="column.key === 'st'">{{ record.paused ? '已暂停' : '运行' }}</template>
             <template v-else-if="column.key === 'ops'">
               <a v-if="record.ops_url" :href="record.ops_url" target="_blank" rel="noreferrer">打开 Airflow</a>
@@ -324,22 +337,8 @@ async function confirmEnable() {
         </a-table>
       </a-tab-pane>
       <a-tab-pane key="schema" tab="Schema">
-        <a-button v-if="job.create_lake !== false" @click="router.push({ path: '/schema/warehouse', query: { tab: 'other', job_id: job.job_id } })">仓内结构</a-button>
+        <a-button @click="router.push({ path: '/schema/warehouse', query: { tab: 'other', job_id: job.job_id } })">仓内结构</a-button>
         <a-table :data-source="schemaCols" row-key="name" size="small" :pagination="false" :columns="[{ title: '字段名', dataIndex: 'name' }, { title: '类型', dataIndex: 'type' }, { title: '可空', dataIndex: 'nullable' }, { title: '注释', dataIndex: 'comment' }]" />
-      </a-tab-pane>
-      <a-tab-pane key="classify" tab="分级分类">
-        <a-table
-          :data-source="classifyRows"
-          row-key="task_id"
-          size="small"
-          :pagination="false"
-          :columns="[{ title: '对象', dataIndex: 'table_name' }, { title: '表分级', dataIndex: 'table_level' }, { title: '字段进度', key: 'pg' }]"
-        >
-          <template #bodyCell="{ column, record }">
-            <template v-if="column.key === 'pg'">{{ record.labeled_columns ?? 0 }} / {{ record.total_columns ?? 0 }}</template>
-          </template>
-        </a-table>
-        <a-button v-if="job.lifecycle === 'pending_classify'" type="primary" style="margin-top: 8px" @click="router.push('/classify')">去标注</a-button>
       </a-tab-pane>
       <a-tab-pane key="log" tab="日志">
         <a-table :data-source="auditRows" row-key="id" size="small" :pagination="tablePagination()" :columns="[{ title: '时间', dataIndex: 'created_at' }, { title: '操作人', dataIndex: 'operator' }, { title: 'action', dataIndex: 'action' }, { title: 'target', dataIndex: 'target' }]">

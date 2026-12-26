@@ -37,7 +37,7 @@ class Settings(BaseSettings):
     databricks_http_path: str = ""
     databricks_catalog: str = "starhub"
     databricks_ods_schema: str = "ods"
-    # CDC 数仓 business_db 与 S3/JDBC/API schema 下拉，逗号分隔，第一项为默认。
+    databricks_binlog_schema: str = "ods"
     warehouse_schemas: str = "ods"
 
     # Airflow REST。未配置时登记 DAG 仍写入控制面，查询运行返回 503。

@@ -233,7 +233,7 @@ onMounted(() => {
       <a-button v-resource="'button.alert.query'" :loading="loading" @click="load">刷新</a-button>
     </div>
 
-    <div class="stat-row alert-stats">
+    <div class="stat-row stat-row-4 alert-stats">
       <div class="stat-card"><div class="stat-v">{{ stats.today }}</div><div class="stat-l">今日告警</div></div>
       <div class="stat-card"><div class="stat-v st-warn">{{ stats.critical }}</div><div class="stat-l">严重告警</div></div>
       <div class="stat-card"><div class="stat-v st-warn">{{ stats.failed }}</div><div class="stat-l">飞书投递失败</div></div>

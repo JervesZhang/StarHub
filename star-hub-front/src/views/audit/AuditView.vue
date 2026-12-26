@@ -81,7 +81,7 @@ function nowrapCell() {
 <template>
   <div>
     <div class="crumb">数据集成 / 系统 / 审计日志</div>
-    <h1 style="margin: 0 0 12px; font-size: 22px; font-weight: 700">审计日志</h1>
+    <h1 style="margin: 0 0 12px; font-size: 24px; font-weight: 700">审计日志</h1>
     <div class="filters">
       <div class="f">
         <span>开始 ({{ app.timezone }})</span>

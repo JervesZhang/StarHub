@@ -188,8 +188,8 @@ export function landCls(v: string) {
 }
 
 export const JOB_RUN_LABEL: Record<string, string> = {
-  pending_classify: '待标注',
   pending_approval: '待审批',
+  rejected: '已驳回',
   running: '运行中',
   partial: '部分运行',
   mismatch: '状态不一致',
@@ -208,9 +208,9 @@ export function jobRunLabel(value?: string | null): string {
 export function runCls(run: string) {
   const label = JOB_RUN_LABEL[run] || run
   if (label === '运行中' || label === 'RUNNING' || label === '已登记') return 'st-ok'
-  if (label === '失败' || label === 'FAILED' || label === '已暂停' || label === 'PAUSED' || label === '状态不一致') return 'st-warn'
+  if (label === '失败' || label === 'FAILED' || label === '已暂停' || label === 'PAUSED' || label === '状态不一致' || label === '已驳回') return 'st-warn'
   if (label === '已停止' || label === 'STOPPED' || label === '已停用' || label === '未知') return 'st-muted'
-  if (label === '部分运行' || label === '待标注' || label === '待审批') return 'st-info'
+  if (label === '部分运行' || label === '待审批') return 'st-info'
   return 'st-info'
 }
 
@@ -244,22 +244,10 @@ export function defaultLiveNumber(mode: string): number | null {
   return null
 }
 
-export const LOAD_LAYERS = [
-  '',
-  'stg',
-  'ods',
-  'dwd_cur',
-  'dwd_chain',
-  'dwd_hi',
-  'dwd_di',
-  'dwd_hf',
-  'dwd_df',
-] as const
+export const LOAD_LAYERS = ['', 'binlog', 'ods'] as const
 
-/** 加载记录层展示名：ods -> ods（Binlog），dwd_* -> ods_*（数仓），stg 仅存量 */
 export function loadLayerLabel(layer: string): string {
-  if (layer === 'stg') return 'stg（存量）'
-  if (layer === 'ods') return 'ods（Binlog）'
-  if (layer.startsWith('dwd_')) return `ods_${layer.slice(4)}（数仓）`
+  if (layer === 'binlog') return 'Binlog'
+  if (layer === 'ods') return 'ODS'
   return layer
 }

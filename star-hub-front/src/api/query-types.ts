@@ -40,14 +40,6 @@ export interface DoneQuery {
   ingest_type?: string
 }
 
-export interface ClassifyQuery {
-  job_id?: string
-  ingest_type?: string
-  status?: string
-  limit?: number
-  offset?: number
-}
-
 export interface ConnectorQuery {
   q?: string
   inst?: string

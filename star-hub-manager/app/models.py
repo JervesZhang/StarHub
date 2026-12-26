@@ -685,30 +685,21 @@ class HubS3Source(AutoIncrementIdMixin, SoftDeleteMixin, Base):
     updated_at: Mapped[datetime] = mapped_column(DateTime)
 
 
-class HubJdbcInstance(AutoIncrementIdMixin, SoftDeleteMixin, Base):
-    """JDBC 实例：引擎 + host + port。"""
-
-    __tablename__ = "hub_jdbc_instance"
-    __table_args__ = (UniqueConstraint("name", name="uk_hub_jdbc_instance_name"),)
-
-    name: Mapped[str] = mapped_column(String(64))
-    engine: Mapped[str] = mapped_column(String(16))
-    host: Mapped[str] = mapped_column(String(256))
-    port: Mapped[int] = mapped_column(Integer, default=3306)
-    created_by: Mapped[str] = mapped_column(String(64), default="")
-    updated_by: Mapped[str] = mapped_column(String(64), default="")
-    created_at: Mapped[datetime] = mapped_column(DateTime)
-    updated_at: Mapped[datetime] = mapped_column(DateTime)
-
-
 class HubJdbcSource(AutoIncrementIdMixin, SoftDeleteMixin, Base):
-    """JDBC 源：挂在实例下，账号与权限可不同。"""
+    """公共数仓：按 region 至多一条，到库级别。"""
 
     __tablename__ = "hub_jdbc_source"
-    __table_args__ = (UniqueConstraint("name", name="uk_hub_jdbc_source_name"),)
+    __table_args__ = (
+        UniqueConstraint("name", name="uk_hub_jdbc_source_name"),
+        UniqueConstraint("region", name="uk_hub_jdbc_source_region"),
+    )
 
     name: Mapped[str] = mapped_column(String(64))
-    instance_name: Mapped[str] = mapped_column(String(64))
+    region: Mapped[str] = mapped_column(String(64), default="")
+    engine: Mapped[str] = mapped_column(String(16), default="starrocks")
+    host: Mapped[str] = mapped_column(String(256), default="")
+    port: Mapped[int] = mapped_column(Integer, default=9030)
+    instance_name: Mapped[str] = mapped_column(String(64), default="")
     database_name: Mapped[str] = mapped_column(String(128))
     db_user: Mapped[str] = mapped_column(String(128))
     db_password: Mapped[str] = mapped_column(EncryptedString(1024))
@@ -741,7 +732,7 @@ class HubJob(AutoIncrementIdMixin, SoftDeleteMixin, Base):
     job_name: Mapped[str] = mapped_column(String(256))
     ingest_type: Mapped[str] = mapped_column(String(16))
     source_type: Mapped[str | None] = mapped_column(String(16), nullable=True)
-    lifecycle: Mapped[str] = mapped_column(String(32), default="pending_classify")
+    lifecycle: Mapped[str] = mapped_column(String(32), default="pending_approval")
     enabled: Mapped[int] = mapped_column(TINYINT, default=0)
     source_ref: Mapped[str] = mapped_column(String(128), default="")
     s3_source: Mapped[str] = mapped_column(String(64), default="")
@@ -757,25 +748,6 @@ class HubJob(AutoIncrementIdMixin, SoftDeleteMixin, Base):
     classify_deferred: Mapped[int] = mapped_column(TINYINT, default=0)
     created_by: Mapped[str] = mapped_column(String(64), default="")
     updated_by: Mapped[str] = mapped_column(String(64), default="")
-    created_at: Mapped[datetime] = mapped_column(DateTime)
-    updated_at: Mapped[datetime] = mapped_column(DateTime)
-
-
-class HubClassifyTask(AutoIncrementIdMixin, Base):
-    """分级分类标注任务。CDC 一任务可多表，一行一表。"""
-
-    __tablename__ = "hub_classify_task"
-    __table_args__ = (
-        UniqueConstraint("task_id", name="uk_hub_classify_task_id"),
-        Index("idx_hub_classify_job", "job_id"),
-    )
-
-    task_id: Mapped[str] = mapped_column(String(64))
-    job_id: Mapped[str] = mapped_column(String(256))
-    table_name: Mapped[str] = mapped_column(String(128))
-    table_level: Mapped[str | None] = mapped_column(String(8), nullable=True)
-    columns_json: Mapped[list | None] = mapped_column(JSON, nullable=True)
-    status: Mapped[str] = mapped_column(String(16), default="pending")
     created_at: Mapped[datetime] = mapped_column(DateTime)
     updated_at: Mapped[datetime] = mapped_column(DateTime)
 
@@ -856,3 +828,24 @@ class HubDoneObservation(AutoIncrementIdMixin, Base):
     dag_id: Mapped[str | None] = mapped_column(String(256), nullable=True)
     run_id: Mapped[str | None] = mapped_column(String(256), nullable=True)
     observed_at: Mapped[datetime] = mapped_column(DateTime)
+
+
+class HubLoadRecord(AutoIncrementIdMixin, Base):
+    """湖仓同步 / 二三方采集 ODS 加载记录。只读观测，不作放行条件。"""
+
+    __tablename__ = "hub_load_record"
+    __table_args__ = (
+        UniqueConstraint("job_id", "layer", "partition_key", name="uk_hub_load_record_job_layer_part"),
+        Index("idx_hub_load_record_part", "partition_key", "ingest_type"),
+    )
+
+    job_id: Mapped[str] = mapped_column(String(256))
+    ingest_type: Mapped[str] = mapped_column(String(16))
+    ods_table: Mapped[str] = mapped_column(String(256), default="")
+    layer: Mapped[str] = mapped_column(String(16), default="ods")
+    partition_key: Mapped[str] = mapped_column(String(16))
+    status: Mapped[str] = mapped_column(String(16))
+    rows_hint: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    dag_id: Mapped[str | None] = mapped_column(String(256), nullable=True)
+    run_id: Mapped[str | None] = mapped_column(String(256), nullable=True)
+    loaded_at: Mapped[datetime] = mapped_column(DateTime)

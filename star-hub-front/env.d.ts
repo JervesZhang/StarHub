@@ -6,6 +6,7 @@ interface ImportMetaEnv {
   readonly VITE_PROXY_TARGET?: string
   readonly VITE_PROXY_PREFIX?: string
   readonly VITE_SQL_QUERY_DOMAIN?: string
+  readonly VITE_REGIONS?: string
 }
 
 interface ImportMeta {

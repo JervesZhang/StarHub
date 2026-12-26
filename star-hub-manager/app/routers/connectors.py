@@ -63,9 +63,7 @@ def create_connector(
     _user: CurrentUser = Depends(require_user),
 ):
     try:
-        row = catalog.create_connector(db, body)
-        db.flush()
-        return connector_out(row)
+        raise ValueError("不提供手搓新建 Connector，须通过接入任务发布")
     except Exception as exc:
         raise http_from_exc(exc) from exc
 
