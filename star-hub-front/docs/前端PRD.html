@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>StarHub 控制台 · 前端 PRD v2.41</title>
+  <title>数据集成 · 前端 PRD v2.41</title>
   <style>
     :root {
       --brand: #1f7a4d; --brand-soft: #e7f4ec; --sidebar: #f4f6f5; --page: #f5f7f6;
@@ -205,9 +205,9 @@
 <body>
 <div class="app">
   <header>
-    <div class="logo" onclick="go('console')"><i>S</i> StarHub</div>
+    <div class="logo" onclick="go('console')"><i>数</i> 数据集成</div>
     <div class="utils">
-      <span id="tzLabel">StarHub</span>
+      <span id="tzLabel">singapore · Asia/Singapore</span>
       <button type="button" onclick="go('health')">帮助</button>
       <button type="button" onclick="toggleNotify()">通知<span class="dot" id="nDot"></span></button>
       <span class="avatar" id="avatarBtn" onclick="toggleUserMenu(event)">—</span>
@@ -223,7 +223,7 @@
     <iframe id="ssoFrame" title="统一登录" src="https://auth.luteos.site" allow="local-network-access *; local-network *; loopback-network *"></iframe>
   </div>
   <div class="login-card" id="localPane" style="display:none">
-    <div style="display:flex;align-items:center;gap:8px;margin-bottom:8px"><span style="width:28px;height:28px;border-radius:6px;background:var(--brand);color:#fff;display:grid;place-items:center;font-weight:700">S</span><span style="font-size:20px;font-weight:700">StarHub 控制台</span></div>
+    <div style="display:flex;align-items:center;gap:8px;margin-bottom:8px"><span style="width:28px;height:28px;border-radius:6px;background:var(--brand);color:#fff;display:grid;place-items:center;font-weight:700">数</span><span style="font-size:20px;font-weight:700">数据集成</span></div>
     <p class="hint">本地账号登录 · POST /api/v1/auth/login<br>原型账号：admin/admin（系统管理员），user/user（普通用户），gov/gov（数据治理）</p>
     <div class="f"><span>用户名</span><input id="lgUser" placeholder="用户名" value="admin" /></div>
     <div class="f"><span>密码</span><input id="lgPwd" type="password" placeholder="密码" value="admin" onkeydown="if(event.key==='Enter')doLogin()" /></div>
@@ -672,7 +672,7 @@ function render() {
   document.getElementById("loginWrap").classList.remove("show");
   const av = document.getElementById("avatarBtn");
   av.textContent = (S.user.display || S.user.username || "?").slice(0, 1);
-  document.getElementById("tzLabel").textContent = `StarHub · ${REGION} · ${ENV} · ${TZ}`;
+  document.getElementById("tzLabel").textContent = `${REGION} · ${TZ}`;
   renderNav();
   const map = {
     console: pageConsole, jobs: pageJobs, "job-detail": pageJobDetail, sources: pageSources,
