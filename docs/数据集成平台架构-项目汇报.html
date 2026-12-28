@@ -1,0 +1,561 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>数据集成平台架构</title>
+  <style>
+    :root {
+      --navy: #102a43;
+      --blue: #1769aa;
+      --green: #1f7a4d;
+      --amber: #bf6b00;
+      --red: #b42318;
+      --ink: #172b3a;
+      --muted: #617487;
+      --line: #d7e0e8;
+      --paper: #f3f7fa;
+      --white: #fff;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html { scroll-behavior: smooth; }
+    body {
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      background: var(--paper);
+      color: var(--ink);
+      font-size: 15px;
+      line-height: 1.75;
+    }
+    .cover {
+      position: relative;
+      overflow: hidden;
+      color: #fff;
+      background: linear-gradient(135deg, #081c2c 0%, #124466 58%, #0b8061 135%);
+      padding: 34px max(28px, calc((100vw - 1180px) / 2)) 30px;
+    }
+    .cover:before {
+      content: "";
+      position: absolute;
+      right: -110px;
+      top: -220px;
+      width: 430px;
+      height: 430px;
+      border-radius: 50%;
+      border: 60px solid rgba(255,255,255,.06);
+    }
+    .cover:after {
+      content: "";
+      position: absolute;
+      left: 0; right: 0; bottom: 0;
+      height: 5px;
+      background: linear-gradient(90deg, #18aa76, #62c8b1, #f0b64d);
+    }
+    .eyebrow {
+      display: inline-block;
+      padding: 6px 14px;
+      border-radius: 99px;
+      border: 1px solid rgba(255,255,255,.25);
+      background: rgba(255,255,255,.1);
+      font-size: 11px;
+      font-weight: 800;
+      letter-spacing: 1.2px;
+    }
+    .cover h1 { font-size: 32px; line-height: 1.25; margin: 0; }
+    .subtitle { font-size: 16px; opacity: .86; max-width: 920px; }
+    .cover-meta {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 18px;
+      margin-top: 28px;
+      padding-top: 18px;
+      border-top: 1px solid rgba(255,255,255,.18);
+    }
+    .cover-meta label { display: block; font-size: 10px; opacity: .55; letter-spacing: 1px; }
+    .cover-meta strong { font-size: 14px; }
+    .toolbar {
+      position: sticky;
+      top: 0;
+      z-index: 20;
+      background: rgba(255,255,255,.95);
+      backdrop-filter: blur(10px);
+      border-bottom: 1px solid var(--line);
+    }
+    .toolbar-inner {
+      max-width: 1180px;
+      margin: auto;
+      padding: 10px 22px;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      overflow: auto;
+    }
+    .toolbar a {
+      text-decoration: none;
+      white-space: nowrap;
+      color: var(--muted);
+      font-size: 12px;
+      font-weight: 700;
+      padding: 6px 9px;
+      border-radius: 7px;
+    }
+    .toolbar a:hover { background: #e8f5f0; color: var(--green); }
+    .print-btn {
+      margin-left: auto;
+      border: 1px solid var(--line);
+      background: #fff;
+      color: var(--navy);
+      border-radius: 7px;
+      padding: 6px 11px;
+      font-weight: 700;
+      cursor: pointer;
+    }
+    .container { max-width: 1180px; margin: auto; padding: 34px 24px 72px; }
+    .section { margin-bottom: 48px; scroll-margin-top: 64px; }
+    .section-head {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      border-bottom: 2px solid var(--line);
+      padding-bottom: 11px;
+      margin-bottom: 18px;
+    }
+    .num {
+      width: 33px; height: 33px;
+      border-radius: 8px;
+      background: var(--navy);
+      color: #fff;
+      display: grid;
+      place-items: center;
+      font-weight: 900;
+    }
+    .section-head h2 { font-size: 20px; color: var(--navy); }
+    .kicker { margin-left: auto; font-size: 12px; color: var(--muted); }
+    .card, .arch {
+      background: #fff;
+      border: 1px solid var(--line);
+      border-radius: 13px;
+      padding: 20px 22px;
+      margin-bottom: 14px;
+    }
+    .card h3, .arch h3 { color: var(--navy); font-size: 16px; margin-bottom: 10px; }
+    .card p, .arch p { color: #314556; }
+    .callout {
+      border-left: 5px solid var(--green);
+      background: linear-gradient(90deg, #edf9f4, #fff);
+      border-radius: 0 11px 11px 0;
+      padding: 16px 20px;
+      margin-bottom: 16px;
+      font-weight: 600;
+    }
+    .callout.info { border-left-color: var(--blue); background: linear-gradient(90deg, #eef6ff, #fff); }
+    .metrics { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; margin-bottom: 16px; }
+    .metric {
+      background: #fff;
+      border: 1px solid var(--line);
+      border-top: 4px solid var(--green);
+      border-radius: 11px;
+      padding: 16px;
+    }
+    .metric .value { font-size: 22px; font-weight: 900; color: var(--green); line-height: 1.2; }
+    .metric .label { font-size: 13px; font-weight: 800; color: var(--navy); margin-top: 5px; }
+    .metric .hint { font-size: 12px; color: var(--muted); line-height: 1.45; }
+    .grid2 { display: grid; grid-template-columns: repeat(2, 1fr); gap: 14px; }
+    .grid3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; }
+    .pipe {
+      background: #fff;
+      border: 1px solid var(--line);
+      border-radius: 12px;
+      padding: 16px 18px;
+      border-top: 3px solid var(--green);
+    }
+    .pipe h4 { font-size: 15px; color: var(--navy); margin-bottom: 6px; }
+    .pipe p, .pipe li { font-size: 13px; color: #3d5163; }
+    .pipe ul { padding-left: 18px; }
+    .lane { display: grid; gap: 10px; }
+    .lane-row {
+      display: grid;
+      grid-template-columns: 118px 1fr;
+      gap: 10px;
+      align-items: stretch;
+    }
+    .lane-label {
+      background: #eef4f8;
+      border-radius: 8px;
+      display: grid;
+      place-items: center;
+      font-size: 12px;
+      font-weight: 800;
+      color: var(--navy);
+      padding: 10px;
+      text-align: center;
+    }
+    .nodes { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+    .node {
+      background: #f8fbfc;
+      border: 1px solid #bfd0dc;
+      border-radius: 9px;
+      padding: 10px 12px;
+      min-width: 118px;
+      text-align: center;
+      font-weight: 800;
+      color: var(--navy);
+      font-size: 13px;
+    }
+    .node small { display: block; color: var(--muted); font-weight: 500; font-size: 11px; }
+    .arrow { color: var(--green); font-weight: 900; }
+    .control {
+      margin-top: 12px;
+      background: #eaf8f2;
+      border: 1px dashed #76b89e;
+      color: #096d4a;
+      text-align: center;
+      border-radius: 9px;
+      padding: 11px;
+      font-weight: 800;
+    }
+    .flow {
+      display: grid;
+      grid-template-columns: repeat(5, 1fr);
+      gap: 10px;
+      margin: 8px 0 4px;
+    }
+    .step {
+      background: #fff;
+      border: 1px solid var(--line);
+      border-radius: 10px;
+      padding: 12px;
+    }
+    .step b { display: block; color: var(--navy); font-size: 13px; }
+    .step span { color: var(--muted); font-size: 12px; }
+    .table-wrap { overflow: auto; }
+    table { width: 100%; border-collapse: collapse; font-size: 13px; min-width: 760px; }
+    th { background: var(--navy); color: #fff; padding: 10px 12px; text-align: left; font-size: 12px; }
+    td { padding: 10px 12px; border-bottom: 1px solid var(--line); vertical-align: top; }
+    tr:nth-child(even) td { background: #fafcfd; }
+    code, .mono { font-family: Consolas, "Courier New", monospace; font-size: 12px; }
+    .pill {
+      display: inline-flex;
+      padding: 2px 8px;
+      border-radius: 99px;
+      font-size: 11px;
+      font-weight: 800;
+    }
+    .ok { background: #dff6e9; color: #087443; }
+    .wip { background: #fff0cf; color: #895000; }
+    .gap { background: #fde8e6; color: #9b1c1c; }
+    .note {
+      background: #fff8e8;
+      border: 1px solid #f3d38e;
+      color: #815009;
+      border-radius: 11px;
+      padding: 16px 18px;
+      margin: 12px 0;
+    }
+    .decision {
+      background: linear-gradient(135deg, #102a43, #155a68);
+      color: #fff;
+      border-radius: 14px;
+      padding: 24px;
+    }
+    .decision h3 { font-size: 18px; margin-bottom: 8px; }
+    .decision ul { padding-left: 20px; }
+    .muted { color: var(--muted); font-size: 13px; }
+    .footer {
+      text-align: center;
+      background: #fff;
+      border-top: 1px solid var(--line);
+      padding: 26px;
+      color: var(--muted);
+      font-size: 12px;
+    }
+    .footer strong { color: var(--navy); }
+    @media (max-width: 980px) {
+      .cover-meta, .metrics, .grid3, .flow { grid-template-columns: 1fr 1fr; }
+      .grid2, .lane-row { grid-template-columns: 1fr; }
+      .kicker { display: none; }
+    }
+    @media (max-width: 560px) {
+      .cover { padding: 36px 20px; }
+      .cover h1 { font-size: 26px; }
+      .cover-meta, .metrics, .grid3, .flow { grid-template-columns: 1fr; }
+      .toolbar { display: none; }
+    }
+    @media print {
+      body { background: #fff; font-size: 12px; }
+      .toolbar { display: none; }
+      .section { break-inside: avoid-page; }
+    }
+  </style>
+</head>
+<body>
+  <header class="cover">
+    <h1>数据集成平台架构</h1>
+  </header>
+
+  <nav class="toolbar">
+    <div class="toolbar-inner">
+      <a href="#summary">平台定位</a>
+      <a href="#scope">一期范围</a>
+      <a href="#arch">总体架构</a>
+      <a href="#pipes">入湖链路</a>
+      <a href="#landing">Landing 原则</a>
+      <a href="#control">控制面流程</a>
+      <a href="#connect">组件协同</a>
+      <a href="#ready">就绪与账本</a>
+      <a href="#region">多中心部署</a>
+      <a href="#gov">治理</a>
+      <button class="print-btn" onclick="window.print()">打印 / 导出 PDF</button>
+    </div>
+  </nav>
+
+  <main class="container">
+    <section class="section" id="summary">
+      <div class="section-head"><span class="num">0</span><h2>平台定位</h2></div>
+      <div class="card">
+        <p>海外一期的建设目标，是形成与国内 CDC 控制台同级的数据集成运营平台。运营人员统一通过数据集成控制台开展 CDC / 湖仓同步接入与运维操作，采集系统通过统一接口接入二三方采集任务。平台按数据中心独立运行，不承担跨区调度，并以分区实际落地结果作为状态判定依据。</p>
+      </div>
+    </section>
+
+    <section class="section" id="scope">
+      <div class="section-head"><span class="num">1</span><h2>一期范围</h2></div>
+      <div class="grid2">
+        <div class="card">
+          <h3>一期做什么</h3>
+          <p>一期范围限定为 CDC 同步、跨数据中心湖仓同步及二三方采集入湖三类场景，数据统一落入 ODS 层，并配套建设身份认证、权限控制、接入审批、审计与告警能力。</p>
+        </div>
+        <div class="card">
+          <h3>一期不做什么</h3>
+          <p>一期范围不包括 DWS / ADS、跨区调度、采集 IDE、数据标注及 DAG 编辑器；海外加载判定不依赖控制面就绪表，控制台提供调度运行只读查询，不提供补数、运行编排管理及湖仓数据操作相关能力。</p>
+        </div>
+      </div>
+    </section>
+
+    <section class="section" id="arch">
+      <div class="section-head"><span class="num">2</span><h2>总体架构</h2></div>
+      <div class="arch">
+        <h3>单数据中心架构</h3>
+        <div class="lane">
+          <div class="lane-row">
+            <div class="lane-label">业务入口</div>
+            <div class="nodes">
+              <div class="node">运营人员<small>统一使用数据集成控制台</small></div>
+              <span class="arrow">→</span>
+              <div class="node">数据集成控制台<small>按数据中心访问对应控制面</small></div>
+              <span class="arrow">→</span>
+              <div class="node">区域控制面<small>统一管理接入、审批与观测</small></div>
+            </div>
+          </div>
+          <div class="lane-row">
+            <div class="lane-label">数据落地</div>
+            <div class="nodes">
+              <div class="node">CDC / 湖仓 / 二三方<small>三类链路统一接入</small></div>
+              <span class="arrow">→</span>
+              <div class="node">本区 Landing 存储<small>统一承载分区对象与就绪标记</small></div>
+            </div>
+          </div>
+          <div class="lane-row">
+            <div class="lane-label">调度加载</div>
+            <div class="nodes">
+              <div class="node">调度编排服务<small>按就绪条件触发加载</small></div>
+              <span class="arrow">→</span>
+              <div class="node">湖仓 ODS<small>统一完成入湖与查询</small></div>
+            </div>
+          </div>
+        </div>
+        <div class="control">平台采用控制面与数据面分离架构，接入管理、数据落地和调度加载分别归口，避免跨组件耦合。</div>
+      </div>
+      <div class="table-wrap card">
+        <table>
+          <thead>
+            <tr><th>层次</th><th>核心职责</th></tr>
+          </thead>
+          <tbody>
+            <tr><td>控制台</td><td>承载接入配置、审批入口、状态查看和多数据中心切换</td></tr>
+            <tr><td>控制面</td><td>负责任务管理、审批发布、done 就绪观测、DAG 登记与运行查询</td></tr>
+            <tr><td>数据落地</td><td>统一承接 CDC、湖仓同步和二三方采集数据的本区落地</td></tr>
+            <tr><td>调度编排</td><td>依据就绪条件执行加载任务，并保障失败重试能力</td></tr>
+            <tr><td>湖仓</td><td>承接 ODS 入湖与只读查询能力</td></tr>
+            <tr><td>跨区数据源</td><td>为湖仓同步提供只读数据来源</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <section class="section" id="pipes">
+      <div class="section-head"><span class="num">3</span><h2>入湖链路</h2></div>
+      <div class="grid3">
+        <div class="pipe">
+          <h4>CDC 同步</h4>
+          <p>业务库变更经采集组件写入本区 Landing，控制面完成就绪发布后，由调度服务执行 ODS 加载。</p>
+        </div>
+        <div class="pipe">
+          <h4>湖仓同步</h4>
+          <p>跨区只读数据源通过同步任务抽取到本区 Landing，再由同一加载链路完成入湖。</p>
+        </div>
+        <div class="pipe">
+          <h4>二三方采集</h4>
+          <p>采集系统经控制面推送数据到本区 Landing，并在完成后发布就绪标记，随后进入加载流程。</p>
+        </div>
+      </div>
+      <div class="table-wrap card">
+        <table>
+          <thead>
+            <tr><th>链路</th><th>数据来源</th><th>落地方式</th><th>入湖方式</th></tr>
+          </thead>
+          <tbody>
+            <tr><td>CDC 同步</td><td>业务库增量与初始化数据</td><td>采集组件写入本区 Landing</td><td>调度服务按就绪条件加载至 ODS</td></tr>
+            <tr><td>湖仓同步</td><td>其它数据中心只读公共数仓</td><td>同步任务抽取并落地到本区 Landing</td><td>同一编排链路继续完成 ODS 加载</td></tr>
+            <tr><td>二三方采集</td><td>外部采集系统</td><td>控制面接收并写入本区 Landing</td><td>调度服务读取就绪标记后加载</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <div class="note">三类链路统一遵循“先落地、后判定、再加载”的处理原则，状态展示与运行调度分开管理。</div>
+    </section>
+
+    <section class="section" id="landing">
+      <div class="section-head"><span class="num">4</span><h2>Landing 组织原则</h2></div>
+      <div class="grid2">
+        <div class="card">
+          <h3>统一存储</h3>
+          <p>一期所有入湖链路统一落地到所在数据中心的唯一 Landing 存储，不开放任务自选落地区域。</p>
+        </div>
+        <div class="card">
+          <h3>统一分区</h3>
+          <p>分区组织随调度频率生成，支持小时、天、周、月四类粒度，保证落地与加载口径一致。</p>
+        </div>
+      </div>
+      <div class="table-wrap card">
+        <table>
+          <thead>
+            <tr><th>频率</th><th>分区粒度</th><th>默认运行时间</th></tr>
+          </thead>
+          <tbody>
+            <tr><td>小时</td><td>按小时分区</td><td>每小时第 05 分钟</td></tr>
+            <tr><td>天</td><td>按自然日分区</td><td>01:00</td></tr>
+            <tr><td>周</td><td>按自然周分区</td><td>周一 01:00</td></tr>
+            <tr><td>月</td><td>按自然月分区</td><td>每月 1 日 01:00</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <div class="card">
+        <h3>就绪标记</h3>
+        <p>Landing 目录使用统一就绪标记作为分区判定依据。控制面负责校验标记完整性，并将空分区、待就绪、缺失和异常状态区分展示。</p>
+      </div>
+    </section>
+
+    <section class="section" id="control">
+      <div class="section-head"><span class="num">5</span><h2>控制面流程</h2></div>
+      <div class="flow">
+        <div class="step"><b>1 提交</b><span>提交 CDC、湖仓同步接入申请；二三方采集由采集系统创建</span></div>
+        <div class="step"><b>2 审批</b><span>审批通过前不创建正式链路，不启用运行资源</span></div>
+        <div class="step"><b>3 发布</b><span>审批通过后创建 Connector 或登记 DAG，并启用运行资源</span></div>
+        <div class="step"><b>4 观测</b><span>分别展示运行状态、就绪状态和加载记录</span></div>
+        <div class="step"><b>5 停用</b><span>停止运行资源，同时保留历史对象与审计信息</span></div>
+      </div>
+      <div class="grid2" style="margin-top:14px">
+        <div class="card">
+          <h3>接入原则</h3>
+          <p>CDC、湖仓同步与二三方采集统一遵循“提交或创建、审批、发布”的管理流程，确保接入边界、发布时点和责任归属明确。</p>
+        </div>
+        <div class="card">
+          <h3>运行原则</h3>
+          <p>运行状态、就绪状态和加载记录分开展示；任务停用后保留历史对象和审计信息，满足追溯与排查要求。</p>
+        </div>
+      </div>
+      <div class="note">控制面负责接入治理与运行观测，不直接承担数据处理执行；数据落地与加载由数据面组件完成。</div>
+    </section>
+
+    <section class="section" id="connect">
+      <div class="section-head"><span class="num">6</span><h2>组件协同与服务身份</h2></div>
+      <div class="table-wrap card">
+        <table>
+          <thead>
+            <tr><th>服务角色</th><th>职责定位</th><th>权限原则</th></tr>
+          </thead>
+          <tbody>
+            <tr><td>控制面服务</td><td>负责接入管理、审批发布、就绪观测和运行信息汇总</td><td>仅获取完成管理所需的最小权限</td></tr>
+            <tr><td>调度编排服务</td><td>负责加载触发、运行调度和失败重试</td><td>仅访问执行所需的存储与任务资源</td></tr>
+            <tr><td>湖仓服务</td><td>负责 ODS 入湖和只读查询</td><td>与控制面、调度服务分离授权</td></tr>
+            <tr><td>采集服务</td><td>负责 CDC 与采集数据写入 Landing</td><td>仅具备对应写入权限</td></tr>
+            <tr><td>存储服务</td><td>负责承载 Landing 数据与就绪标记</td><td>按写入方和读取方拆分权限</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <div class="grid3">
+        <div class="pipe"><h4>身份原则</h4><p>控制面、调度、湖仓和采集服务分别使用独立服务身份，避免跨组件共用账号。</p></div>
+        <div class="pipe"><h4>授权原则</h4><p>各组件仅开放完成职责所需最小权限，读写边界与调用边界保持分离。</p></div>
+        <div class="pipe"><h4>运维原则</h4><p>关键访问统一纳入配置管理和审计范围，降低跨系统运维复杂度。</p></div>
+      </div>
+    </section>
+
+    <section class="section" id="ready">
+      <div class="section-head"><span class="num">7</span><h2>就绪判定与加载账本</h2></div>
+      <div class="grid2">
+        <div class="card">
+          <h3>判定原则</h3>
+          <p>平台以分区实际落地作为加载前置条件，只有在数据对象与就绪标记同时满足要求后，调度服务才进入加载阶段。</p>
+        </div>
+        <div class="card">
+          <h3>展示原则</h3>
+          <p>落地就绪、调度运行和加载记录分开展示，接入数据量仅统计成功加载结果，不以任务运行状态替代数据落地状态。</p>
+        </div>
+      </div>
+      <div class="table-wrap card">
+        <table>
+          <thead>
+            <tr><th>观测维度</th><th>说明</th></tr>
+          </thead>
+          <tbody>
+            <tr><td>落地就绪</td><td>展示分区数据是否完成落地，以及就绪标记是否有效</td></tr>
+            <tr><td>调度运行</td><td>展示任务执行状态，与落地状态分开管理</td></tr>
+            <tr><td>加载记录</td><td>展示已完成加载结果，当前按只读方式提供</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <div class="note">CDC 入湖需同时满足业务数据与结构变更两个维度的就绪条件，页面展示不得提前确认加载成功状态。</div>
+    </section>
+
+    <section class="section" id="region">
+      <div class="section-head"><span class="num">8</span><h2>多数据中心部署</h2></div>
+      <div class="callout info">平台按数据中心独立部署控制面、存储和调度资源。用户在控制台切换数据中心时，仅访问所选数据中心对应的控制面与运行数据，不做跨中心合并展示。</div>
+      <div class="grid3">
+        <div class="pipe"><h4>入口原则</h4><p>前端提供统一访问入口，按数据中心路由至对应控制面，保障统一体验与独立治理。</p></div>
+        <div class="pipe"><h4>隔离原则</h4><p>各数据中心的任务、存储、调度和观测能力按数据中心隔离部署，不做跨区混跑或状态混用。</p></div>
+        <div class="pipe"><h4>同步边界</h4><p>跨区能力仅限只读同步场景，不改变各数据中心独立建设、独立运行的基本原则。</p></div>
+      </div>
+    </section>
+
+    <section class="section" id="gov">
+      <div class="section-head"><span class="num">9</span><h2>治理与安全</h2></div>
+      <div class="grid2">
+        <div class="card">
+          <h3>权限治理</h3>
+          <p>平台统一通过身份认证、角色控制和审批流程约束接入与变更操作，确保关键操作可追踪、可审计。</p>
+        </div>
+        <div class="card">
+          <h3>密钥与审计</h3>
+          <p>敏感凭据只写不读，生产环境使用专用服务身份。关键配置、访问与变更过程纳入统一审计。</p>
+        </div>
+      </div>
+      <div class="table-wrap card">
+        <table>
+          <thead>
+            <tr><th>治理项</th><th>一期要求</th></tr>
+          </thead>
+          <tbody>
+            <tr><td>存储</td><td>统一使用本区唯一 Landing 存储</td></tr>
+            <tr><td>调度</td><td>统一由调度编排服务承担</td></tr>
+            <tr><td>湖仓</td><td>统一写入 ODS 并提供只读查询</td></tr>
+            <tr><td>就绪</td><td>以分区落地和就绪标记作为加载前置条件</td></tr>
+            <tr><td>加载记录</td><td>只读展示，不作为人工重跑控制手段</td></tr>
+            <tr><td>部署</td><td>统一前端入口，对应多数据中心独立部署</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+  </main>
+
+</body>
+</html>
+
