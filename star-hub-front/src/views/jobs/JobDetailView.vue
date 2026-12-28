@@ -9,12 +9,11 @@ import {
   getDoneObservations,
   getJob,
   getJobSchema,
-  getDags,
   updateJob,
   updateJobOdsTarget,
   updateJobSchedule,
 } from '@/api/index'
-import type { AuditRow, DoneObservation, HubDag, Job, JobRegisteredColumn } from '@/api/types'
+import type { AuditRow, DoneObservation, Job, JobRegisteredColumn } from '@/api/types'
 import { handleApiError, confirmText } from '@/utils/error'
 import { formatUtc } from '@/utils/time'
 import { tablePagination } from '@/utils/pagination'
@@ -22,11 +21,11 @@ import JobTypeTag from '@/components/JobTypeTag.vue'
 import PathPreview from '@/components/PathPreview.vue'
 import DoneStatusTag from '@/components/DoneStatusTag.vue'
 import CdcJobDetail from '@/views/jobs/CdcJobDetail.vue'
+import ScheduleDagTable from './ScheduleDagTable.vue'
 import CreateJobOverlay from '@/views/jobs/create/CreateJobOverlay.vue'
-import ExtractPartitionModal from '@/components/ExtractPartitionModal.vue'
 import ScheduleRunAtPicker from '@/components/ScheduleRunAtPicker.vue'
 import { useAppStore } from '@/stores/app'
-import { injectWindowSql, jobRunKinds, RUN_KIND_LABEL, windowBounds } from '@/utils/jobs'
+import { injectWindowSql, jobRunKinds, windowBounds } from '@/utils/jobs'
 
 const props = defineProps<{ jobId: string }>()
 const router = useRouter()
@@ -37,8 +36,7 @@ const loading = ref(false)
 const loadFailed = ref(false)
 const activeTab = ref('overview')
 const schemaCols = ref<JobRegisteredColumn[]>([])
-const dags = ref<HubDag[]>([])
-const extractOpen = ref(false)
+const dagTable = ref<InstanceType<typeof ScheduleDagTable>>()
 const auditRows = ref<AuditRow[]>([])
 const doneRows = ref<DoneObservation[]>([])
 const enableOpen = ref(false)
@@ -118,9 +116,6 @@ async function loadTab(tab: string) {
       const res = await getJobSchema(job.value.job_id)
       schemaCols.value = res.columns ?? res.items ?? job.value.registered_schema ?? []
     }
-    if (tab === 'schedule') {
-      dags.value = await getDags(job.value.job_id)
-    }
     if (tab === 'log') {
       const res = await getAudit({ target: job.value.job_id, limit: 100 })
       auditRows.value = res.items
@@ -145,15 +140,11 @@ async function confirmDisable() {
   try {
     await disableJob(job.value.job_id)
     message.success('已停用')
+    dagTable.value?.refresh()
     await load()
   } catch (e) {
     handleApiError(e, '停用失败')
   }
-}
-
-function confirmExtract() {
-  if (!job.value) return
-  extractOpen.value = true
 }
 
 const extractInjectedSql = computed(() => {
@@ -176,6 +167,7 @@ async function saveSchedule() {
       retries_by_kind: scheduleRetries.value,
     })
     message.success('已更新调度')
+    dagTable.value?.refresh()
     await load()
   } catch (e) {
     handleApiError(e, '更新调度失败')
@@ -207,6 +199,7 @@ async function confirmEnable() {
   try {
     await enableJob(job.value.job_id)
     message.success('已启用')
+    dagTable.value?.refresh()
     await load()
   } catch (e) {
     handleApiError(e, '启用失败')
@@ -243,10 +236,7 @@ async function resubmit() {
       <h1>{{ job.job_name }}</h1>
       <JobTypeTag :type="job.ingest_type" />
       <div style="flex: 1" />
-      <template v-if="job.enabled">
-        <a-button v-if="job.ingest_type === 'jdbc'" @click="confirmExtract">立即抽取</a-button>
-        <a-button danger @click="confirmDisable">停用</a-button>
-      </template>
+      <a-button v-if="job.enabled" danger @click="confirmDisable">停用</a-button>
       <a-button v-else-if="job.lifecycle === 'rejected'" type="primary" @click="resubmit">重新提交</a-button>
       <a-button v-else-if="canEnable" type="primary" @click="confirmEnable">启用</a-button>
     </div>
@@ -320,21 +310,7 @@ async function resubmit() {
           <div class="f"><span>间隔（秒）</span><a-input-number v-model:value="cfg.retry_delay_sec" :min="1" /></div>
         </div>
         <a-button type="primary" style="margin-bottom: 12px" @click="saveSchedule">保存调度</a-button>
-        <a-table :data-source="dags" row-key="dag_id" size="small" :pagination="tablePagination()" :columns="[{ title: 'DAG', key: 'name' }, { title: '类型', key: 'kind' }, { title: '状态', key: 'st' }, { title: '操作', key: 'ops' }]">
-          <template #bodyCell="{ column, record }">
-            <template v-if="column.key === 'name'">
-              <div class="t1">{{ record.dag_id }}</div>
-              <div class="t2">{{ record.subtitle || record.ods_table || job.job_name }}</div>
-            </template>
-            <template v-else-if="column.key === 'kind'">{{ RUN_KIND_LABEL[record.run_kind as keyof typeof RUN_KIND_LABEL] || record.run_kind }}</template>
-            <template v-else-if="column.key === 'st'">{{ record.paused ? '已暂停' : '运行' }}</template>
-            <template v-else-if="column.key === 'ops'">
-              <a v-if="record.ops_url" :href="record.ops_url" target="_blank" rel="noreferrer">打开 Airflow</a>
-              <span v-else>—</span>
-            </template>
-          </template>
-          <template #emptyText>无已登记 DAG</template>
-        </a-table>
+        <ScheduleDagTable v-if="activeTab === 'schedule'" ref="dagTable" :job-id="job.job_id" :fallback-subtitle="job.job_name" />
       </a-tab-pane>
       <a-tab-pane key="schema" tab="Schema">
         <a-button @click="router.push({ path: '/schema/warehouse', query: { tab: 'other', job_id: job.job_id } })">仓内结构</a-button>
@@ -349,7 +325,6 @@ async function resubmit() {
       </a-tab-pane>
     </a-tabs>
     <CreateJobOverlay v-model:open="enableOpen" :enable-job-id="job.job_id" :enable-inst="job.instance || ''" :enable-schema="job.schema_name || ''" @created="load" />
-    <ExtractPartitionModal v-model:open="extractOpen" :job="job" :timezone="app.timezone || 'UTC'" @done="load" />
   </div>
 </template>
 

@@ -43,7 +43,7 @@ class CompositeInstanceRouteTest(unittest.TestCase):
         create_ods.assert_not_called()
 
     def test_patch_executes_onboarding_and_ods_in_one_backend_request(self):
-        body = TablesPatch(add=["orders"], remove=["legacy"], ods_tables=[ods()])
+        body = TablesPatch(add=["orders"], remove=["legacy"], skip_init_tables=["orders"], ods_tables=[ods()])
         events: list[str] = []
         with (
             patch.object(instances, "_enabled_table_names", return_value={"legacy"}),
@@ -56,7 +56,22 @@ class CompositeInstanceRouteTest(unittest.TestCase):
         self.assertEqual(1, result["ods_created"])
         self.assertEqual([{"src_table": "orders"}], result["ods_tables"])
         preflight.assert_called_once_with(self.db, "mysql_a", "sales", body.ods_tables, {"orders"})
-        patch_tables.assert_called_once_with(self.db, "mysql_a", "sales", ["orders"], ["legacy"])
+        patch_tables.assert_called_once_with(
+            self.db, "mysql_a", "sales", ["orders"], ["legacy"], skip_init_tables=["orders"]
+        )
+
+    def test_skip_init_must_be_a_subset_of_selected_tables(self):
+        for model, fields in (
+            (SchemaCreate, {"schema_name": "sales", "tables": ["orders"]}),
+            (SchemaEnable, {"tables": ["orders"]}),
+            (TablesPatch, {"add": ["orders"], "remove": ["legacy"]}),
+        ):
+            with self.subTest(model=model.__name__):
+                self.assertEqual(model(**fields).skip_init_tables, [])
+                body = model(**fields, skip_init_tables=["orders", "orders"])
+                self.assertEqual(body.skip_init_tables, ["orders"])
+                with self.assertRaisesRegex(ValueError, "skip_init_tables"):
+                    model(**fields, skip_init_tables=["legacy"])
 
     def test_patch_can_create_ods_for_existing_onboarded_table_without_connector_change(self):
         body = TablesPatch(ods_tables=[ods()])

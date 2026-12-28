@@ -184,6 +184,7 @@ export async function patchTaskTables(
   add: string[],
   remove: string[],
   odsTables: DwdTableCreateBody[] = [],
+  skipInitTables: string[] = [],
 ): Promise<{
   tables?: string[]
   source?: string
@@ -196,6 +197,7 @@ export async function patchTaskTables(
   const { data } = await http.patch(`/api/v1/instances/${seg(inst)}/schemas/${seg(schema)}/tables`, {
     add,
     remove,
+    skip_init_tables: skipInitTables,
     ods_tables: odsTables,
   }, {
     timeout: 120000,
@@ -1061,7 +1063,7 @@ export async function disableJob(jobId: string): Promise<void> {
 
 export async function enableJob(
   jobId: string,
-  body?: { tables?: string[]; source_connector_mode?: string; ods_targets?: unknown },
+  body?: { tables?: string[]; skip_init_tables?: string[]; source_connector_mode?: string; ods_targets?: unknown },
 ): Promise<Job> {
   const { data } = await http.post<Job>(`/api/v1/jobs/${seg(jobId)}/enable`, body ?? {})
   return data
@@ -1069,14 +1071,9 @@ export async function enableJob(
 
 export async function patchJobTables(
   jobId: string,
-  body: { add?: string[]; remove?: string[]; ods_tables?: unknown[] },
+  body: { add?: string[]; remove?: string[]; skip_init_tables?: string[]; ods_tables?: unknown[] },
 ): Promise<unknown> {
   const { data } = await http.patch(`/api/v1/jobs/${seg(jobId)}/tables`, body, { timeout: 120000 })
-  return data
-}
-
-export async function snapshotJob(jobId: string, tables: string[]): Promise<unknown> {
-  const { data } = await http.post(`/api/v1/jobs/${seg(jobId)}/snapshot`, { tables })
   return data
 }
 
@@ -1091,11 +1088,6 @@ export async function getJobOnboardTasks(
 export async function cancelJobOnboardTask(jobId: string, taskId: number): Promise<OnboardTask> {
   const { data } = await http.post<OnboardTask>(`/api/v1/jobs/${seg(jobId)}/onboard-tasks/${taskId}/cancel`)
   return withOperatorDisplay(data)
-}
-
-export async function extractJob(jobId: string, partitionKey: string): Promise<unknown> {
-  const { data } = await http.post(`/api/v1/jobs/${seg(jobId)}/extract`, { partition_key: partitionKey })
-  return data
 }
 
 export async function updateJobOdsTarget(jobId: string, body: Partial<JobOdsTarget>): Promise<Job> {

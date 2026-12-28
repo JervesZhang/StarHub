@@ -1,4 +1,5 @@
 from functools import lru_cache
+import re
 
 from pydantic import Field, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -40,11 +41,22 @@ class Settings(BaseSettings):
     databricks_binlog_schema: str = "ods"
     warehouse_schemas: str = "ods"
 
-    # Airflow REST。未配置时登记 DAG 仍写入控制面，查询运行返回 503。
+    # Airflow 3 Public API。MWAA 用部署环境默认 AWS 凭证调用 IAM create_web_login_token；自建环境用 /auth/token。
+    # airflow_auth 为空时：配置了 airflow_mwaa_env_name 走 MWAA，否则走用户名密码。
+    # 未配置时登记 DAG 仍写入控制面，查询运行返回 503。
     airflow_base_url: str = ""
+    airflow_auth: str = ""
+    airflow_mwaa_env_name: str = ""
     airflow_username: str = ""
     airflow_password: str = ""
     airflow_timeout_sec: float = 30.0
+    # 独立 MWAA 部署桶，不复用业务 Landing 的 S3 源或凭证。
+    airflow_dag_bucket: str = ""
+    airflow_dag_prefix: str = "dags"
+    airflow_dag_bucket_owner: str = ""
+    airflow_dag_sync_interval_sec: int = Field(default=30, ge=5)
+    airflow_dag_sync_batch_size: int = Field(default=50, ge=1, le=500)
+    airflow_dag_parse_timeout_sec: int = Field(default=600, ge=60)
 
     # done 等待超时（秒）。waiting 未超时；missing 超时缺失。
     done_wait_timeout_sec: int = Field(default=1800, ge=60)
@@ -173,9 +185,17 @@ class Settings(BaseSettings):
     def validate_starhub_defaults(self) -> "Settings":
         if not (self.partition_timezone or "").strip():
             raise ValueError("PARTITION_TIMEZONE is empty")
+        if self.airflow_dag_bucket:
+            if not re.fullmatch(r"[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]", self.airflow_dag_bucket):
+                raise ValueError("AIRFLOW_DAG_BUCKET must be an S3 bucket name")
+            if not re.fullmatch(r"[\w-]+(?:/[\w-]+)*/?", self.airflow_dag_prefix):
+                raise ValueError("AIRFLOW_DAG_PREFIX must be a relative DAG folder")
+            if self.airflow_dag_bucket_owner and not re.fullmatch(r"[0-9]{12}", self.airflow_dag_bucket_owner):
+                raise ValueError("AIRFLOW_DAG_BUCKET_OWNER must be an AWS account ID")
         return self
 
 
 @lru_cache
 def get_settings() -> Settings:
     return Settings()
+

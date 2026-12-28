@@ -216,7 +216,6 @@ class ApprovalServiceTest(unittest.TestCase):
             ("POST", "/api/v1/jobs/mysql_a.orders/enable", "启用接入"),
             ("PATCH", "/api/v1/jobs/mysql_a.orders/tables", "CDC 管理表"),
             ("POST", "/api/v1/jobs/mysql_a.orders/snapshot", "CDC 初始化"),
-            ("POST", "/api/v1/jobs/ods_jdbc_dw__fact_sr_a_hi/extract", "JDBC 立即抽取"),
             ("PUT", "/api/v1/jobs/mysql_a.orders/schedule", "更新调度"),
             ("PUT", "/api/v1/jobs/ods_api_shop__sku_goods_di/ods-target", "更新湖仓表"),
             ("POST", "/api/v1/jobs/mysql_a.orders/onboard-tasks/42/cancel", "取消接入队列"),
@@ -229,7 +228,7 @@ class ApprovalServiceTest(unittest.TestCase):
             ("PUT", "/api/v1/sql-engine", "保存湖仓引擎"),
             ("POST", "/api/v1/status/done/refresh", "刷新观测"),
         ]
-        self.assertEqual(43, len(cases))
+        self.assertEqual(42, len(cases))
         for method, path, expected in cases:
             with self.subTest(method=method, path=path):
                 self.assertEqual(expected, operation_label(method, path))
@@ -644,8 +643,10 @@ class ResourcePermissionTest(unittest.TestCase):
             self.assertTrue(all("action_key" in row for row in payloads))
             self.assertTrue(all("group_key" in row for row in payloads))
             self.assertTrue(all("inherit_parent_visibility" in row for row in payloads))
-            self.assertEqual(43, sum(1 for row in payloads if row["approval_configurable"]))
+            self.assertEqual(42, sum(1 for row in payloads if row["approval_configurable"]))
             by_key = {row["resource_key"]: row for row in payloads}
+            self.assertNotIn("action.job.extract", by_key)
+            self.assertNotIn("button.job.extract", by_key)
             analysis_buttons = {
                 "button.task.tables.analysis": "tab.task.tables",
                 "button.task.dwd.analysis": "tab.task.dwd",

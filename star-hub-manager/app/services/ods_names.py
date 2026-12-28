@@ -81,11 +81,6 @@ def job_run_kinds(ingest_type: str) -> tuple[str, ...]:
     return ("ods_load",)
 
 
-def jdbc_dag_id(ods_table: str) -> str:
-    """湖仓同步 DAG id 等于数仓表名。"""
-    return ods_table
-
-
 def cdc_dags(
     instance: str,
     schema: str,

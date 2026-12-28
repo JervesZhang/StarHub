@@ -36,6 +36,7 @@ import {
   needsPartitionLive,
   needsTrackColumns,
   newOdsRowCfg,
+  skipInitTables,
   ODS_ONBOARD_MODE_OPTIONS,
   parseIdentList,
   pkColumnsOf,
@@ -86,7 +87,7 @@ const sourceTables = ref<MysqlLatestItem[]>([])
 const tableQ = ref('')
 const sourceLoading = ref(false)
 const sourceError = ref('')
-const odsCfg = reactive<Record<string, OdsRowCfg>>({})
+const odsCfg = reactive<Record<string, OdsRowCfg>>(Object.create(null))
 const dbOptions = ref<{ value: string; label: string }[]>([])
 
 const jdbcStep = ref(1)
@@ -160,6 +161,7 @@ watch(
     jdbc.schema = ''
     jdbc.table = ''
     if (cdc.inst) await loadCdcDbs()
+    if (enableMode.value) await loadCdcTables()
   },
 )
 
@@ -185,9 +187,14 @@ function syncJdbcRunAt() {
   else jdbc.runAt = jdbc.clock
 }
 
+function resetTableSelection() {
+  selectedTables.value = []
+  for (const name of Object.keys(odsCfg)) delete odsCfg[name]
+}
+
 async function loadCdcDbs() {
   cdc.schema = enableMode.value ? cdc.schema : ''
-  selectedTables.value = []
+  resetTableSelection()
   sourceTables.value = []
   if (!cdc.inst) return
   try {
@@ -202,7 +209,7 @@ async function loadCdcDbs() {
 }
 
 async function loadCdcTables() {
-  selectedTables.value = []
+  resetTableSelection()
   sourceError.value = ''
   if (!cdc.inst || !cdc.schema) {
     sourceTables.value = []
@@ -277,7 +284,7 @@ function applyHandCreate() {
 }
 
 watch(() => cdc.schema, () => {
-  if (props.open && ingestType.value === 'cdc') void loadCdcTables()
+  if (props.open && !enableMode.value && ingestType.value === 'cdc') void loadCdcTables()
 })
 watch(
   () => [jdbc.region, jdbc.schema, jdbc.table, jdbc.mode] as const,
@@ -296,9 +303,10 @@ const filteredSource = computed(() => {
 function toggleTable(name: string, checked: boolean) {
   if (checked) {
     if (!selectedTables.value.includes(name)) selectedTables.value.push(name)
-    if (!odsCfg[name]) odsCfg[name] = newOdsRowCfg(odsSchema.value, 'di', pkColumnsOf(name, sourceTables.value).join(','))
+    bindCreateOds(name)
   } else {
     selectedTables.value = selectedTables.value.filter((n) => n !== name)
+    if (odsCfg[name]) odsCfg[name].fullInit = true
   }
 }
 
@@ -485,6 +493,7 @@ async function submit() {
         message.error('至少选择 1 张表')
         return
       }
+      const skipInit = skipInitTables(tables, odsCfg)
       const dwdTables = tables
         .map((n) => {
           const cfg = odsCfg[n]
@@ -505,11 +514,13 @@ async function submit() {
         schema_name: cdc.schema,
         source_connector_mode: cdc.sourceMode,
         tables,
+        skip_init_tables: skipInit,
         dwd_tables: dwdTables,
       }
       if (enableMode.value && props.enableJobId) {
         await enableJob(props.enableJobId, {
           tables,
+          skip_init_tables: skipInit,
           source_connector_mode: cdc.sourceMode,
           ods_targets: dwdTables,
         })
@@ -576,7 +587,7 @@ function close() {
           type="warning"
           show-icon
           message="启用等价于重新接入"
-          :description="`库 ${cdc.inst}.${cdc.schema} 已停用。请重新选表并确认 Source 模式：库级模式重建独立 Source，实例模式加入共享 Source；两者都会重建本库 Sink 并触发全量初始化。`"
+          :description="`库 ${cdc.inst}.${cdc.schema} 已停用。请重新选表并确认 Source 模式：库级模式重建独立 Source，实例模式加入共享 Source；两者都会重建本库 Sink，仅对选择「是」的表执行全量初始化。`"
         />
         <a-card title="基础信息" size="small">
           <div class="form-grid">
@@ -610,11 +621,16 @@ function close() {
             <a-tag style="margin-left: 8px">已选 {{ selectedTables.length }} 张</a-tag>
           </template>
           <a-input v-model:value="tableQ" placeholder="表名或描述" allow-clear style="width: 220px; margin-bottom: 8px" />
+          <p class="hint">全量初始化默认「是」。选「否」只同步增量变更，不补历史数据。</p>
           <a-spin :spinning="sourceLoading">
             <a-alert v-if="sourceError" type="warning" :message="sourceError" show-icon style="margin-bottom: 8px" />
-            <a-table :data-source="filteredSource" row-key="table_name" size="small" :pagination="tablePagination()" :scroll="{ y: 320 }" :columns="[{ title: '', key: 'chk', width: 40 }, { title: '表名', dataIndex: 'table_name' }, { title: '表描述', dataIndex: 'table_comment' }]">
+            <a-table :data-source="filteredSource" row-key="table_name" size="small" :pagination="tablePagination()" :scroll="{ y: 320 }" :columns="[{ title: '', key: 'chk', width: 40 }, { title: '表名', dataIndex: 'table_name' }, { title: '表描述', dataIndex: 'table_comment' }, { title: '全量初始化', key: 'fullInit', width: 120 }]">
               <template #bodyCell="{ column, record }">
                 <a-checkbox v-if="column.key === 'chk'" :checked="selectedTables.includes(record.table_name)" @change="(e: { target: { checked: boolean } }) => toggleTable(record.table_name, e.target.checked)" />
+                <template v-else-if="column.key === 'fullInit'">
+                  <a-switch v-if="selectedTables.includes(record.table_name)" v-model:checked="bindCreateOds(record.table_name).fullInit" checked-children="是" un-checked-children="否" />
+                  <span v-else class="st-muted">—</span>
+                </template>
               </template>
               <template #emptyText>
                 <span v-if="cdc.schema" class="st-muted">{{
@@ -642,10 +658,11 @@ function close() {
             row-key="name"
             size="small"
             :pagination="tablePagination()"
-            :scroll="{ x: 1080 }"
+            :scroll="{ x: 1220 }"
             :columns="[
               { title: '表', dataIndex: 'name', width: 140 },
               { title: '表描述', key: 'comment', width: 120 },
+              { title: '全量初始化', key: 'fullInit', width: 110 },
               { title: 'ODS（binlog）', key: 'binlog', width: 220 },
               { title: '模式', key: 'mode', width: 110 },
               { title: 'partition_live_number', key: 'live', width: 160 },
@@ -657,6 +674,7 @@ function close() {
             <template #bodyCell="{ column, record }">
               <template v-if="column.dataIndex === 'name'"><span class="mono">{{ record.name }}</span></template>
               <template v-else-if="column.key === 'comment'"><span class="t2">{{ sourceCommentOf(record.name) }}</span></template>
+              <a-switch v-else-if="column.key === 'fullInit'" v-model:checked="bindCreateOds(record.name).fullInit" checked-children="是" un-checked-children="否" />
               <template v-else-if="column.key === 'binlog'"><span class="mono">{{ cdcBinlogTable(cdc.schema, record.name, cdc.inst) }}</span></template>
               <template v-else-if="column.key === 'mode'">
                 <a-select :value="bindCreateOds(record.name).mode" :options="[...ODS_ONBOARD_MODE_OPTIONS]" style="width: 88px" @change="(m) => applyOdsMode(bindCreateOds(record.name), (m || '') as never)" />

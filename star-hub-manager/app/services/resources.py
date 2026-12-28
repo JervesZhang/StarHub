@@ -190,7 +190,6 @@ _ACTION_CATALOG: tuple[ResourceDefinition, ...] = (
     A("action.job.publish", "接入发布", "menu.approvals", 1234, default_requires_approval=False, http_method="POST", path_pattern=r"^/api/v1/jobs/[^/]+/publish$"),
     A("action.job.tables", "CDC 管理表", "menu.job.detail", 1235, default_requires_approval=True, http_method="PATCH", path_pattern=r"^/api/v1/jobs/[^/]+/tables$"),
     A("action.job.snapshot", "CDC 初始化", "menu.job.detail", 1236, default_requires_approval=True, http_method="POST", path_pattern=r"^/api/v1/jobs/[^/]+/snapshot$"),
-    A("action.job.extract", "JDBC 立即抽取", "menu.job.detail", 1237, default_requires_approval=True, http_method="POST", path_pattern=r"^/api/v1/jobs/[^/]+/extract$"),
     A("action.job.schedule", "更新调度", "menu.job.detail", 1238, default_requires_approval=True, http_method="PUT", path_pattern=r"^/api/v1/jobs/[^/]+/schedule$"),
     A("action.s3_source.create", "新建 S3 源", "menu.sources", 1240, default_requires_approval=True, http_method="POST", path_pattern=r"^/api/v1/s3-sources$"),
     A("action.s3_source.update", "修改 S3 源", "menu.sources", 1241, default_requires_approval=True, http_method="PUT", path_pattern=r"^/api/v1/s3-sources/[^/]+$"),

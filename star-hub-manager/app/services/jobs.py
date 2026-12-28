@@ -9,7 +9,7 @@ from sqlalchemy.orm import Session
 
 from app.auth import current_operator
 from app.config import get_settings
-from app.exceptions import ConflictError, DependencyNotConfigured
+from app.exceptions import ConflictError
 from app.models import (
     CdcApprovalRequest,
     CdcDwdTable,
@@ -20,7 +20,7 @@ from app.models import (
     HubJobSchemaHistory,
     HubJobSchemaLatest,
 )
-from app.schemas import SchemaCreate, SchemaEnable
+from app.schemas import CdcTableSelection, SchemaCreate, SchemaEnable
 from app.serialize import dt_iso
 from app.services import catalog, dag_registry, ods_names
 from app.services.jdbc_sources import get_source as get_jdbc_source
@@ -492,9 +492,7 @@ def create_job(db: Session, body: dict[str, Any]) -> dict[str, Any]:
         schema = body.get("schema_name")
         if not instance or not schema:
             raise ValueError("instance and schema_name required")
-        tables = body.get("tables") or []
-        if not tables:
-            raise ValueError("tables required")
+        payload.update(CdcTableSelection.model_validate(body).model_dump())
         job_id = ods_names.cdc_job_id(instance, schema)
         landing = {
             "s3_source": s3_row.name,
@@ -670,14 +668,15 @@ def publish_job(db: Session, job_id: str) -> dict[str, Any]:
     if job.ingest_type == "cdc":
         body = SchemaCreate(
             schema_name=job.schema_name,
-            tables=list(payload.get("tables") or []),
+            tables=payload.get("tables", []),
+            skip_init_tables=payload.get("skip_init_tables", []),
             source_connector_mode=payload.get("source_connector_mode") or "schema",
             ods_tables=payload.get("ods_tables") or payload.get("dwd_tables") or [],
             s3_source=job.s3_source,
             create_lake=True,
         )
         catalog.create_schema(db, job.source_ref, body)
-        tables = list(payload.get("tables") or [])
+        tables = body.tables
         dwd = []
         for item in payload.get("dwd_tables") or payload.get("ods_tables") or []:
             mode = item.get("table_mode") or item.get("mode")
@@ -717,7 +716,8 @@ def enable_job(db: Session, job_id: str, body: dict[str, Any]) -> dict[str, Any]
         raise ValueError("job is not approved")
     if job.ingest_type == "cdc":
         enable_body = SchemaEnable(
-            tables=list(body.get("tables") or []),
+            tables=body.get("tables", []),
+            skip_init_tables=body.get("skip_init_tables", []),
             source_connector_mode=body.get("source_connector_mode") or "schema",
             ods_tables=body.get("ods_targets") or body.get("ods_tables") or [],
             s3_source=job.s3_source,
@@ -776,6 +776,8 @@ def resubmit_job(db: Session, job_id: str, body: dict[str, Any]) -> dict[str, An
         raise ValueError("only rejected jobs can be resubmitted")
     payload = dict(job.payload_json or {})
     payload.update(body)
+    if job.ingest_type == "cdc":
+        payload.update(CdcTableSelection.model_validate(payload).model_dump())
     job.payload_json = payload
     if body.get("schedule"):
         job.schedule_json = _schedule(body, ingest_type=job.ingest_type)
@@ -826,19 +828,3 @@ def job_schema_history(db: Session, job_id: str) -> dict[str, Any]:
             for r in rows
         ],
     }
-
-
-def extract_now(db: Session, job_id: str, partition_key: str) -> dict[str, Any]:
-    from app.services import airflow_client
-
-    job = get_job(db, job_id)
-    if job.ingest_type != "jdbc":
-        raise ValueError("extract is only for JDBC jobs")
-    if job.lifecycle in ("pending_approval", "rejected") or not job.enabled:
-        raise ValueError("job is not enabled")
-    if not partition_key:
-        raise ValueError("partition_key required")
-    dag_id = ods_names.jdbc_dag_id(job.job_name)
-    if not airflow_client.configured():
-        raise DependencyNotConfigured("Airflow is not configured")
-    return airflow_client.trigger_dag(dag_id, {"partition_key": partition_key, "job_id": job_id})

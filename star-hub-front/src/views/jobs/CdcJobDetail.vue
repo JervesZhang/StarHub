@@ -17,7 +17,6 @@ import {
   getOnboardTasks,
   cancelOnboardTask,
   getJob,
-  getDags,
   getSchemaReadiness,
   updateJob,
   updateJobSchedule,
@@ -33,7 +32,6 @@ import type {
   ReadinessItem,
   AuditRow,
   Job,
-  HubDag,
 } from '@/api/types'
 import { useAppStore } from '@/stores/app'
 import { formatUtc, previousHourKey } from '@/utils/time'
@@ -45,7 +43,7 @@ import ConnectorActions from '@/components/ConnectorActions.vue'
 import ScheduleRunAtPicker from '@/components/ScheduleRunAtPicker.vue'
 import JobTypeTag from '@/components/JobTypeTag.vue'
 import DoneStatusTag from '@/components/DoneStatusTag.vue'
-import StatusTag from '@/components/StatusTag.vue'
+import ScheduleDagTable from './ScheduleDagTable.vue'
 import {
   applyOdsMode,
   applyPrimaryKeys,
@@ -54,6 +52,7 @@ import {
   needsPartitionLive,
   needsTrackColumns,
   newOdsRowCfg,
+  skipInitTables,
   DWD_MODE_OPTIONS,
   ODS_ONBOARD_MODE_OPTIONS,
   parseIdentList,
@@ -121,7 +120,7 @@ const dwdEditLive = ref<number | undefined>()
 const dwdEditEnabled = ref(true)
 const dwdCreateChecked = ref<string[]>([])
 const jobMeta = ref<Job | null>(null)
-const scheduleDags = ref<HubDag[]>([])
+const dagTable = ref<InstanceType<typeof ScheduleDagTable>>()
 const scheduleRunAt = ref('05')
 const scheduleRetries = reactive<Record<string, { retries: number; retry_delay_sec: number }>>({})
 const manageOpen = ref(false)
@@ -129,7 +128,7 @@ const manageOpenedFromQuery = ref(false)
 const manageChecked = ref<string[]>([])
 const manageHand = ref('')
 const manageSaving = ref(false)
-const odsCfg = reactive<Record<string, OdsRowCfg>>({})
+const odsCfg = reactive<Record<string, OdsRowCfg>>(Object.create(null))
 const odsSchemaText = computed(() => app.warehouseOdsSchema || '—')
 
 function bizDbDefault() {
@@ -203,6 +202,7 @@ function toggleManageTable(name: string, checked: boolean) {
   } else {
     const i = manageChecked.value.indexOf(name)
     if (i >= 0) manageChecked.value.splice(i, 1)
+    if (odsCfg[name]) odsCfg[name].fullInit = true
   }
 }
 
@@ -262,9 +262,6 @@ const blockedInitSet = computed(() => {
 function isInitBlocked(name: string) {
   return blockedInitSet.value.has(name)
 }
-const snapshotSelectableAll = computed(() =>
-  enabledTables.value.filter((t) => !blockedInitSet.value.has(t.table_name)),
-)
 const hour = computed(() => previousHourKey(app.timezone))
 
 const runLabel = computed(() => (schemaRow.value ? schemaRun(schemaRow.value) : '未知'))
@@ -475,12 +472,6 @@ async function loadSchedule() {
   } catch {
     jobMeta.value = null
   }
-  try {
-    scheduleDags.value = await getDags(props.instSchema)
-  } catch (e) {
-    scheduleDags.value = []
-    handleApiError(e, '加载调度 DAG 失败')
-  }
 }
 
 async function saveSchedule() {
@@ -490,6 +481,7 @@ async function saveSchedule() {
       retries_by_kind: scheduleRetries,
     })
     message.success('已更新调度')
+    dagTable.value?.refresh()
     await loadSchedule()
   } catch (e) {
     handleApiError(e, '更新调度失败')
@@ -735,7 +727,7 @@ async function submitManage() {
       partition_live_number: it.live || undefined,
       enabled: true,
     }))
-    const data = await patchTaskTables(inst.value, sch.value, add, [], odsTables)
+    const data = await patchTaskTables(inst.value, sch.value, add, [], odsTables, skipInitTables(add, odsCfg))
     if (add.length) {
       if (data.queued) {
         message.success(`已加入接入队列：${add.join(', ')}。将与同库排队加表合并执行`)
@@ -791,13 +783,6 @@ async function resubmitJob() {
   }
 }
 
-function snapshotTables(tables?: string | string[]) {
-  if (typeof tables === 'string') return [tables]
-  if (Array.isArray(tables)) return [...tables]
-  // 页头「触发初始化」无勾选时：全量可触发表（不受当前页 / 搜索限制）
-  return snapshotSelectableAll.value.map((t) => t.table_name)
-}
-
 function toggleSelectTable(name: string, checked: boolean) {
   if (checked) {
     if (!selectedTables.value.includes(name)) selectedTables.value = [...selectedTables.value, name]
@@ -817,14 +802,14 @@ function toggleSelectAllTables(checked: boolean) {
   selectedTables.value = selectedTables.value.filter((n) => !drop.has(n))
 }
 
-function confirmSnapshot(tables?: string | string[]) {
-  const names = snapshotTables(tables).filter((n) => !isInitBlocked(n))
-  if (Array.isArray(tables) && !names.length) {
-    message.warning('所选表均在快照执行中或接入队列中，不能重复触发')
+function confirmSnapshot(tables: string[]) {
+  if (!tables.length) {
+    message.warning('请先勾选要初始化的表')
     return
   }
+  const names = tables.filter((n) => !isInitBlocked(n))
   if (!names.length) {
-    message.warning('没有可触发初始化的已接入表')
+    message.warning('所选表均在快照执行中或接入队列中，不能重复触发')
     return
   }
   Modal.confirm({
@@ -1038,7 +1023,11 @@ function taskNote(record: OnboardTask) {
     const ids = (raw as { merged_task_ids?: unknown }).merged_task_ids
     if (Array.isArray(ids) && ids.length > 1) parts.push(`合并执行 ${ids.join(',')}`)
   }
-  if (record.status === 'running' && (record.kind === 'trigger_snapshot' || record.kind === 'create_schema' || record.kind === 'add_tables')) {
+  const initTables = record.init_tables ?? record.tables
+  if (record.kind === 'add_tables' && initTables.length < record.tables.length) {
+    parts.push(initTables.length ? `全量初始化：${initTables.join(', ')}` : '仅增量接入')
+  }
+  if (record.status === 'running' && initTables.length) {
     parts.push('已占闸，等待解闸后标记成功')
   }
   if (record.error_message) parts.push(record.error_message)
@@ -1522,7 +1511,7 @@ const tableCols = computed(() => {
                   >落地详情</a
                 >
                 <template v-if="enabled">
-                  <a v-if="!isInitBlocked(record.table_name)" v-resource="'button.onboard.snapshot'" @click="confirmSnapshot(record.table_name)">触发初始化</a>
+                  <a v-if="!isInitBlocked(record.table_name)" v-resource="'button.onboard.snapshot'" @click="confirmSnapshot([record.table_name])">触发初始化</a>
                   <a
                     v-if="!isInitBlocked(record.table_name) && !addRunning"
                     v-resource="'button.onboard.tables'"
@@ -1767,27 +1756,7 @@ const tableCols = computed(() => {
           </template>
         </a-table>
         <a-button type="primary" style="margin: 8px 0" @click="saveSchedule">保存调度</a-button>
-        <a-table
-          :data-source="scheduleDags"
-          row-key="dag_id"
-          size="small"
-          :pagination="tablePagination()"
-          :columns="[{ title: 'DAG', key: 'name' }, { title: '类型', key: 'kind' }, { title: '状态', key: 'st' }, { title: '操作', key: 'ops' }]"
-        >
-          <template #bodyCell="{ column, record }">
-            <template v-if="column.key === 'name'">
-              <div class="t1">{{ record.dag_id }}</div>
-              <div class="t2">{{ record.subtitle || record.ods_table || inst }}</div>
-            </template>
-            <template v-else-if="column.key === 'kind'">{{ RUN_KIND_LABEL[record.run_kind as keyof typeof RUN_KIND_LABEL] || record.run_kind }}</template>
-            <template v-else-if="column.key === 'st'">{{ record.paused ? '已暂停' : '运行' }}</template>
-            <template v-else-if="column.key === 'ops'">
-              <a v-if="record.ops_url" :href="record.ops_url" target="_blank" rel="noreferrer">打开 Airflow</a>
-              <span v-else>—</span>
-            </template>
-          </template>
-          <template #emptyText>无已登记 DAG</template>
-        </a-table>
+        <ScheduleDagTable v-if="activeTab === 'schedule'" ref="dagTable" :job-id="instSchema" :fallback-subtitle="inst" />
       </a-tab-pane>
 
       <a-tab-pane v-if="canSeeTab('schema')" key="schema" tab="Schema">
@@ -1900,6 +1869,7 @@ const tableCols = computed(() => {
 
     <AppOverlay v-model:open="manageOpen" :title="`管理接入表 · ${instSchema}`">
       <a-input v-model:value="manageTableQ" placeholder="表名或描述" style="width: 220px; margin-bottom: 8px" allow-clear />
+      <p class="hint">全量初始化默认「是」。选「否」只同步增量变更，不补历史数据。</p>
       <a-table
         :data-source="filteredMysql"
         row-key="table_name"
@@ -1910,6 +1880,7 @@ const tableCols = computed(() => {
           { title: '', key: 'chk', width: 40 },
           { title: '表名', dataIndex: 'table_name', width: 220 },
           { title: '表描述', dataIndex: 'table_comment' },
+          { title: '全量初始化', key: 'fullInit', width: 120 },
         ]"
       >
         <template #bodyCell="{ column, record }">
@@ -1924,6 +1895,10 @@ const tableCols = computed(() => {
             <span class="mono">{{ record.table_name }}</span>
             <a-tag v-if="record.onboarded" color="success" style="margin-left: 4px">已接入</a-tag>
             <a-tag v-else-if="queuedSet.has(record.table_name)" color="processing" style="margin-left: 4px">排队中</a-tag>
+          </template>
+          <template v-else-if="column.key === 'fullInit'">
+            <a-switch v-if="pendingAdd.includes(record.table_name)" v-model:checked="bindOdsCfg(record.table_name, false).fullInit" checked-children="是" un-checked-children="否" />
+            <span v-else class="st-muted">—</span>
           </template>
           <template v-else>
             <span class="t2">{{ record.table_comment || '—' }}</span>
@@ -1947,10 +1922,11 @@ const tableCols = computed(() => {
           row-key="name"
           size="small"
           :pagination="tablePagination()"
-          :scroll="{ x: 980 }"
+          :scroll="{ x: 1190 }"
           :columns="[
             { title: '表', dataIndex: 'name', width: 160 },
             { title: '表描述', key: 'comment', width: 140 },
+            { title: '全量初始化', key: 'fullInit', width: 110 },
             { title: '模式', key: 'odsMode', width: 110 },
             { title: 'schema', key: 'odsDb', width: 150 },
             { title: 'partition_live_number', key: 'odsLive', width: 160 },
@@ -1978,6 +1954,7 @@ const tableCols = computed(() => {
             <template v-else-if="column.key === 'comment'">
               <span class="t2">{{ mysqlCommentOf(record.name) }}</span>
             </template>
+            <a-switch v-else-if="column.key === 'fullInit'" v-model:checked="bindOdsCfg(record.name, false).fullInit" checked-children="是" un-checked-children="否" />
             <template v-else-if="column.key === 'odsMode'">
               <a-select
                 :value="bindOdsCfg(record.name, false).mode"

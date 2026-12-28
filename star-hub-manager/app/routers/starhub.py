@@ -10,6 +10,7 @@ from sqlalchemy.orm import Session
 from app.auth import CurrentUser, require_admin, require_user
 from app.db import get_db
 from app.http_errors import http_from_exc
+from app.schemas import SnapshotRequest, TablesPatch
 from app.services import (
     airflow_client,
     collect,
@@ -99,27 +100,27 @@ def publish_job(job_id: str, db: Session = Depends(get_db)):
 
 
 @router.patch("/jobs/{job_id}/tables")
-def patch_job_tables(job_id: str, body: dict[str, Any], db: Session = Depends(get_db)):
+def patch_job_tables(job_id: str, body: TablesPatch, db: Session = Depends(get_db)):
     from app.routers.instances import patch_tables
-    from app.schemas import TablesPatch
 
     job = jobs.get_job(db, job_id)
     if job.ingest_type != "cdc":
         raise http_from_exc(ValueError("tables patch is CDC only"))
     if job.lifecycle in ("pending_approval", "rejected") or not job.enabled:
         raise http_from_exc(ValueError("job is not enabled"))
-    return patch_tables(job.source_ref, job.schema_name or "", TablesPatch(**body), db)
+    return patch_tables(job.source_ref, job.schema_name or "", body, db)
 
 
 @router.post("/jobs/{job_id}/snapshot")
-def snapshot_job(job_id: str, body: dict[str, Any], db: Session = Depends(get_db)):
+def snapshot_job(job_id: str, body: SnapshotRequest, db: Session = Depends(get_db)):
     from app.routers.instances import trigger_snapshot
-    from app.schemas import SnapshotRequest
 
     job = jobs.get_job(db, job_id)
+    if job.ingest_type != "cdc":
+        raise http_from_exc(ValueError("snapshot is CDC only"))
     if job.lifecycle in ("pending_approval", "rejected") or not job.enabled:
         raise http_from_exc(ValueError("job is not enabled"))
-    return trigger_snapshot(job.source_ref, job.schema_name or "", SnapshotRequest(**body), db)
+    return trigger_snapshot(job.source_ref, job.schema_name or "", body, db)
 
 
 @router.get("/jobs/{job_id}/onboard-tasks")
@@ -142,14 +143,6 @@ def cancel_job_onboard(job_id: str, task_id: int, db: Session = Depends(get_db))
 
     job = jobs.get_job(db, job_id)
     return cancel_onboard_task(job.source_ref, job.schema_name or "", task_id, db)
-
-
-@router.post("/jobs/{job_id}/extract")
-def extract_job(job_id: str, body: dict[str, Any], db: Session = Depends(get_db)):
-    try:
-        return jobs.extract_now(db, job_id, str(body.get("partition_key") or ""))
-    except Exception as exc:
-        raise http_from_exc(exc) from exc
 
 
 @router.put("/jobs/{job_id}/schedule")

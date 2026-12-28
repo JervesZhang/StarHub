@@ -184,37 +184,90 @@ def test_publish_job_requires_approval_and_pending_lifecycle():
     engine.dispose()
 
 
-def test_extract_now_requires_enabled_job():
-    from datetime import datetime
+def test_cdc_publish_keeps_init_selection_and_registers_all_tables():
+    from unittest.mock import MagicMock, patch
 
-    from sqlalchemy import create_engine
-    from sqlalchemy.orm import Session
+    from app.services import jobs
+    from app.services.approvals import approval_execution
 
-    from app.models import HubJob
-    from app.services.jobs import extract_now
-
-    engine = create_engine("sqlite:///:memory:")
-    HubJob.__table__.create(engine)
-    db = Session(engine)
-    now = datetime(2026, 12, 26, 1, 0, 0)
-    db.add(
-        HubJob(
-            job_id="ods_jdbc_dw__fact_sr_a_hi",
-            job_name="ods_jdbc_dw__fact_sr_a_hi",
-            ingest_type="jdbc",
-            lifecycle="pending_approval",
-            enabled=0,
-            source_ref="jakarta",
-            s3_source="landing",
-            created_at=now,
-            updated_at=now,
-        )
+    db = MagicMock()
+    body = {
+        "ingest_type": "cdc",
+        "instance": "mysql_a",
+        "schema_name": "sales",
+        "tables": ["orders", "logs"],
+        "skip_init_tables": ["logs"],
+    }
+    with (
+        patch.object(jobs, "resolve_unique_source", return_value=SimpleNamespace(name="landing", bucket="bucket")),
+        patch.object(jobs, "_persist_job") as persist,
+    ):
+        jobs.create_job(db, body)
+    job = SimpleNamespace(
+        job_id="mysql_a.sales", lifecycle="pending_approval", ingest_type="cdc",
+        source_ref="mysql_a", schema_name="sales", s3_source="landing", schedule_json={},
+        payload_json=persist.call_args.kwargs["payload"],
     )
-    db.commit()
-    try:
-        extract_now(db, "ods_jdbc_dw__fact_sr_a_hi", "2026122601")
-        raise AssertionError("pending extract should fail")
-    except ValueError as exc:
-        assert "enabled" in str(exc)
-    db.close()
-    engine.dispose()
+    with (
+        approval_execution("reviewer"),
+        patch.object(jobs, "get_job", return_value=job),
+        patch.object(jobs, "job_out"),
+        patch.object(jobs.catalog, "create_schema") as create,
+        patch.object(jobs.dag_registry, "replace_job_dags") as register,
+    ):
+        jobs.publish_job(db, job.job_id)
+    selection = create.call_args.args[2]
+    assert selection.tables == ["orders", "logs"]
+    assert selection.skip_init_tables == ["logs"]
+    assert [row["dag_id"] for row in register.call_args.args[2]] == [
+        "mysql_a.schema", "ods_sales__orders_mysql_a_hi", "ods_sales__logs_mysql_a_hi",
+    ]
+
+
+def test_cdc_snapshot_requires_explicit_tables_on_both_routes():
+    from unittest.mock import MagicMock, patch
+
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+
+    from app.routers import instances, starhub
+
+    app = FastAPI()
+    app.include_router(starhub.router)
+    app.include_router(instances.router)
+    db = MagicMock()
+    app.dependency_overrides[starhub.require_user] = lambda: SimpleNamespace(username="tester")
+    app.dependency_overrides[starhub.get_db] = lambda: db
+    job = SimpleNamespace(ingest_type="cdc", enabled=True, lifecycle="enabled", source_ref="mysql_a", schema_name="sales")
+    with (
+        TestClient(app) as client,
+        patch.object(starhub.jobs, "get_job", return_value=job),
+        patch.object(instances.catalog, "trigger_snapshot", return_value={"queued": True}) as trigger,
+    ):
+        for path in (
+            "/api/v1/jobs/mysql_a.sales/snapshot",
+            "/api/v1/instances/mysql_a/schemas/sales/snapshot",
+        ):
+            for body in ({}, {"tables": []}, {"tables": [""]}):
+                assert client.post(path, json=body).status_code == 422
+            trigger.assert_not_called()
+            for tables in (["orders"], ["orders", "items"]):
+                assert client.post(path, json={"tables": tables}).status_code == 200
+                trigger.assert_called_once_with(db, "mysql_a", "sales", tables)
+                trigger.reset_mock()
+
+
+def test_jdbc_manual_extraction_route_is_removed():
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+
+    from app.routers.starhub import router
+
+    app = FastAPI()
+    app.include_router(router)
+    with TestClient(app) as client:
+        response = client.post(
+            "/api/v1/jobs/ods_jdbc_dw__fact_sr_a_hi/extract",
+            json={"partition_key": "2026122601"},
+        )
+    assert response.status_code == 404

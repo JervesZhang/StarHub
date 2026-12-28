@@ -2,7 +2,7 @@
 import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { message, Modal } from 'ant-design-vue'
-import { disableJob, enableJob, getJobs, getJdbcSources, snapshotJob } from '@/api/index'
+import { disableJob, enableJob, getJobs, getJdbcSources } from '@/api/index'
 import type { Job } from '@/api/types'
 import { useAppStore } from '@/stores/app'
 import { formatUtc } from '@/utils/time'
@@ -15,7 +15,6 @@ import JobTypeTag from '@/components/JobTypeTag.vue'
 import StatusTag from '@/components/StatusTag.vue'
 import DoneStatusTag from '@/components/DoneStatusTag.vue'
 import CreateJobOverlay from '@/views/jobs/create/CreateJobOverlay.vue'
-import ExtractPartitionModal from '@/components/ExtractPartitionModal.vue'
 
 const router = useRouter()
 const route = useRoute()
@@ -28,8 +27,6 @@ const createOpen = ref(false)
 const enableJobId = ref('')
 const enableInst = ref('')
 const enableSchema = ref('')
-const extractOpen = ref(false)
-const extractTarget = ref<Job | null>(null)
 const jdbcSources = ref<{ region: string }[]>([])
 
 const filter = reactive({
@@ -145,26 +142,6 @@ async function confirmEnable(job: Job) {
   })
 }
 
-function confirmExtract(job: Job) {
-  extractTarget.value = job
-  extractOpen.value = true
-}
-
-function confirmSnapshot(job: Job) {
-  Modal.confirm({
-    title: '触发初始化',
-    content: '将把未在队列中的已接入表加入接入队列。',
-    async onOk() {
-      try {
-        await snapshotJob(job.job_id, [])
-        message.success('已加入接入队列')
-      } catch (e) {
-        handleApiError(e, '触发初始化失败')
-      }
-    },
-  })
-}
-
 const columns = [
   { title: '任务', key: 'job', width: 220 },
   { title: '对象', key: 'obj', width: 220 },
@@ -250,8 +227,6 @@ const columns = [
               <template #overlay>
                 <a-menu>
                   <a-menu-item v-if="record.ingest_type === 'cdc'" @click="router.push({ path: `/jobs/${encodeURIComponent(record.job_id)}`, query: { manage: '1' } })">管理表</a-menu-item>
-                  <a-menu-item v-if="record.ingest_type === 'cdc'" @click="confirmSnapshot(record as Job)">触发初始化</a-menu-item>
-                  <a-menu-item v-if="record.ingest_type === 'jdbc'" @click="confirmExtract(record as Job)">立即抽取</a-menu-item>
                   <a-menu-item danger @click="confirmDisable(record as Job)">停用</a-menu-item>
                 </a-menu>
               </template>
@@ -266,12 +241,6 @@ const columns = [
       :enable-inst="enableInst"
       :enable-schema="enableSchema"
       @created="load"
-    />
-    <ExtractPartitionModal
-      v-model:open="extractOpen"
-      :job="extractTarget"
-      :timezone="app.timezone || 'UTC'"
-      @done="load"
     />
   </div>
 </template>

@@ -324,7 +324,12 @@ export interface HubDag {
   run_kind: RunKind | string
   ods_table?: string | null
   subtitle?: string | null
+  /** 期望暂停状态，不代表 Airflow 已生效。 */
   paused: boolean
+  publish_status?: 'registered' | 'pending' | 'syncing' | 'published' | 'paused' | 'failed' | 'retiring'
+  publish_error?: string | null
+  revision?: string | null
+  applied_revision?: string | null
   schedule?: JobSchedule | null
   ops_url?: string | null
   created_at?: string | null
@@ -1108,6 +1113,7 @@ export interface OnboardTask {
   kind: 'create_schema' | 'add_tables' | 'trigger_snapshot'
   status: 'pending' | 'running' | 'succeeded' | 'failed' | 'cancelled'
   tables: string[]
+  init_tables?: string[]
   virtual_task: boolean
   operator: string
   operator_display_name?: string
@@ -1130,6 +1136,7 @@ export interface SchemaCreateBody {
   schema_name: string
   source_connector_mode: SourceConnectorMode
   tables: string[]
+  skip_init_tables?: string[]
   ods_tables?: DwdTableCreateBody[]
 }
 

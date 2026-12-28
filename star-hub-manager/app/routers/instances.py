@@ -217,7 +217,9 @@ def patch_tables(
         resulting_tables = (current_tables | set(body.add)) - set(body.remove)
         _preflight_ods_tables(db, name, schema, body.ods_tables, resulting_tables)
         if body.add or body.remove:
-            result = catalog.patch_tables(db, name, schema, body.add, body.remove)
+            result = catalog.patch_tables(
+                db, name, schema, body.add, body.remove, skip_init_tables=body.skip_init_tables
+            )
         elif body.ods_tables:
             result = {"tables": sorted(current_tables), "queued": False}
         else:

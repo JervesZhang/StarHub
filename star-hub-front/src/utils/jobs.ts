@@ -143,20 +143,6 @@ export function partitionKeyOf(
   return `${p.year}${p.month}${p.day}`
 }
 
-export function previousPartitionKey(frequency: ScheduleFrequency | string, tz: string): string {
-  const now = new Date()
-  if (frequency === 'hourly') return partitionKeyOf('hourly', tz, new Date(now.getTime() - 3600_000))
-  if (frequency === 'monthly') {
-    const p = datePartsInTz(tz, now)
-    const y = Number(p.year)
-    const m = Number(p.month)
-    const prev = m === 1 ? { y: y - 1, m: 12 } : { y, m: m - 1 }
-    return `${prev.y}${String(prev.m).padStart(2, '0')}`
-  }
-  const days = frequency === 'weekly' ? 7 : 1
-  return partitionKeyOf(frequency, tz, new Date(now.getTime() - days * 86_400_000))
-}
-
 export function windowBounds(
   frequency: ScheduleFrequency | string,
   tz: string,

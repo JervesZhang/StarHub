@@ -1,7 +1,7 @@
 import re
 from typing import Any, Literal
 
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field, ValidationInfo, field_validator
 
 # MySQL 标识符（实例/库/表名）白名单，与 app.validate._IDENT_RE 保持一致
 IDENT_PATTERN = r"^\w+$"
@@ -111,9 +111,33 @@ class InstanceUpdate(BaseModel):
         return _reject_blank(value)
 
 
-class SchemaCreate(BaseModel):
-    schema_name: str = Field(pattern=IDENT_PATTERN)
+def _validate_skip_init_tables(value: list[str], selected: list[str]) -> list[str]:
+    names = _unique_idents(value, "skip_init_tables", allow_empty=True)
+    unknown = set(names) - set(selected)
+    if unknown:
+        raise ValueError(f"skip_init_tables 只能包含本次接入的表：{sorted(unknown)}")
+    return names
+
+
+class CdcTableSelection(BaseModel):
+    """本次接入的增量表及免全量初始化的子集，旧请求默认全部初始化。"""
+
     tables: list[str] = Field(min_length=1)
+    skip_init_tables: list[str] = Field(default_factory=list)
+
+    @field_validator("tables")
+    @classmethod
+    def tables_idents(cls, value: list[str]) -> list[str]:
+        return _unique_idents(value, "tables", allow_empty=False)
+
+    @field_validator("skip_init_tables")
+    @classmethod
+    def skip_init_idents(cls, value: list[str], info: ValidationInfo) -> list[str]:
+        return _validate_skip_init_tables(value, info.data.get("tables", []))
+
+
+class SchemaCreate(CdcTableSelection):
+    schema_name: str = Field(pattern=IDENT_PATTERN)
     source_connector_mode: Literal["schema", "instance"] = "schema"
     ods_tables: list[DwdTableCreate] = Field(default_factory=list)
     kafka_hosts: str | None = None
@@ -125,11 +149,6 @@ class SchemaCreate(BaseModel):
     workspace_name: str | None = None
     s3_source: str | None = None
     create_lake: bool = True
-
-    @field_validator("tables")
-    @classmethod
-    def tables_idents(cls, value: list[str]) -> list[str]:
-        return _unique_idents(value, "tables", allow_empty=False)
 
     @field_validator("ods_tables")
     @classmethod
@@ -139,6 +158,7 @@ class SchemaCreate(BaseModel):
 
 class TablesPatch(BaseModel):
     add: list[str] = Field(default_factory=list)
+    skip_init_tables: list[str] = Field(default_factory=list)
     remove: list[str] = Field(default_factory=list)
     ods_tables: list[DwdTableCreate] = Field(default_factory=list)
 
@@ -147,16 +167,20 @@ class TablesPatch(BaseModel):
     def patch_idents(cls, value: list[str]) -> list[str]:
         return _unique_idents(value, "tables", allow_empty=True)
 
+    @field_validator("skip_init_tables")
+    @classmethod
+    def skip_init_idents(cls, value: list[str], info: ValidationInfo) -> list[str]:
+        return _validate_skip_init_tables(value, info.data.get("add", []))
+
     @field_validator("ods_tables")
     @classmethod
     def ods_tables_unique(cls, value: list[DwdTableCreate]) -> list[DwdTableCreate]:
         return _unique_dwd_tables(value)
 
 
-class SchemaEnable(BaseModel):
+class SchemaEnable(CdcTableSelection):
     """启用已停用库：等价重新接入，schema_name 由路径提供，须重新选表。"""
 
-    tables: list[str] = Field(min_length=1)
     source_connector_mode: Literal["schema", "instance"] = "schema"
     ods_tables: list[DwdTableCreate] = Field(default_factory=list)
     kafka_hosts: str | None = None
@@ -168,11 +192,6 @@ class SchemaEnable(BaseModel):
     workspace_name: str | None = None
     s3_source: str | None = None
     create_lake: bool = True
-
-    @field_validator("tables")
-    @classmethod
-    def tables_idents(cls, value: list[str]) -> list[str]:
-        return _unique_idents(value, "tables", allow_empty=False)
 
     @field_validator("ods_tables")
     @classmethod

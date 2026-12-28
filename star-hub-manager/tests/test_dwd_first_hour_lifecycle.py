@@ -398,7 +398,9 @@ class DwdFirstHourLifecycleTest(unittest.TestCase):
                 name = f"source_{operation}"
                 self.source(name, enabled=0, deleted=True)
                 rows = [self.dwd(mode, table=name, hour=LATER if mode == "di" else OLD) for mode in MODES]
-                kwargs = dict(tables=[name], kafka_hosts="kafka:9092", oss_endpoint="oss.example", oss_bucket="bucket", oss_region="region")
+                tables = [name, "incremental"] if operation == "create" else [name]
+                skip = ["incremental"] if operation == "create" else [name]
+                kwargs = dict(tables=tables, skip_init_tables=skip, kafka_hosts="kafka:9092", oss_endpoint="oss.example", oss_bucket="bucket", oss_region="region")
                 body = SchemaEnable(**kwargs) if operation == "enable" else SchemaCreate(schema_name="db", **kwargs)
                 with ExitStack() as stack:
                     stack.enter_context(patch.object(catalog, "get_instance", return_value=SimpleNamespace(name="i1", db_host="mysql", db_port=3306, db_user="cdc", db_password="secret")))
@@ -409,14 +411,18 @@ class DwdFirstHourLifecycleTest(unittest.TestCase):
                     stack.enter_context(patch.object(catalog, "_create_or_replace_connector"))
                     stack.enter_context(patch.object(catalog, "upsert_connector_row"))
                     stack.enter_context(patch.object(catalog.connect_client, "create_connector"))
-                    stack.enter_context(patch.object(catalog, "enqueue_create_schema_task", return_value=SimpleNamespace(id=1)))
-                    stack.enter_context(patch.object(catalog, "replace_job_dags", create=True, return_value=[]))
+                    enqueue = stack.enter_context(patch.object(catalog, "enqueue_create_schema_task", return_value=SimpleNamespace(id=1)))
+                    stack.enter_context(patch("app.services.dag_registry.replace_job_dags", return_value=[]))
                     stack.enter_context(patch.object(catalog, "audit"))
                     stack.enter_context(patch.object(catalog, "task_out", return_value={"id": 1}))
                     if operation == "enable":
-                        catalog.enable_schema(self.db, "i1", "db", body, invalidate=False)
+                        result = catalog.enable_schema(self.db, "i1", "db", body, invalidate=False)
+                        enqueue.assert_not_called()
+                        self.assertIsNone(result["onboard_task"])
                     else:
-                        catalog._upsert_schema(self.db, "i1", body, invalidate=False)
+                        result = catalog._upsert_schema(self.db, "i1", body, invalidate=False)
+                        enqueue.assert_called_once_with(self.db, "i1", "db", [name])
+                    self.assertEqual(result["tables"], tables)
                 self.db.commit()
                 self.assertEqual([row.first_hour_key for row in rows], [LATER if mode == "di" else SOURCE for mode in MODES])
 

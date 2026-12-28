@@ -258,9 +258,6 @@ const blockedInitSet = computed(() => {
 function isInitBlocked(name: string) {
   return blockedInitSet.value.has(name)
 }
-const snapshotSelectableAll = computed(() =>
-  enabledTables.value.filter((t) => !blockedInitSet.value.has(t.table_name)),
-)
 const hour = computed(() => previousHourKey(app.timezone))
 
 const runLabel = computed(() => (schemaRow.value ? schemaRun(schemaRow.value) : '未知'))
@@ -836,13 +833,6 @@ function startEnable() {
   router.push({ path: '/tasks', query: { enable: props.instSchema } })
 }
 
-function snapshotTables(tables?: string | string[]) {
-  if (typeof tables === 'string') return [tables]
-  if (Array.isArray(tables)) return [...tables]
-  // 页头「触发初始化」无勾选时：全量可触发表（不受当前页 / 搜索限制）
-  return snapshotSelectableAll.value.map((t) => t.table_name)
-}
-
 function toggleSelectTable(name: string, checked: boolean) {
   if (checked) {
     if (!selectedTables.value.includes(name)) selectedTables.value = [...selectedTables.value, name]
@@ -862,14 +852,14 @@ function toggleSelectAllTables(checked: boolean) {
   selectedTables.value = selectedTables.value.filter((n) => !drop.has(n))
 }
 
-function confirmSnapshot(tables?: string | string[]) {
-  const names = snapshotTables(tables).filter((n) => !isInitBlocked(n))
-  if (Array.isArray(tables) && !names.length) {
-    message.warning('所选表均在快照执行中或接入队列中，不能重复触发')
+function confirmSnapshot(tables: string[]) {
+  if (!tables.length) {
+    message.warning('请先勾选要初始化的表')
     return
   }
+  const names = tables.filter((n) => !isInitBlocked(n))
   if (!names.length) {
-    message.warning('没有可触发初始化的已接入表')
+    message.warning('所选表均在快照执行中或接入队列中，不能重复触发')
     return
   }
   Modal.confirm({
@@ -1330,7 +1320,6 @@ const tableCols = computed(() => {
       <div style="flex: 1" />
       <template v-if="enabled">
         <a-button v-resource="'button.onboard.tables'" type="primary" @click="openManage">管理接入表</a-button>
-        <a-button v-resource="'button.onboard.snapshot'" :disabled="!snapshotSelectableAll.length" @click="confirmSnapshot()">触发初始化</a-button>
         <a-button v-resource="'button.onboard.disable'" danger @click="confirmDisable">停用</a-button>
       </template>
       <template v-else>
@@ -1566,7 +1555,7 @@ const tableCols = computed(() => {
                 >
                 <a v-resource="'button.task.tables.analysis'" @click="analyzeSourceTable(record.table_name)">去分析</a>
                 <template v-if="enabled">
-                  <a v-if="!isInitBlocked(record.table_name)" v-resource="'button.onboard.snapshot'" @click="confirmSnapshot(record.table_name)">触发初始化</a>
+                  <a v-if="!isInitBlocked(record.table_name)" v-resource="'button.onboard.snapshot'" @click="confirmSnapshot([record.table_name])">触发初始化</a>
                   <a
                     v-if="!isInitBlocked(record.table_name) && !addRunning"
                     v-resource="'button.onboard.tables'"

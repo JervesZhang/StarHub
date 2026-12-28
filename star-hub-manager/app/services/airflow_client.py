@@ -1,8 +1,12 @@
-"""Airflow REST 客户端。未配置时查询运行返回 503。"""
+"""Airflow 3 Public API 客户端。未配置时查询运行返回 503。"""
 
 from __future__ import annotations
 
+import base64
+import json
 import logging
+import threading
+import time
 from typing import Any
 from urllib.parse import quote
 
@@ -13,9 +17,39 @@ from app.exceptions import AirflowError, DependencyNotConfigured
 
 LOG = logging.getLogger("star-hub-manager.airflow")
 
+_API_PREFIX = "/api/v2"
+_TOKEN_PATH = "/auth/token"
+_MWAA_LOGIN_PATH = "/pluginsv2/aws_mwaa/login"
+_TOKEN_REFRESH_SKEW_SEC = 60.0
+_TOKEN_FALLBACK_TTL_SEC = 3000.0
+_MWAA_SESSION_TTL_SEC = 12 * 3600.0
+_DAG_RUN_ORDER = "-logical_date"
+_AUTH_MWAA = "mwaa"
+_AUTH_PASSWORD = "password"
+
+_TOKEN_LOCK = threading.Lock()
+_TOKEN: str | None = None
+_TOKEN_EXP = 0.0
+_TOKEN_KEY: tuple[str, ...] | None = None
+
+
+def _auth_mode() -> str:
+    s = get_settings()
+    explicit = (getattr(s, "airflow_auth", "") or "").strip().lower()
+    if explicit in (_AUTH_MWAA, _AUTH_PASSWORD):
+        return explicit
+    if (getattr(s, "airflow_mwaa_env_name", "") or "").strip():
+        return _AUTH_MWAA
+    return _AUTH_PASSWORD
+
 
 def configured() -> bool:
-    return bool((get_settings().airflow_base_url or "").strip())
+    s = get_settings()
+    if not (s.airflow_base_url or "").strip():
+        return False
+    if _auth_mode() == _AUTH_MWAA:
+        return bool((getattr(s, "airflow_mwaa_env_name", "") or "").strip())
+    return bool((s.airflow_username or "").strip() and (s.airflow_password or "").strip())
 
 
 def require_configured() -> None:
@@ -23,11 +57,12 @@ def require_configured() -> None:
         raise DependencyNotConfigured("Airflow is not configured")
 
 
-def _auth() -> tuple[str, str] | None:
-    s = get_settings()
-    if s.airflow_username:
-        return (s.airflow_username, s.airflow_password)
-    return None
+def reset_token_cache() -> None:
+    global _TOKEN, _TOKEN_EXP, _TOKEN_KEY
+    with _TOKEN_LOCK:
+        _TOKEN = None
+        _TOKEN_EXP = 0.0
+        _TOKEN_KEY = None
 
 
 def _url(path: str) -> str:
@@ -35,18 +70,139 @@ def _url(path: str) -> str:
     return f"{base}{path}"
 
 
-def request(method: str, path: str, **kwargs) -> Any:
-    require_configured()
-    timeout = get_settings().airflow_timeout_sec
+def _client(*, follow_redirects: bool = False) -> httpx.Client:
+    return httpx.Client(
+        timeout=get_settings().airflow_timeout_sec,
+        follow_redirects=follow_redirects,
+    )
+
+
+def _jwt_exp(token: str) -> float | None:
+    parts = token.split(".")
+    if len(parts) < 2:
+        return None
+    payload = parts[1]
+    pad = "=" * (-len(payload) % 4)
     try:
-        with httpx.Client(timeout=timeout, auth=_auth()) as client:
-            resp = client.request(method, _url(path), **kwargs)
+        data = json.loads(base64.urlsafe_b64decode(payload + pad))
+    except (ValueError, json.JSONDecodeError):
+        return None
+    exp = data.get("exp")
+    if exp is None:
+        return None
+    try:
+        return float(exp)
+    except (TypeError, ValueError):
+        return None
+
+
+def _token_key() -> tuple[str, ...]:
+    s = get_settings()
+    mode = _auth_mode()
+    if mode == _AUTH_MWAA:
+        return (
+            mode,
+            (s.airflow_base_url or "").rstrip("/"),
+            (getattr(s, "airflow_mwaa_env_name", "") or "").strip(),
+            (s.aws_region or "").strip(),
+        )
+    return (
+        mode,
+        (s.airflow_base_url or "").rstrip("/"),
+        s.airflow_username or "",
+        s.airflow_password or "",
+    )
+
+
+def _mwaa_client():
+    try:
+        import boto3
+    except ImportError as exc:
+        raise AirflowError("boto3 is not installed") from exc
+    region = (get_settings().aws_region or "").strip() or None
+    return boto3.client("mwaa", region_name=region)
+
+
+def _fetch_password_token() -> tuple[str, float]:
+    s = get_settings()
+    try:
+        with _client() as client:
+            resp = client.post(
+                _url(_TOKEN_PATH),
+                json={"username": s.airflow_username, "password": s.airflow_password},
+            )
     except httpx.TimeoutException as exc:
         raise AirflowError("Airflow timeout") from exc
     except httpx.HTTPError as exc:
         raise AirflowError(f"Airflow unreachable: {exc}") from exc
     if resp.status_code >= 400:
         raise AirflowError(f"Airflow HTTP {resp.status_code}: {resp.text[:500]}")
+    try:
+        data = resp.json()
+    except ValueError as exc:
+        raise AirflowError("Airflow token response is not JSON") from exc
+    token = str((data or {}).get("access_token") or "").strip()
+    if not token:
+        raise AirflowError("Airflow token response missing access_token")
+    exp = _jwt_exp(token)
+    if exp is None:
+        exp = time.time() + _TOKEN_FALLBACK_TTL_SEC
+    return token, exp
+
+
+def _fetch_mwaa_token() -> tuple[str, float]:
+    env_name = (get_settings().airflow_mwaa_env_name or "").strip()
+    try:
+        login_token = _mwaa_client().create_web_login_token(Name=env_name)
+    except Exception as exc:
+        raise AirflowError(f"MWAA create_web_login_token failed: {exc}") from exc
+    web_token = str((login_token or {}).get("WebToken") or "").strip()
+    if not web_token:
+        raise AirflowError("MWAA create_web_login_token missing WebToken")
+    try:
+        with _client(follow_redirects=True) as client:
+            resp = client.post(_url(_MWAA_LOGIN_PATH), data={"token": web_token})
+    except httpx.TimeoutException as exc:
+        raise AirflowError("Airflow timeout") from exc
+    except httpx.HTTPError as exc:
+        raise AirflowError(f"Airflow unreachable: {exc}") from exc
+    if resp.status_code >= 400:
+        raise AirflowError(f"Airflow HTTP {resp.status_code}: {resp.text[:500]}")
+    token = str(resp.cookies.get("_token") or "").strip()
+    if not token:
+        raise AirflowError("MWAA login response missing _token cookie")
+    exp = _jwt_exp(token)
+    if exp is None:
+        exp = time.time() + _MWAA_SESSION_TTL_SEC
+    return token, exp
+
+
+def _fetch_token() -> tuple[str, float]:
+    if _auth_mode() == _AUTH_MWAA:
+        return _fetch_mwaa_token()
+    return _fetch_password_token()
+
+
+def _ensure_token(*, force: bool = False) -> str:
+    global _TOKEN, _TOKEN_EXP, _TOKEN_KEY
+    key = _token_key()
+    now = time.time()
+    with _TOKEN_LOCK:
+        if (
+            not force
+            and _TOKEN
+            and _TOKEN_KEY == key
+            and now < (_TOKEN_EXP - _TOKEN_REFRESH_SKEW_SEC)
+        ):
+            return _TOKEN
+        token, exp = _fetch_token()
+        _TOKEN = token
+        _TOKEN_EXP = exp
+        _TOKEN_KEY = key
+        return token
+
+
+def _parse_body(resp: httpx.Response) -> Any:
     if not resp.content:
         return {}
     try:
@@ -55,16 +211,40 @@ def request(method: str, path: str, **kwargs) -> Any:
         return {"raw": resp.text}
 
 
+def request(method: str, path: str, *, auth: bool = True, **kwargs) -> Any:
+    require_configured()
+    headers = dict(kwargs.pop("headers", None) or {})
+    retried = False
+    while True:
+        if auth:
+            headers["Authorization"] = f"Bearer {_ensure_token(force=retried)}"
+        try:
+            with _client() as client:
+                resp = client.request(method, _url(path), headers=headers, **kwargs)
+        except httpx.TimeoutException as exc:
+            raise AirflowError("Airflow timeout") from exc
+        except httpx.HTTPError as exc:
+            raise AirflowError(f"Airflow unreachable: {exc}") from exc
+        if auth and resp.status_code == 401 and not retried:
+            retried = True
+            continue
+        if resp.status_code >= 400:
+            raise AirflowError(f"Airflow HTTP {resp.status_code}: {resp.text[:500]}")
+        return _parse_body(resp)
+
+
 def probe() -> dict[str, Any]:
-    data = request("GET", "/api/v1/health")
-    return {"ok": True, "health": data}
+    health = request("GET", f"{_API_PREFIX}/monitor/health", auth=False)
+    version = request("GET", f"{_API_PREFIX}/version", auth=False)
+    _ensure_token()
+    return {"ok": True, "health": health, "version": version}
 
 
 def list_dag_runs(dag_id: str, *, limit: int = 50) -> list[dict[str, Any]]:
     data = request(
         "GET",
-        f"/api/v1/dags/{quote(dag_id, safe='')}/dagRuns",
-        params={"limit": limit, "order_by": "-execution_date"},
+        f"{_API_PREFIX}/dags/{quote(dag_id, safe='')}/dagRuns",
+        params={"limit": limit, "order_by": _DAG_RUN_ORDER},
     )
     return list(data.get("dag_runs") or [])
 
@@ -72,30 +252,23 @@ def list_dag_runs(dag_id: str, *, limit: int = 50) -> list[dict[str, Any]]:
 def get_dag_run(dag_id: str, run_id: str) -> dict[str, Any]:
     return request(
         "GET",
-        f"/api/v1/dags/{quote(dag_id, safe='')}/dagRuns/{quote(run_id, safe='')}",
+        f"{_API_PREFIX}/dags/{quote(dag_id, safe='')}/dagRuns/{quote(run_id, safe='')}",
     )
 
 
 def list_task_instances(dag_id: str, run_id: str) -> list[dict[str, Any]]:
     data = request(
         "GET",
-        f"/api/v1/dags/{quote(dag_id, safe='')}/dagRuns/{quote(run_id, safe='')}/taskInstances",
+        f"{_API_PREFIX}/dags/{quote(dag_id, safe='')}/dagRuns/{quote(run_id, safe='')}/taskInstances",
     )
     return list(data.get("task_instances") or [])
-
-
-def trigger_dag(dag_id: str, conf: dict[str, Any] | None = None) -> dict[str, Any]:
-    return request(
-        "POST",
-        f"/api/v1/dags/{quote(dag_id, safe='')}/dagRuns",
-        json={"conf": conf or {}},
-    )
 
 
 def set_paused(dag_id: str, paused: bool) -> dict[str, Any]:
     return request(
         "PATCH",
-        f"/api/v1/dags/{quote(dag_id, safe='')}",
+        f"{_API_PREFIX}/dags/{quote(dag_id, safe='')}",
+        params={"update_mask": ["is_paused"]},
         json={"is_paused": paused},
     )
 
@@ -104,6 +277,7 @@ def ops_url(dag_id: str, run_id: str | None = None) -> str | None:
     base = (get_settings().airflow_base_url or "").rstrip("/")
     if not base:
         return None
+    dag_path = f"{base}/dags/{quote(dag_id, safe='')}"
     if run_id:
-        return f"{base}/dags/{quote(dag_id, safe='')}/grid?dag_run_id={quote(run_id, safe='')}"
-    return f"{base}/dags/{quote(dag_id, safe='')}/grid"
+        return f"{dag_path}/runs/{quote(run_id, safe='')}"
+    return dag_path

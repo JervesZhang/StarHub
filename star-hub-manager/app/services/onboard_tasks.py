@@ -2,11 +2,11 @@
 
 双 Connector 机制下队列语义：
 - 队头合并所有 pending 任务的表清单，加表任务先 PUT 增量 connector include.list，
-  再对合并表清单启动一轮 init connector 全量初始化（删旧 connector 与其位点后重建，
+  再仅对需初始化的表启动一轮 init connector 全量初始化（删旧 connector 与其位点后重建，
   冷启动快照；轮次无 resume：要么成功、要么失败）。
 - 受管轮次未收尾（目录行 desired_state=RUNNING）则等待；由独立监测线程在快照结束后
   stop connector 并把 running 任务收尾为 succeeded/failed。
-- 增量 connector 未落盘位点则本库让位（先判定再动手）：不做预建 / PUT（它们不随事务
+- 有快照且增量 connector 未落盘位点则本库让位（先判定再动手）：不做预建 / PUT（它们不随事务
   回滚），不产生任何 Connect 侧副作用，本库任务回 pending 下一 tick 再来。
   判据是「已有位点」而非「RUNNING」——消费起点 P1 由已提交位点确定，见
   init_connector.require_source_offsets。
@@ -81,6 +81,14 @@ def task_tables(row: CdcSchemaOnboardTask) -> list[str]:
     return as_str_list(row.tables_json)
 
 
+def task_init_tables(row: CdcSchemaOnboardTask) -> list[str]:
+    """旧队列没有 init_tables 时全部初始化；显式空数组表示只接入增量。"""
+    payload = _coerce_json(row.tables_json)
+    if isinstance(payload, dict) and "init_tables" in payload:
+        return as_str_list(payload["init_tables"])
+    return as_str_list(payload)
+
+
 def task_out(row: CdcSchemaOnboardTask) -> dict[str, Any]:
     from app.serialize import dt_iso
 
@@ -91,6 +99,7 @@ def task_out(row: CdcSchemaOnboardTask) -> dict[str, Any]:
         "kind": row.kind,
         "status": row.status,
         "tables": task_tables(row),
+        "init_tables": task_init_tables(row),
         "virtual_task": bool(row.virtual_task),
         "operator": row.operator or "",
         "error_message": row.error_message,
@@ -205,6 +214,8 @@ def enqueue_add_tables(
     instance: str,
     schema: str,
     tables: list[str],
+    *,
+    skip_init_tables: list[str] | None = None,
 ) -> CdcSchemaOnboardTask:
     """加表入队；已启用或已在排队/执行中则 409「表已在接入队列」。执行中仍可对其它表建新 pending。"""
     names = unique_idents(tables, "table")
@@ -231,13 +242,14 @@ def enqueue_add_tables(
     overlap = [n for n in names if n in queued]
     if overlap:
         raise ConflictError(f"表已在接入队列：{', '.join(overlap)}")
+    skip_init = set(skip_init_tables or [])
     now = now_utc_naive()
     row = CdcSchemaOnboardTask(
         instance_name=instance,
         schema_name=schema,
         kind=KIND_ADD_TABLES,
         status=STATUS_PENDING,
-        tables_json={"tables": names},
+        tables_json={"tables": names, "init_tables": [n for n in names if n not in skip_init]},
         virtual_task=0,
         operator=current_operator(),
         created_at=now,
@@ -385,7 +397,10 @@ def drop_tables_from_pending(
             row.error_message = "removed_before_apply"
             row.finished_at = now
         else:
-            row.tables_json = {"tables": left}
+            row.tables_json = {
+                "tables": left,
+                "init_tables": [n for n in task_init_tables(row) if n not in drop],
+            }
             flag_modified(row, "tables_json")
         changed.append(row.id)
     return changed
@@ -462,11 +477,14 @@ def running_init_snapshot(
     rounds: dict[tuple[str, str], Any] = {}
     tables: dict[tuple[str, str], set[str]] = {}
     for row in rows:
+        init_names = task_init_tables(row)
+        if not init_names:
+            continue
         key = (row.instance_name, row.schema_name)
         started = row.started_at or row.created_at
         if key not in rounds or (started and started < rounds[key]):
             rounds[key] = started
-        tables.setdefault(key, set()).update(task_tables(row))
+        tables.setdefault(key, set()).update(init_names)
     return rounds, tables
 
 
@@ -489,7 +507,7 @@ def last_init_finished_by_table(
         finished = row.finished_at
         if finished is None:
             continue
-        for table in task_tables(row):
+        for table in task_init_tables(row):
             key = (row.instance_name, row.schema_name, table)
             prev = out.get(key)
             if prev is None or finished > prev:
@@ -638,18 +656,6 @@ def _lock_pending_batch(
     )
 
 
-def _merge_task_tables(rows: list[CdcSchemaOnboardTask]) -> list[str]:
-    names: list[str] = []
-    seen: set[str] = set()
-    for row in rows:
-        for name in task_tables(row):
-            if name in seen:
-                continue
-            seen.add(name)
-            names.append(name)
-    return names
-
-
 def _save_running_result(
     db: Session, ids: list[int], result: dict[str, Any]
 ) -> None:
@@ -712,7 +718,7 @@ def _stamp_rows(
 def _run_init_batch(db: Session, rows: list[CdcSchemaOnboardTask]) -> None:
     """执行一轮合并初始化：加表任务先 PUT 增量 include.list，再启动 init 轮次。
 
-    任务保持 running，由 init 监测线程在 connector 快照结束后收尾。
+    纯增量加表在 PUT 成功后收尾；有快照的任务由 init 监测线程收尾。
     增量位点未落盘时 require_source_offsets 抛 ConflictError，队列下轮再试。
     """
     from app.services.catalog import apply_queued_add_tables, get_schema_row
@@ -727,29 +733,38 @@ def _run_init_batch(db: Session, rows: list[CdcSchemaOnboardTask]) -> None:
     if not is_alive(sch) or not sch.enabled:
         _stamp_rows(rows, STATUS_CANCELLED, error="schema_disabled")
         return
-    add_names = _merge_task_tables([r for r in rows if r.kind == KIND_ADD_TABLES])
-    init_names = _merge_task_tables(rows)
-    if not init_names:
+    add_names = list(dict.fromkeys(
+        name for row in rows if row.kind == KIND_ADD_TABLES for name in task_tables(row)
+    ))
+    init_by_id = {row.id: task_init_tables(row) for row in rows}
+    init_names = list(dict.fromkeys(name for names in init_by_id.values() for name in names))
+    if not add_names and not init_names:
         _stamp_rows(rows, STATUS_CANCELLED, error="empty_tables")
         return
-    ids = [r.id for r in rows]
+    init_ids = [task_id for task_id, names in init_by_id.items() if names]
+    incremental_ids = [task_id for task_id, names in init_by_id.items() if not names]
     set_operator(head.operator or "")
     try:
         result: dict[str, Any] = {}
-        # 先确认增量位点已落盘：未落盘时不做预建 / PUT（它们不随事务回滚），也不白等。
-        require_source_offsets(db, instance, schema)
+        # 有快照时先确认增量位点已落盘，避免不可回滚的预建 / PUT。
+        if init_names:
+            require_source_offsets(db, instance, schema)
         if add_names:
             result["add_tables"] = apply_queued_add_tables(
                 db, instance, schema, add_names, started_at=head.started_at
             )
+        if incremental_ids:
+            _cas_stamp_active(db, incremental_ids, STATUS_SUCCEEDED, result=result.copy())
+        if not init_names:
+            return
         result["init"] = start_init_round(
             db, instance, schema, init_names, started_at=head.started_at
         )
     finally:
         set_operator("system")
-    if len(ids) > 1:
-        result["merged_task_ids"] = ids
-    _save_running_result(db, ids, result)
+    if len(init_ids) > 1:
+        result["merged_task_ids"] = init_ids
+    _save_running_result(db, init_ids, result)
 
 
 def recover_onboard_tasks(db: Session) -> int:
