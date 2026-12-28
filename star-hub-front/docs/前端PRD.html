@@ -858,7 +858,7 @@ function doEnable(id) {
 }
 function openEnable(id) {
   const j = jobOf(id);
-  S.enableId = id; S.createType = "cdc"; S.pick = [];
+  S.enableId = id; S.createType = "cdc"; S.pick = []; S.skipInit = new Set();
   resetCreateState();
   S.enableId = id;
   S.draft.s3 = j.s3Source || "";
@@ -871,8 +871,8 @@ function jobMenu(ev, id) {
   const j = jobOf(id);
   const el = document.getElementById("menu");
   const extra = j.type === "cdc"
-    ? `<button onclick="openManage('${id}')">管理接入表</button><button onclick="confirmJobSnapshot('${id}')">触发初始化</button>`
-    : j.type === "jdbc" ? `<button onclick="confirmExtract('${id}')">立即抽取</button>` : "";
+    ? `<button onclick="openManage('${id}')">管理接入表</button>`
+    : "";
   el.innerHTML = extra + `<button class="bad" onclick="confirmDisable('${id}')">停用</button>`;
   el.style.right = "auto";
   el.style.left = ev.clientX + "px"; el.style.top = ev.clientY + "px"; el.classList.add("show");
@@ -969,7 +969,7 @@ function pageJobDetail() {
   }[S.detailTab];
   return crumb("接入", `接入任务 / ${j.name}`) +
     `<div class="page-h"><button class="btn ghost" onclick="go('jobs')">返回</button><h1>${j.name}</h1><span class="tag">${typeLabel(j.type)}</span><div class="spacer"></div>
-      ${j.enabled ? `${j.type==="cdc"?`<button class="btn primary" onclick="openManage('${j.id}')">管理接入表</button>`:""}${j.type==="jdbc"?`<button class="btn" onclick="confirmExtract('${j.id}')">立即抽取</button>`:""}<button class="btn danger" onclick="confirmDisable('${j.id}')">停用</button>` : j.run==="待审批"||j.run==="已驳回" ? `<span class="tag warn">${j.run}</span>` : `<button class="btn primary" onclick="enableJob('${j.id}')">启用</button><span class="tag warn">${j.type==="cdc"?"已停用 · 启用需重新选表接入":"已停用"}</span>`}
+      ${j.enabled ? `${j.type==="cdc"?`<button class="btn primary" onclick="openManage('${j.id}')">管理接入表</button>`:""}<button class="btn danger" onclick="confirmDisable('${j.id}')">停用</button>` : j.run==="待审批"||j.run==="已驳回" ? `<span class="tag warn">${j.run}</span>` : `<button class="btn primary" onclick="enableJob('${j.id}')">启用</button><span class="tag warn">${j.type==="cdc"?"已停用 · 启用需重新选表接入":"已停用"}</span>`}
     </div>
     <div class="tabs">${tabs.map(([id,l])=>`<button class="tab ${S.detailTab===id?"on":""}" onclick="S.detailTab='${id}';render()">${l}</button>`).join("")}</div>
     ${body}`;
@@ -991,7 +991,7 @@ function tableTab(j) {
     const span = (html, cls) => `<td rowspan="${n}"${cls?` class="${cls}"`:""}>${html}</td>`;
     const busy = queued.has(r.name);
     const chk = j.enabled ? `<input type="checkbox" data-t="${r.name}" ${S.tablePick.includes(r.name)?"checked":""} ${busy?"disabled":""} onclick="toggleTablePick('${r.name}',this.checked)" />` : "";
-    const init = j.enabled && !busy ? `<a onclick="confirmSnapshot('${j.id}','${r.name}')">触发初始化</a>` : (busy ? `<span class="st-muted">初始化中</span>` : "");
+    const init = j.enabled && !busy ? `<a onclick="confirmSnapshot('${j.id}',['${r.name}'])">触发初始化</a>` : (busy ? `<span class="st-muted">初始化中</span>` : "");
     const ops = `<span class="ops"><a onclick="openDone('${j.id}','${j.inst}.${j.schema}.${r.name}')">落地详情</a>${init}${j.enabled?`<a onclick="removeCdcTable('${j.id}','${r.name}')">移出</a>`:""}</span>`;
     const spanOps = html => `<td rowspan="${n}" class="ops">${html}</td>`;
     const tag = busy ? `<span class="tag info">排队中</span>` : `<span class="tag ok">已接入</span>`;
@@ -1030,21 +1030,13 @@ function toggleTablePickAll(checked) {
 }
 function snapshotPicked(jobId) {
   if (!(S.tablePick || []).length) { toast("请先勾选要初始化的表"); return; }
-  confirmSnapshot(jobId, "");
+  confirmSnapshot(jobId, S.tablePick);
 }
-function confirmJobSnapshot(jobId) {
-  hidePops();
+function confirmSnapshot(jobId, tables) {
   const j = jobOf(jobId);
-  if (!j) return;
+  if (!j || !j.enabled || !Array.isArray(tables)) return;
   const queued = queuedTables();
-  S.tablePick = (TBL[j.inst + "." + j.schema] || []).filter(t => t.on && !queued.has(t.name)).map(t => t.name);
-  confirmSnapshot(jobId, "");
-}
-function confirmSnapshot(jobId, table) {
-  const j = jobOf(jobId);
-  if (!j) return;
-  const queued = queuedTables();
-  const names = (table ? [table] : (S.tablePick || []).slice()).filter(n => !queued.has(n));
+  const names = tables.filter(n => !queued.has(n));
   if (!names.length) { toast("没有可初始化的表"); return; }
   modal(`<div class="dialog"><h3>触发全量初始化</h3><div class="body">
       <p>将加入接入队列：${names.join(", ")}。接入队列在增量 connector 已有落盘位点后，删除旧 init connector 与其位点并重建（冷启动快照，全表重刷）。</p>
@@ -2277,7 +2269,7 @@ function pageHealth() {
 }
 
 function resetCreateState() {
-  S.pick = []; S.modes = {}; S.enableId = ""; S.jdbcStep = 1; S.jdbcMode = "form"; S.jdbcCols = []; S.jdbcDescribed = false;
+  S.pick = []; S.modes = {}; S.skipInit = new Set(); S.enableId = ""; S.jdbcStep = 1; S.jdbcMode = "form"; S.jdbcCols = []; S.jdbcDescribed = false;
   S.apiCols = [{ name: "", type: "string", nullable: true, comment: "" }];
   S.jdbcWhereOk = false; S.sqlOk = false; S.pathParsed = false;
   S.formCols = [];
@@ -2324,7 +2316,8 @@ function cdcCreate(enable, job) {
       <div class="source-mode-info"><span>ⓘ</span><div><b id="smTitle">库级独立 Source</b><p id="smDesc">本库独立消费 binlog，隔离吞吐与反压；适合表多、高流量或需要独立运维的库。</p></div></div>
     </div>
     <div class="panel"><h3>选表 <span class="tag" id="crN">已选 0 张</span></h3>
-      <table><thead><tr><th></th><th>表名</th><th>表描述</th></tr></thead><tbody id="crChk"></tbody></table>
+      <p class="hint">全量初始化默认「是」。选「否」只同步增量变更，不补历史数据。</p>
+      <table><thead><tr><th></th><th>表名</th><th>表描述</th><th>全量初始化</th></tr></thead><tbody id="crChk"></tbody></table>
     </div>
     <div class="panel"><h3>已选配置 <span class="tag" id="crDwdN">已选 0 张</span></h3>
       <div class="form-grid">
@@ -2333,7 +2326,7 @@ function cdcCreate(enable, job) {
         <div class="f"><span>ODS schema</span><div class="ro">${ODS_SCHEMA}</div></div>
       </div>
       <div class="f"><span>ODS（binlog）预览</span><div class="ro" id="crOdsPrev">选表后按 ods_{schema}__{table}_{instance}_hi 生成</div></div>
-      <table><thead><tr><th>表</th><th>ODS（binlog）</th><th>模式</th><th>partition_live_number</th><th>pk_columns</th><th>track_columns</th></tr></thead><tbody id="crDwd"></tbody></table>
+      <table><thead><tr><th>表</th><th>全量初始化</th><th>ODS（binlog）</th><th>模式</th><th>partition_live_number</th><th>pk_columns</th><th>track_columns</th></tr></thead><tbody id="crDwd"></tbody></table>
     </div>${scheduleCard()}`;
 }
 function dval(k, fallback="") { return (S.draft && S.draft[k] != null && S.draft[k] !== "") ? S.draft[k] : fallback; }
@@ -2708,6 +2701,16 @@ function jdbcPrev() {
   S.jdbcStep = Math.max(1, S.jdbcStep - 1);
   overlay(createHtml()); bindCreate();
 }
+function initSelect(name) {
+  return `<select data-init="${name}" onchange="changeInit(this)"><option value="yes">是</option><option value="no" ${S.skipInit.has(name)?"selected":""}>否</option></select>`;
+}
+function changeInit(el) {
+  const name = el.dataset.init;
+  if (el.value === "no") S.skipInit.add(name); else S.skipInit.delete(name);
+  document.querySelectorAll("select[data-init]").forEach(other => {
+    if (other.dataset.init === name) other.value = el.value;
+  });
+}
 function bindCreate(job) {
   if (S.createType !== "cdc") { refreshPath(); if (S.createType === "jdbc") refreshJdbcSql(); return; }
   if (job && S.draft && !S.draft.s3) { S.draft.s3 = job.s3Source || ""; }
@@ -2718,8 +2721,8 @@ function bindCreate(job) {
     const schema = sch.value;
     const rows = SRC_TABLES[inst + "." + schema] || [];
     document.getElementById("crChk").innerHTML = (schema ? rows : []).map(r =>
-      `<tr><td><input type="checkbox" ${S.pick.includes(r.name)?"checked":""} onchange="togglePick('${r.name}',this.checked)" /></td><td class="mono">${r.name}</td><td>${r.comment}</td></tr>`
-    ).join("") || `<tr><td colspan="3" class="st-muted">${schema ? "无候选表" : ""}</td></tr>`;
+      `<tr><td><input type="checkbox" ${S.pick.includes(r.name)?"checked":""} onchange="togglePick('${r.name}',this.checked)" /></td><td class="mono">${r.name}</td><td>${r.comment}</td><td id="crInit_${r.name}">${S.pick.includes(r.name)?initSelect(r.name):"—"}</td></tr>`
+    ).join("") || `<tr><td colspan="4" class="st-muted">${schema ? "无候选表" : ""}</td></tr>`;
     document.getElementById("crN").textContent = "已选 " + S.pick.length + " 张";
     const prev = document.getElementById("crOdsPrev");
     if (prev) prev.textContent = S.pick.length ? S.pick.map(n => `ods_${schema}__${n}_${inst}_hi`).join("，") : "选表后按 ods_{schema}__{table}_{instance}_hi 生成";
@@ -2727,7 +2730,7 @@ function bindCreate(job) {
     if (jn) jn.textContent = inst && schema ? inst + "." + schema : "选择实例与库后按 {instance}.{schema} 生成";
     fillDwd(inst, schema);
   };
-  if (sch && sch.onchange !== undefined) sch.onchange = () => { S.pick = []; fill(); };
+  if (sch && sch.onchange !== undefined) sch.onchange = () => { S.pick = []; S.skipInit.clear(); fill(); };
   const fillSch = () => {
     if (!sch || sch.tagName !== "SELECT") return;
     const inst = instEl ? instEl.value : "mysql_sg_a";
@@ -2737,7 +2740,7 @@ function bindCreate(job) {
       ? `<option value="">请选择库名</option>` + left.map(s => `<option value="${s}">${s}</option>`).join("")
       : `<option value="">该实例下库均已接入</option>`;
   };
-  if (instEl && !instEl.disabled) instEl.onchange = () => { S.pick = []; fillSch(); fill(); };
+  if (instEl && !instEl.disabled) instEl.onchange = () => { S.pick = []; S.skipInit.clear(); fillSch(); fill(); };
   fillSch();
   fill();
 }
@@ -2749,16 +2752,17 @@ function fillDwd(inst, schema) {
   box.innerHTML = S.pick.map(name => {
     const mode = S.modes[name] || "di";
     const live = S.modes[name+"_live"] != null ? S.modes[name+"_live"] : defaultLive(mode);
-    return `<tr><td class="mono">${name}</td><td class="mono">ods_${schema}__${name}_${inst}_hi</td>
+    return `<tr><td class="mono">${name}</td><td>${initSelect(name)}</td><td class="mono">ods_${schema}__${name}_${inst}_hi</td>
       <td><select onchange="S.modes['${name}']=this.value;S.modes['${name}_live']=defaultLive(this.value);fillDwd('${inst}','${schema}')">${DWD_MODES.map(m=>`<option value="${m}" ${mode===m?"selected":""}>${m}</option>`).join("")}<option value="none" ${mode==="none"?"selected":""}>无</option></select></td>
       <td><input value="${live||""}" ${needsLive(mode)?"":"disabled"} onchange="S.modes['${name}_live']=this.value" /></td>
       <td><input value="${S.modes[name+"_pk"]||"id"}" ${mode==="none"?"disabled":""} onchange="S.modes['${name}_pk']=this.value" /></td>
       <td>${mode==="chain"?`<input value="${(S.modes[name+"_track"]||"")}" onchange="S.modes['${name}_track']=this.value" />`:"—"}</td></tr>`;
-  }).join("") || `<tr><td colspan="6" class="st-muted">请勾选至少 1 张表</td></tr>`;
+  }).join("") || `<tr><td colspan="7" class="st-muted">请勾选至少 1 张表</td></tr>`;
 }
 function togglePick(name, on) {
   if (on) { if (!S.pick.includes(name)) S.pick.push(name); if (!S.modes[name]) S.modes[name] = "di"; }
-  else { S.pick = S.pick.filter(n => n !== name); delete S.modes[name]; }
+  else { S.pick = S.pick.filter(n => n !== name); delete S.modes[name]; S.skipInit.delete(name); }
+  document.getElementById("crInit_"+name).innerHTML = on ? initSelect(name) : "—";
   document.getElementById("crN").textContent = "已选 " + S.pick.length + " 张";
   const prev = document.getElementById("crOdsPrev");
   const inst = (document.getElementById("crInst") || {}).value || "mysql_sg_a";
@@ -2792,9 +2796,10 @@ function submitCreate() {
     }
     if (!S3SRC[0]) { toast("本区 S3 源未配置"); return; }
     const cdcS3 = S3SRC[0].name;
-    const cdcSkip = false;
+    const skipInit = S.pick.filter(n => S.skipInit.has(n));
     if (S.enableId) {
       const j = jobOf(S.enableId);
+      j.skip_init_tables = skipInit;
       j.enabled = true; j.run = "运行中"; j.n = S.pick.length; j.ods = S.pick.length;
       S.enableId = ""; closeOverlay(); toast("已启用并重新选表"); openJob(j.id); return;
     }
@@ -2802,6 +2807,7 @@ function submitCreate() {
     const retryByKind = {};
     createKinds().forEach(k => { retryByKind[k] = (S.draft.retryByKind && S.draft.retryByKind[k]) || { retries: 3, delay: 300 }; });
     const job = { id, name: inst+"."+sch, type: "cdc", obj: inst+"."+sch, inst, schema: sch, n: S.pick.length, enabled: false, run: "待审批", done: "not_applicable", ods: S.pick.length, s3Source: cdcS3, createLake: true, freq: "hourly", runAt: dval("runAt","05"), retries: 3, retryDelay: 300, retryByKind, created: "2026-12-21 11:40:00", updated: "2026-12-21 11:40:00", createdBy: S.user.username, updatedBy: S.user.username };
+    job.skip_init_tables = skipInit;
     JOBS.unshift(job);
     S.pick.forEach(n => { const mode = S.modes[n] || "di"; if (mode !== "none") DWD.push({ job: id, table: n, mode, db: ODS_SCHEMA, live: S.modes[n+"_live"] || defaultLive(mode), pk: S.modes[n+"_pk"] || "id", track: S.modes[n+"_track"] || "", enabled: true, evolved: "", updated: "2026-12-21 11:40:00", updatedBy: S.user.username, dag: cdcDwdOds(inst, sch, n, mode) }); });
     afterSubmit(job);
@@ -2858,6 +2864,7 @@ function submitCreate() {
 function openManage(id) {
   const j = jobOf(id);
   S.mgJob = id;
+  S.skipInit = new Set();
   const rows = TBL[j.inst+"."+j.schema] || [];
   const queued = queuedTables();
   S.mgOds = {};
@@ -2865,19 +2872,20 @@ function openManage(id) {
   overlay(`<div class="ov-h"><h1 style="font-size:18px;margin:0">管理接入表 · ${j.inst}.${j.schema}</h1><div class="spacer"></div><button class="btn ghost" onclick="closeOverlay()">关闭</button></div>
     <div class="ov-b">
       <div class="filters"><input id="mgQ" placeholder="表名或描述" style="width:220px;height:32px;border:1px solid var(--line);border-radius:4px;padding:0 8px" /></div>
-      <table><thead><tr><th></th><th>表名</th><th>表描述</th></tr></thead><tbody id="mgChk">
+      <p class="hint">全量初始化默认「是」。选「否」只同步增量变更，不补历史数据。</p>
+      <table><thead><tr><th></th><th>表名</th><th>表描述</th><th>全量初始化</th></tr></thead><tbody id="mgChk">
         ${rows.map(r => `<tr data-n="${r.name}" data-c="${r.comment||""}">
           <td><input type="checkbox" data-t="${r.name}" data-on="${r.on?1:0}" ${(r.on||queued.has(r.name))?"checked disabled":""} /></td>
           <td class="mono">${r.name}${r.on?' <span class="tag ok">已接入</span>':(queued.has(r.name)?' <span class="tag info">排队中</span>':'')}</td>
-          <td class="t2">${r.comment||"—"}</td>
+          <td class="t2">${r.comment||"—"}</td><td class="mg-init">—</td>
         </tr>`).join("")}
       </tbody></table>
       <div class="f" style="margin-top:12px"><span>手工表名（可选）</span><textarea id="mgHand" placeholder="逗号或换行分隔"></textarea>
         <button class="btn" onclick="applyHandManage()">应用</button></div>
       ${j.createLake===false?"":`<div class="panel" style="margin-top:12px"><h3>已选配置 <span class="tag" id="mgHint">待添加 0 张</span></h3>
         <div class="form-grid"><div class="f"><span>ODS schema</span><div class="ro">${ODS_SCHEMA}</div></div></div>
-        <table><thead><tr><th>表</th><th>表描述</th><th>模式</th><th>partition_live_number</th><th>pk_columns</th><th>track_columns</th><th></th></tr></thead>
-        <tbody id="mgCfg"><tr><td colspan="7" class="st-muted">请勾选待接入表</td></tr></tbody></table></div>`}
+        <table><thead><tr><th>表</th><th>表描述</th><th>全量初始化</th><th>模式</th><th>partition_live_number</th><th>pk_columns</th><th>track_columns</th><th></th></tr></thead>
+        <tbody id="mgCfg"><tr><td colspan="8" class="st-muted">请勾选待接入表</td></tr></tbody></table></div>`}
     </div>
     <div class="ov-f"><div class="spacer"></div><button class="btn" onclick="closeOverlay()">取消</button><button class="btn primary" onclick="submitManage()">加入队列</button></div>`);
   const pending = () => managePending();
@@ -2892,6 +2900,11 @@ function openManage(id) {
     if (j.createLake === false) return;
     saveCfg();
     const add = pending();
+    document.querySelectorAll("#mgChk tr").forEach(tr => {
+      const name = tr.dataset.n;
+      if (!add.includes(name)) S.skipInit.delete(name);
+      tr.querySelector(".mg-init").innerHTML = add.includes(name) ? initSelect(name) : "—";
+    });
     const hint = document.getElementById("mgHint");
     if (hint) hint.textContent = "待添加 " + add.length + " 张";
     const body = document.getElementById("mgCfg");
@@ -2900,12 +2913,12 @@ function openManage(id) {
       const r = rows.find(x => x.name === n) || { name: n, comment: "", pk: "" };
       if (!S.mgOds[n]) S.mgOds[n] = { mode: "di", db: ODS_SCHEMA, live: defaultLive("di"), pk: r.pk || "", tr: "" };
       const cfg = S.mgOds[n];
-      return `<tr><td class="mono">${n}</td><td class="t2">${r.comment||"—"}</td><td>${odsModeSelect("mgMode_"+n, cfg.mode, true)}</td>
+      return `<tr><td class="mono">${n}</td><td class="t2">${r.comment||"—"}</td><td>${initSelect(n)}</td><td>${odsModeSelect("mgMode_"+n, cfg.mode, true)}</td>
         <td><input id="mgLive_${n}" value="${cfg.live||""}" ${needsLive(cfg.mode)?"":"disabled"} /></td>
         <td><input id="mgPk_${n}" value="${cfg.pk||r.pk||""}" ${cfg.mode?"":"disabled"} /></td>
         <td><input id="mgTr_${n}" value="${cfg.tr||""}" ${cfg.mode==="chain"?"":"disabled"} /></td>
         <td><a data-rm="${n}">移除</a></td></tr>`;
-    }).join("") || `<tr><td colspan="7" class="st-muted">请勾选待接入表</td></tr>`;
+    }).join("") || `<tr><td colspan="8" class="st-muted">请勾选待接入表</td></tr>`;
     add.forEach(n => {
       const sel = document.getElementById("mgMode_"+n);
       if (!sel) return;
@@ -2976,7 +2989,8 @@ function submitManage() {
       DWD.push({ job: j.id, table: n, mode: cfg.mode, db: cfg.db || ODS_SCHEMA, live: cfg.live || defaultLive(cfg.mode), pk: cfg.pk, track: cfg.mode === "chain" ? (cfg.tr || "") : "", enabled: true, evolved: "", updated: "2026-12-21 11:40:00", updatedBy: S.user.username, dag: cdcDwdOds(j.inst, j.schema, n, cfg.mode) });
     }
   });
-  ONBOARD.unshift({ id: Date.now(), kind: "add_tables", status: "pending", tables: add, operator: S.user.username, note: "排队中", created: "2026-12-21 11:40:00", finished: null });
+  const initTables = add.filter(n => !S.skipInit.has(n));
+  ONBOARD.unshift({ id: Date.now(), kind: "add_tables", status: "pending", tables: add, init_tables: initTables, operator: S.user.username, note: initTables.length ? "全量初始化："+initTables.join(", ") : "仅增量接入", created: "2026-12-21 11:40:00", finished: null });
   closeOverlay();
   toast("已加入接入队列：" + add.join(", ") + "。将与同库排队加表合并执行");
   render();
@@ -3245,15 +3259,6 @@ function confirmDelS3(name) {
   }
   modal(`<div class="dialog"><h3>删除 S3 源</h3><div class="body"><p>请输入源名确认</p><input id="delS3" style="width:100%;height:32px" /></div>
     <div class="foot"><button class="btn" onclick="closeModal()">取消</button><button class="btn danger" onclick="if(document.getElementById('delS3').value==='${name}'){S3SRC=S3SRC.filter(x=>x.name!=='${name}');closeModal();toast('已删除');render()}else toast('名称不匹配')">删除</button></div></div>`);
-}
-function confirmExtract(id) {
-  const j = jobOf(id);
-  const freq = (j && j.freq) || "hourly";
-  modal(`<div class="dialog"><h3>立即抽取</h3><div class="body">
-      <div class="f"><span>责任日期</span><input id="exDate" type="${freq==="monthly"?"month":"date"}" value="${freq==="monthly"?"2026-12":"2026-12-21"}" /></div>
-      ${freq==="hourly"?`<div class="f"><span>责任小时</span><select id="exHour">${Array.from({length:24},(_,i)=>`<option value="${String(i).padStart(2,"0")}" ${i===10?"selected":""}>${String(i).padStart(2,"0")}:00</option>`).join("")}</select></div>`:""}
-    </div>
-    <div class="foot"><button class="btn" onclick="closeModal()">取消</button><button class="btn primary" onclick="if(!document.getElementById('exDate').value||(${freq==="hourly"}&&!document.getElementById('exHour').value)){toast('请选择责任分区');return;}closeModal();toast('已触发抽取')">确认</button></div></div>`);
 }
 function toggleNotify() {
   const pop = document.getElementById("notifyPop");

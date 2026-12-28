@@ -285,7 +285,7 @@ SSO 回调：`POST /api/v1/auth/erp/current-user`。前端不直接解析 ERP �
 | 更新时间 | `updated_at`（分区时区） |
 | 创建人 | `created_by` |
 | 更新人 | `updated_by` |
-| 操作 | 「详情」「更多」（按类型：管理表 / 触发初始化 / 立即抽取 / 停用）。CDC「触发初始化」先确认，再把未在队列中的已接入表加入接入队列。已停用行「详情」「启用」：CDC 进入启用接入弹层；湖仓同步 / 二三方采集二次确认后恢复 DAG |
+| 操作 | 「详情」「更多」（CDC：管理表 / 停用；湖仓同步与二三方采集：停用）。已停用行「详情」「启用」：CDC 进入启用接入弹层；湖仓同步 / 二三方采集二次确认后恢复 DAG |
 
 落地状态在详情与「落地就绪」页查看完整字段，列表只给上一分区摘要。Schema Sink 不健康 **不得** 把 CDC 运行状态打成失败。列表不展示「入湖」列。
 
@@ -322,7 +322,7 @@ SSO 回调：`POST /api/v1/auth/erp/current-user`。前端不直接解析 ERP �
 | 任务名 | 只读。选定实例与库后显示 `{instance}.{schema}` |
 | 增量 Source 模式 | 按钮组「库级独立 / 实例共享」，默认库级独立。下方保留蓝色模式说明 Alert |
 
-**卡片 2 选表**：列表勾选，列：勾选、表名、表描述。已接入表不出现。源库失败允许手工录入表名。
+**卡片 2 选表**：列表勾选，列：勾选、表名、表描述、全量初始化。已接入表不出现。源库失败允许手工录入表名。勾选后可按表选择全量初始化（是 / 否），默认「是」，与「已选配置」同步。选「否」仅接入增量，不补历史数据；不影响 ODS 模式和后续手动初始化。启用时重新选表，规则相同。
 
 **卡片 3 已选配置**：catalog、ODS（binlog）schema 与 ODS schema 只读，取后端固化值。ODS（binlog）表名只读预览。已选表逐行选数仓 mode，mode 默认 `di`，可选「无」。无主键表跳过 ODS（数仓）创建并在成功消息中说明。
 
@@ -372,7 +372,7 @@ WHERE / SQL 校验失败留在本步，展示 `detail`。表单未校验 WHERE�
 | `weekly` | 当周周一 `yyyyMMdd` | 周一 `00:00:00` | 下周一 `00:00:00` |
 | `monthly` | `yyyyMM` | 当月 1 日 `00:00:00` | 下月 1 日 `00:00:00` |
 
-Airflow 湖仓同步 DAG 在执行前用该分区的 `partition_key` 计算 `window_start` / `window_end`，替换 SQL 宏后再连源公共数仓查询。控制台「立即抽取」只触发该 DAG，注入由 DAG 完成。`full` 不注入窗口。
+Airflow 湖仓同步 DAG 在执行前用该分区的 `partition_key` 计算 `window_start` / `window_end`，替换 SQL 宏后再连源公共数仓查询。`full` 不注入窗口。
 
 **步骤 2 输出字段映射**
 
@@ -397,7 +397,7 @@ Airflow 湖仓同步 DAG 在执行前用该分区的 `partition_key` 计算 `win
 
 提交时 Manager 将输出字段写入后端库，并绑定本区唯一 S3 与该 region 公共数仓 JDBC 源。提交后任务进入待审批。审批通过后后端登记一条数仓表名 DAG：依次 `run_jdbc_sql` → `publish_done` → `update_partition_ready` → `run_dbt_ods_load`。`incr` 时先按 `partition_key` 注入窗口。
 
-该 DAG 是该分区 done 的发布方；控制台「立即抽取」只触发 DAG，不写 done。
+该 DAG 按调度执行抽取，对象持久化后由同一 DAG 发布该分区的 done。
 
 #### 5.2.3 二三方采集
 
@@ -545,7 +545,7 @@ CDC 表级 DAG 按已接入表展开；新增 mode 增一条数仓 DAG，不改 
 
 ### 5.3 接入详情 `/jobs/:jobId`
 
-**头**：返回、任务名、类型标签。已启用时按类型显示操作：CDC 同步为「管理接入表」「停用」；湖仓同步为「立即抽取」「停用」；二三方采集为「停用」。详情右上角不提供「触发初始化」。已停用显示「启用」。CDC 已停用须同时显示「已停用 · 启用需重新选表接入」。CDC 初始化进行中显示条件提示：仅本轮表清单内未完成落地的表暂不视为该小时完成；同库未进清单的表按各自 done 判定。
+**头**：返回、任务名、类型标签。已启用时按类型显示操作：CDC 同步为「管理接入表」「停用」；湖仓同步与二三方采集仅显示「停用」。详情右上角不提供「触发初始化」。已停用显示「启用」。CDC 已停用须同时显示「已停用 · 启用需重新选表接入」。CDC 初始化进行中显示条件提示：仅本轮表清单内未完成落地的表暂不视为该小时完成；同库未进清单的表按各自 done 判定。
 
 **Tab 按类型裁剪**
 
@@ -581,7 +581,7 @@ CDC 表级 DAG 按已接入表展开；新增 mode 增一条数仓 DAG，不改 
 
 **落地 Tab**：预滤该任务的落地就绪表，复用 5.8。CDC 展示原表就绪列，落地就绪取目录 done 状态。
 
-**调度 Tab**：展示只读存储 Bucket、调度频率、运行时间、`partition_key`。运行时间用时间控件修改。失败重跑按 DAG类型分行，表头为 DAG类型。下列该任务已登记 DAG，读 `GET /api/v1/dags?job_id=`，不拉 DagRun。列：DAG 主文为 `dag_id`，表级副文为 ODS 表名，CDC Schema 任务副文为 `{instance}`；类型 `run_kind`；状态为运行 / 已暂停。操作仅「打开 Airflow」，`ops_url` 由后端返回 DAG 级 Grid 外链；为空则不渲染。查看运行、补数、Clear 在 Airflow 完成。不提供「查看运行」，不提供触发补数，不提供编辑 DAG 代码。可改运行时间与各类型重跑，提交后由 Manager 更新已登记 DAG。频率创建后不可改。CDC 展示 `schema_load` / `binlog_load` / `ods_load`；湖仓同步 / 二三方采集展示 `ods_load`。待审批 / 已驳回或尚未发布时列表为空，空态「无已登记 DAG」。
+**调度 Tab**：展示只读存储 Bucket、调度频率、运行时间、`partition_key`。运行时间用时间控件修改。失败重跑按 DAG类型分行，表头为 DAG类型。下列该任务已登记 DAG，读 `GET /api/v1/dags?job_id=`，不拉 DagRun。列：DAG 主文为 `dag_id`，表级副文为 ODS 表名，CDC Schema 任务副文为 `{instance}`；类型 `run_kind`；状态为运行 / 已暂停。操作仅「打开 Airflow」，`ops_url` 由后端返回 Airflow 3 DAG 页面外链；为空则不渲染。查看运行、补数、Clear 在 Airflow 完成。不提供「查看运行」，不提供触发补数，不提供编辑 DAG 代码。可改运行时间与各类型重跑，提交后由 Manager 更新已登记 DAG。频率创建后不可改。CDC 展示 `schema_load` / `binlog_load` / `ods_load`；湖仓同步 / 二三方采集展示 `ods_load`。待审批 / 已驳回或尚未发布时列表为空，空态「无已登记 DAG」。
 
 **ODS（数仓）Tab**（仅 CDC）：对齐原 CDC 5.12，差异仅为加载走 Airflow、不出现 Dataphin。列表上方搜索源表名或 ODS 表名，旁注「匹配 N / 共 M 条配置」。主按钮「新建 ODS（数仓）」。列：源表、模式、schema、主键、跟踪列、分区保留、启用、最近 evolve、更新、对应数仓表名 DAG、操作（编辑 / 删除）。schema 只读，取后端固化值。空态「无 ODS（数仓）配置」并提供新建入口。同表同 mode 409。停用或移出源表前须先删除其数仓配置。
 
@@ -608,12 +608,12 @@ CDC 入湖：该表该小时须业务 done 有效，且实例 Schema done 有效
 
 ### 5.4 管理接入表弹层（仅 CDC）
 
-从详情「管理接入表」进入。全屏弹层：标题 `管理接入表 · {instance}.{schema}`。列：勾选、表名、表描述。搜索 placeholder「表名或描述」。
+从详情「管理接入表」进入。全屏弹层：标题 `管理接入表 · {instance}.{schema}`。列：勾选、表名、表描述、全量初始化。搜索 placeholder「表名或描述」。
 
 - 已接入行勾选禁用，标绿「已接入」；排队中行勾选禁用，标「排队中」。曾移出可再勾入。
 - 「手工表名（可选）」+「应用」：命中则勾选；已接入或排队中提示「N 表已接入或排队中」；不存在提示「应用失败：xxx表不存在」。
-- 展示「已选配置」：仅待添加表。列：表、表描述、模式、`partition_live_number`、`pk_columns`、`track_columns`、移除。模式默认 `di`，可选「无」。`hi`/`hf` 分区保留默认 720，`di`/`df` 默认 90，`cur`/`chain` 不填。`track_columns` 仅 `chain`。ODS schema 只读展示后端固化值。
-- 底栏「取消」「加入队列」。`PATCH /api/v1/instances/{name}/schemas/{schema}/tables`，body `{ add, remove, ods_tables }`。成功 Toast「已加入接入队列」。`include list` 不得为空。
+- 展示「已选配置」：仅待添加表。列：表、表描述、全量初始化、模式、`partition_live_number`、`pk_columns`、`track_columns`、移除。全量初始化按表选择，默认「是」，与选表列表同步；已接入或排队中的表不能修改。模式默认 `di`，可选「无」。`hi`/`hf` 分区保留默认 720，`di`/`df` 默认 90，`cur`/`chain` 不填。`track_columns` 仅 `chain`。ODS schema 只读展示后端固化值。
+- 底栏「取消」「加入队列」。`PATCH /api/v1/instances/{name}/schemas/{schema}/tables`，body `{ add, remove, skip_init_tables, ods_tables }`。所有新增表都加入增量 Source，`skip_init_tables` 只列出本次选择「否」的表。成功 Toast「已加入接入队列」。`include list` 不得为空。
 - 移出表若仍有 ODS（数仓）配置则 409 `downstream_refs`。
 
 #### 5.4.1 新建 / 编辑 ODS（数仓）
@@ -1045,7 +1045,6 @@ CDC 列详情展示仓内列。湖仓同步 / 二三方采集列详情对照已�
 | 移出 CDC 表 | 有 ODS 配置则失败弹窗 |
 | 删除 Connector | 所属库仍启用则失败弹窗；否则输入全名 |
 | 触发 CDC 初始化 | 表 Tab 行内或勾选后入接入队列；详情右上角不提供该按钮 |
-| 立即抽取 | 仅湖仓同步；弹层必选责任分区（随任务频率：小时 / 日 / 周 / 月）；二次确认。只触发抽取 DAG，不写 done |
 | 切换数据中心 | 用户角标 Region 下拉选择目标数据中心；成功后回到控制台 |
 | 刷新观测 / 采集 offset | 轻确认 |
 | 配置 PUT | 禁止 `***` |
@@ -1123,10 +1122,9 @@ CDC 同步：effective Source + Sink 聚合，规则同国内接入列表
 | 停用 | POST | `/api/v1/jobs/{job_id}/disable` |
 | 启用 | POST | `/api/v1/jobs/{job_id}/enable`（CDC body：`tables`、`source_connector_mode`、`ods_targets`） |
 | CDC 增删表 | PATCH | `/api/v1/jobs/{job_id}/tables` |
-| CDC 初始化 | POST | `/api/v1/jobs/{job_id}/snapshot` |
+| CDC 初始化 | POST | `/api/v1/instances/{name}/schemas/{schema}/snapshot`，`tables` 必须明确指定至少一张表 |
 | 接入队列 | GET | `/api/v1/jobs/{job_id}/onboard-tasks` |
 | 取消队列 | POST | `/api/v1/jobs/{job_id}/onboard-tasks/{id}/cancel` |
-| 湖仓同步立即抽取 | POST | `/api/v1/jobs/{job_id}/extract`（body：`partition_key`） |
 | 湖仓同步解析 Schema | POST | `/api/v1/jdbc-sources/{region}/describe`（表单：`table`+可选 `columns`+`where`，返回列与 `primary_keys`；SQL：`sql`，先替换窗口宏再按 `WHERE 1=0` 执行。SQL 跨库则 400） |
 | 湖仓表 | PUT | `/api/v1/jobs/{job_id}/ods-target`（湖仓同步 / 二三方采集：`pk_columns`、`partition_live_number`） |
 | 湖仓同步语法校验 | POST | `/api/v1/jdbc-sources/{region}/validate`（表单：`table`+`where`；SQL：`sql`。SQL 跨库则 400） |
@@ -1240,16 +1238,17 @@ CDC 同步：effective Source + Sink 聚合，规则同国内接入列表
 | 调度重跑 | 三类接入的频率与运行时间作用于全部 Airflow DAG；失败重跑按 DAG类型配置；失败 run 详情可见 try 与该类型配置次数 |
 | 列表双状态 | 运行状态与上一分区落地分列；CDC Schema Sink 失败不把运行打成失败 |
 | CDC 启用 | 已停用库启用须重新选表；实例与库名锁定 |
+| CDC 按表初始化 | 新建、启用、管理加表均默认「是」；混选仅初始化「是」的表；全选「否」不启动快照，仍接入增量 |
 | 落地就绪 | CDC 表就绪 / Schema 就绪保留原 Signal 列，落地就绪显示目录 done 状态；其它就绪缺 done 显示等待或缺失，不显示空分区成功 |
 | CDC 入湖 | Schema done 缺失或未核验时，ODS 不得显示成功 |
 | 调度运行 | 类型筛选项为 `schema_load` / `binlog_load` / `ods_load`；列表表头为 DAG；能看到 `partition_key`、CDC `hour` / `schema_hour`、状态、Airflow 外链。调度 Tab 不提供查看运行与触发补数，运行详情不提供触发补数 |
 | 加载记录 | 侧栏位于调度运行之后。只读，无新建、编辑、删除，无说明列。可按接入类型筛选；CDC 可筛实例 / 库 / 表，湖仓同步 / 二三方采集可筛任务。CDC 层为 Binlog / ODS。分区列为 `yyyyMMddHH` / `yyyyMMdd` / `yyyyMM`。成功展示 `rows_hint`，失败与跳过行数为「—」。行内可进入对应调度运行 |
-| CDC 表初始化 | 详情右上角无「触发初始化」；表 Tab 可勾选源表后批量触发，行内仍可单表触发；列表「更多」的触发初始化须确认后入队；队列中的表不可再触发 |
+| CDC 表初始化 | 列表「更多」和详情页头均无初始化入口；仅在「表」页签勾选源表后批量触发或行内单表触发；未勾选时批量按钮禁用，队列中的表不可再触发 |
 | 接入排版 | 湖仓同步按数据源、数据集、调度分段；步骤 1 另有基础信息。三列对齐，抽取 SQL 跨列。新建表单无 S3 源、无接入路径、无「不入湖」 |
 | 接入筛选 | 选定类型后数据源下拉只保留对应源；换类型清空不匹配的数据源 |
 | CDC 菜单 | 侧栏顺序为数据源、接入任务，CDC 消费延迟、落地就绪、调度运行、加载记录，CDC 变更历史、仓内结构；湖仓引擎与 CDC Connector 模板在菜单尾部 |
 | done 状态 | `waiting` 为未超时等待；`missing` 为超时仍无 done |
-| 湖仓同步抽取 | 立即抽取必须选择责任分区 |
+| 湖仓同步抽取 | 由 Airflow 调度执行，控制台列表和详情均不提供手动抽取入口 |
 | 密钥 | 任何详情 / 编辑不回显密码或 secret 明文 |
 | 权限 | 无菜单权限进 `/403`；写操作按资源显隐；需审批时走审批流 |
 | 时区 | 筛选、列、详情均按当前数据中心 `PARTITION_TIMEZONE`；不出现手填 `partition_key` |
