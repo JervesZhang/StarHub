@@ -126,6 +126,7 @@ export interface HealthResult {
 export type IngestType = 'cdc' | 'jdbc' | 'api'
 export type LoadMode = 'incr' | 'full'
 export type ScheduleFrequency = 'hourly' | 'daily' | 'weekly' | 'monthly'
+export type MonthDayMode = 'day' | 'from_end'
 export type RunKind = 'schema_load' | 'binlog_load' | 'ods_load'
 export type DoneStatus = 'valid' | 'empty_valid' | 'waiting' | 'missing' | 'invalid' | 'not_applicable'
 export type JobLifecycle = 'pending_approval' | 'rejected' | 'enabled' | 'disabled'
@@ -140,6 +141,7 @@ export interface RetryConfig {
 export interface JobSchedule {
   frequency: ScheduleFrequency
   run_at: string
+  month_day_mode?: MonthDayMode
   partition_key_fmt?: string
   retries_by_kind?: Partial<Record<RunKind, RetryConfig>>
 }
@@ -204,6 +206,14 @@ export interface Job {
   source_type?: string | null
   lifecycle?: JobLifecycle | string
   enabled: boolean
+  release_status?: string
+  last_release_error?: { code?: string | null; message?: string | null } | null
+  actual_enabled?: boolean
+  airflow_ready?: boolean
+  last_release_task_id?: number | null
+  last_release_requested_at?: string | null
+  last_released_at?: string | null
+  last_synced_at?: string | null
   source_ref?: string | null
   source_region?: string | null
   s3_source?: string | null
@@ -326,7 +336,17 @@ export interface HubDag {
   subtitle?: string | null
   /** 期望暂停状态，不代表 Airflow 已生效。 */
   paused: boolean
-  publish_status?: 'registered' | 'pending' | 'syncing' | 'published' | 'paused' | 'failed' | 'retiring'
+  publish_status?: string
+  desired_paused?: boolean
+  actual_paused?: boolean | null
+  airflow_seen?: boolean
+  config_version?: number | null
+  desired_schedule?: JobSchedule | null
+  actual_schedule?: Record<string, unknown> | null
+  last_error_code?: string | null
+  last_error_message?: string | null
+  last_parsed_at?: string | null
+  last_synced_at?: string | null
   publish_error?: string | null
   revision?: string | null
   applied_revision?: string | null
@@ -338,6 +358,87 @@ export interface HubDag {
 
 export interface HubDagListResp {
   items: HubDag[]
+}
+
+export interface ReleaseAccepted {
+  accepted: true
+  job_id: string
+  action: string
+  release_task_id: number
+  release_status: string
+  message: string
+}
+
+export interface ReleaseTask {
+  id: number
+  job_id?: string | null
+  dag_id?: string | null
+  trace_id: string
+  request_id: string
+  task_type: string
+  status: string
+  attempt_count: number
+  max_attempts: number
+  operator: string
+  error_code?: string | null
+  error_message?: string | null
+  next_run_at?: string | null
+  created_at?: string | null
+  finished_at?: string | null
+}
+
+export interface AuditPage<T> {
+  items: T[]
+  count: number
+  limit: number
+  offset: number
+}
+
+export interface DagPublication {
+  id: number
+  publish_version: number
+  attempt_no: number
+  action: string
+  status: string
+  config_key: string
+  config_etag?: string | null
+  release_task_id?: number | null
+  trace_id: string
+  request_id: string
+  operator: string
+  error_code?: string | null
+  error_message?: string | null
+  created_at?: string | null
+}
+
+export interface UnifiedAuditRow {
+  id: number
+  trace_id: string
+  request_id: string
+  created_at?: string | null
+  job_id?: string | null
+  operator?: string
+  caller_type?: string
+  environment?: string
+  datacenter?: string
+  http_method?: string
+  path?: string
+  result?: string
+  response_status?: number
+  duration_ms: number
+  component_type?: string
+  component_instance?: string
+  action?: string
+  target?: string
+  success?: number | boolean
+  retry_count?: number
+  external_request_id?: string | null
+  release_task_id?: number | null
+  error_code?: string | null
+  error_message?: string | null
+  request_summary_json?: Record<string, unknown> | null
+  response_summary_json?: Record<string, unknown> | null
+  component_detail_json?: Record<string, unknown> | null
 }
 
 export interface DagRun {

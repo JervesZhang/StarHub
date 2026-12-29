@@ -10,6 +10,7 @@ from sqlalchemy.orm import Session
 
 from app.auth import current_operator
 from app.config import get_settings
+from app.services.audit import audited, component_details, sql_summary
 from app.exceptions import ConflictError, DownstreamRefError, SourceMysqlError
 from app.models import HubJdbcSource, HubJob
 from app.serialize import dt_iso
@@ -28,6 +29,11 @@ _FROM_JOIN = re.compile(
     r"\b(?:from|join)\s+`?([A-Za-z0-9_]+)`?(?:\s*\.\s*`?([A-Za-z0-9_]+)`?)?",
     re.IGNORECASE,
 )
+
+
+def _execute(cursor, sql, parameters=()):
+    component_details(**sql_summary(sql))
+    return cursor.execute(sql, parameters)
 
 
 def source_out(row: HubJdbcSource, job_count: int = 0) -> dict[str, Any]:
@@ -154,6 +160,8 @@ def _connect(db: Session, region: str):
     import pymysql
 
     src = get_source(db, region)
+    component_details(datasource=region, host=src.host, port=src.port,
+                      database=src.database_name, principal=src.db_user)
     try:
         return pymysql.connect(
             host=src.host,
@@ -170,26 +178,29 @@ def _connect(db: Session, region: str):
         raise SourceMysqlError(f"公共数仓不可达: {exc}") from exc
 
 
+@audited("jdbc", "probe_source")
 def probe_source(db: Session, region: str) -> dict[str, Any]:
     conn = _connect(db, region)
     try:
         with conn.cursor() as cur:
-            cur.execute("SELECT 1 AS ok")
+            _execute(cur, "SELECT 1 AS ok")
             cur.fetchone()
     finally:
         conn.close()
     return {"ok": True}
 
 
+@audited("jdbc", "list_tables")
 def list_tables(db: Session, region: str, schema: str | None = None) -> list[dict[str, Any]]:
     src = get_source(db, region)
     schema = require_ident(schema or src.database_name, "schema")
+    component_details(database=schema)
     if schema != src.database_name:
         raise ValueError("schema must equal the configured public warehouse database")
     conn = _connect(db, region)
     try:
         with conn.cursor() as cur:
-            cur.execute(
+            _execute(cur,
                 "SELECT TABLE_NAME AS table_name, TABLE_COMMENT AS table_comment "
                 "FROM information_schema.tables "
                 "WHERE table_schema=%s AND table_type='BASE TABLE' "
@@ -225,6 +236,25 @@ def _column_out(name: str, type_name: str, *, nullable: bool = True, comment: st
     }
 
 
+def _sql_column_type(description: tuple) -> str:
+    """MySQL DB-API type codes are not valid registered warehouse type names."""
+    from pymysql.constants import FIELD_TYPE as F
+    code = description[1]
+    names = {F.TINY: "INT", F.SHORT: "INT", F.LONG: "INT", F.INT24: "INT", F.LONGLONG: "BIGINT",
+             F.FLOAT: "FLOAT", F.DOUBLE: "DOUBLE", F.TIMESTAMP: "TIMESTAMP", F.DATETIME: "TIMESTAMP",
+             F.DATE: "DATE", F.NEWDATE: "DATE", F.YEAR: "INT", F.VARCHAR: "STRING", F.VAR_STRING: "STRING",
+             F.STRING: "STRING", F.JSON: "STRING", F.ENUM: "STRING", F.SET: "STRING"}
+    if code in (F.DECIMAL, F.NEWDECIMAL):
+        scale = description[5]
+        if type(scale) is not int or not 0 <= scale <= 38:
+            raise ValueError("SQL decimal scale is outside the supported warehouse contract")
+        # DB-API precision can be display width; preserve scale and allow exact safe widening.
+        return f"DECIMAL(38,{scale})"
+    if code not in names:
+        raise ValueError(f"SQL output type requires an explicit supported cast: {code}")
+    return names[code]
+
+
 def _require_select(sql: str) -> str:
     text = (sql or "").strip().rstrip(";")
     if not text:
@@ -246,6 +276,7 @@ def _assert_single_database(sql: str, database: str) -> None:
             raise ValueError("SQL 禁止跨库关联查询")
 
 
+@audited("jdbc", "validate_sql")
 def validate_sql(db: Session, region: str, body: dict[str, Any]) -> dict[str, Any]:
     src = get_source(db, region)
     if body.get("sql"):
@@ -265,9 +296,10 @@ def validate_sql(db: Session, region: str, body: dict[str, Any]) -> dict[str, An
                 raise ValueError("where clause is invalid")
             wrapped = f"SELECT * FROM `{schema}`.`{table}` WHERE ({where}) AND 1=0"
     conn = _connect(db, region)
+    component_details(table=body.get("table"), database=src.database_name)
     try:
         with conn.cursor() as cur:
-            cur.execute(wrapped)
+            _execute(cur, wrapped)
             cur.fetchall()
     except Exception as exc:
         raise ValueError(f"sql validate failed: {exc}") from exc
@@ -276,24 +308,26 @@ def validate_sql(db: Session, region: str, body: dict[str, Any]) -> dict[str, An
     return {"ok": True}
 
 
+@audited("jdbc", "describe_source")
 def describe_source(db: Session, region: str, body: dict[str, Any]) -> dict[str, Any]:
     src = get_source(db, region)
     conn = _connect(db, region)
+    component_details(table=body.get("table"), database=src.database_name)
     try:
         with conn.cursor() as cur:
             if body.get("sql"):
                 sql = _require_select(str(body["sql"]))
                 _assert_single_database(sql, src.database_name)
                 sql = _replace_window_macros(sql)
-                cur.execute(f"SELECT * FROM ({sql}) AS starhub_desc WHERE 1=0")
+                _execute(cur, f"SELECT * FROM ({sql}) AS starhub_desc WHERE 1=0")
                 cols_meta = cur.description or []
-                columns = [_column_out(str(c[0]), str(c[1]), expr=False) for c in cols_meta]
+                columns = [_column_out(str(c[0]), _sql_column_type(c), nullable=c[6] is not False, expr=False) for c in cols_meta]
                 return {"columns": columns, "primary_keys": []}
             schema = require_ident(body.get("schema") or src.database_name, "schema")
             if schema != src.database_name:
                 raise ValueError("schema must equal the configured public warehouse database")
             table = require_ident(body.get("table"), "table")
-            cur.execute(
+            _execute(cur,
                 "SELECT COLUMN_NAME, COLUMN_TYPE, IS_NULLABLE, COLUMN_COMMENT, COLUMN_KEY "
                 "FROM information_schema.columns "
                 "WHERE table_schema=%s AND table_name=%s ORDER BY ORDINAL_POSITION",

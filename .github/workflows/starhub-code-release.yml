@@ -1,0 +1,130 @@
+name: StarHub reviewed code release
+on:
+  workflow_dispatch:
+    inputs:
+      action:
+        type: choice
+        options: [review, publish, rollback]
+        default: review
+        required: true
+      environment:
+        type: choice
+        options: [dev, test, prod]
+        default: dev
+        required: true
+      expected_namespace:
+        description: 'Observed current starhub_r_<24 hex>; - for first release'
+        type: string
+        required: true
+      rollback_run_id:
+        description: 'Prior release workflow run ID, required only for rollback'
+        type: string
+        default: ''
+permissions:
+  contents: read
+  actions: read
+  id-token: write
+concurrency:
+  group: starhub-code-${{ inputs.environment }}
+  cancel-in-progress: false
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    environment: ${{ inputs.environment }}
+    env:
+      STARHUB_ENVIRONMENT: ${{ inputs.environment }}
+      STARHUB_ACTION: ${{ inputs.action }}
+      STARHUB_EXPECTED_NAMESPACE: ${{ inputs.expected_namespace }}
+      STARHUB_DEPLOYMENT_JSON: ${{ vars.STARHUB_DEPLOYMENT_JSON }}
+      STARHUB_DEPLOYMENT_SHA256: ${{ vars.STARHUB_DEPLOYMENT_SHA256 }}
+      STARHUB_DAG_BUCKET: ${{ vars.STARHUB_DAG_BUCKET }}
+      STARHUB_AWS_REGION: ${{ vars.STARHUB_AWS_REGION }}
+      DATABRICKS_HOST: ${{ vars.DATABRICKS_HOST }}
+      DATABRICKS_CLIENT_ID: ${{ vars.DATABRICKS_CLIENT_ID }}
+      DATABRICKS_CLIENT_SECRET: ${{ secrets.DATABRICKS_CLIENT_SECRET }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: pnpm/action-setup@v4
+        with:
+          version: '11.21.0'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24.12.0'
+          cache: pnpm
+          cache-dependency-path: star-hub-front/pnpm-lock.yaml
+      - name: Install test and deployment dependencies
+        run: |
+          python -m venv .manager-ci
+          .manager-ci/bin/python -m pip install -r star-hub-manager/requirements.txt pytest pytest-subtests databricks-sdk==0.180.0
+          python -m venv .airflow-ci
+          .airflow-ci/bin/python -m pip install --constraint https://raw.githubusercontent.com/apache/airflow/constraints-3.1.8/constraints-3.12.txt apache-airflow==3.1.8 apache-airflow-providers-databricks==7.10.0 aiofiles==24.1.0
+          python -m venv .spark-ci
+          .spark-ci/bin/python -m pip install pyspark==3.5.3 py4j==0.10.9.7
+      - name: Complete code gates
+        run: |
+          (cd star-hub-manager && ../.manager-ci/bin/python -m pytest -q)
+          .manager-ci/bin/python -m pytest -q templates/airflow/tests
+          .manager-ci/bin/python templates/airflow/validate_starhub_bundle.py
+          .airflow-ci/bin/python templates/airflow/validate_starhub_airflow.py --output evidence/airflow.json
+          .spark-ci/bin/python templates/airflow/validate_starhub_spark.py --output evidence/spark.json
+          (cd star-hub-front && pnpm install --frozen-lockfile && pnpm test && pnpm run build)
+      - name: Read the approved deployment manifest
+        if: inputs.action != 'rollback'
+        shell: bash
+        run: |
+          python - <<'PY'
+          import hashlib, json, os, pathlib, sys
+          sys.path.insert(0, 'templates/airflow')
+          from starhub_runtime.contracts import canonical, validate_deployment
+          spec = validate_deployment(json.loads(os.environ['STARHUB_DEPLOYMENT_JSON']))
+          assert spec['environment'] == os.environ['STARHUB_ENVIRONMENT']
+          assert hashlib.sha256(canonical(spec)).hexdigest() == os.environ['STARHUB_DEPLOYMENT_SHA256']
+          pathlib.Path('deployment.json').write_bytes(canonical(spec))
+          PY
+      - name: Build immutable reviewed artifact
+        if: inputs.action != 'rollback'
+        run: .manager-ci/bin/python templates/airflow/release_code.py build --deployment deployment.json --output bundle --revision "$GITHUB_SHA"
+      - uses: actions/download-artifact@v4
+        if: inputs.action == 'rollback'
+        with:
+          name: starhub-code-${{ inputs.environment }}
+          path: bundle
+          run-id: ${{ inputs.rollback_run_id }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+      - name: Check rollback environment and approved manifest
+        if: inputs.action == 'rollback'
+        run: |
+          python - <<'PY'
+          import json, os, pathlib, sys
+          sys.path.insert(0, 'templates/airflow')
+          from release_code import artifact_files
+          manifest, _, _ = artifact_files(pathlib.Path('bundle'))
+          assert manifest['environment'] == os.environ['STARHUB_ENVIRONMENT']
+          PY
+      - name: Produce exact-key review plan
+        run: .manager-ci/bin/python templates/airflow/release_code.py publish --artifact bundle --bucket "$STARHUB_DAG_BUCKET" --expected-namespace "$STARHUB_EXPECTED_NAMESPACE" > evidence/code-plan.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: starhub-code-${{ inputs.environment }}
+          path: bundle/
+          include-hidden-files: true
+          retention-days: 90
+      - uses: actions/upload-artifact@v4
+        with:
+          name: starhub-release-evidence-${{ inputs.environment }}
+          path: evidence/
+      - uses: aws-actions/configure-aws-credentials@v4
+        if: inputs.action != 'review'
+        with:
+          role-to-assume: ${{ vars.STARHUB_CODE_RELEASE_ROLE_ARN }}
+          aws-region: ${{ vars.STARHUB_AWS_REGION }}
+      - name: Publish code pointer or roll back
+        if: inputs.action != 'review'
+        run: .manager-ci/bin/python templates/airflow/release_code.py "$STARHUB_ACTION" --artifact bundle --bucket "$STARHUB_DAG_BUCKET" --expected-namespace "$STARHUB_EXPECTED_NAMESPACE" --aws-region "$STARHUB_AWS_REGION" --execute

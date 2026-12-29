@@ -64,6 +64,15 @@ CREATE TABLE IF NOT EXISTS hub_job (
     source_type     VARCHAR(16)  NULL COMMENT 'api|crawler',
     lifecycle       VARCHAR(32)  NOT NULL DEFAULT 'pending_approval' COMMENT 'pending_approval|rejected|enabled|disabled',
     enabled         TINYINT      NOT NULL DEFAULT 0 COMMENT '是否启用：1=启用，0=停用',
+    release_status  VARCHAR(32)  NOT NULL DEFAULT 'pending_publish' COMMENT '任务聚合发布状态',
+    release_error_code VARCHAR(64) NULL COMMENT '最近一次发布错误码',
+    release_error_message VARCHAR(2048) NULL COMMENT '最近一次发布错误信息',
+    actual_enabled  TINYINT      NOT NULL DEFAULT 0 COMMENT 'Airflow 聚合实际启用状态',
+    airflow_ready   TINYINT      NOT NULL DEFAULT 0 COMMENT '关联必需 DAG 是否都已被 Airflow 识别',
+    last_release_task_id BIGINT  NULL COMMENT '最近一次异步发布任务 ID',
+    last_release_requested_at DATETIME NULL COMMENT '最近一次发布请求时间 UTC',
+    last_released_at DATETIME    NULL COMMENT '最近一次发布成功时间 UTC',
+    last_synced_at  DATETIME     NULL COMMENT '最近一次状态同步时间 UTC',
     source_ref      VARCHAR(128) NOT NULL DEFAULT '' COMMENT '数据源引用：实例名或源名',
     s3_source       VARCHAR(64)  NOT NULL DEFAULT '' COMMENT '已登记 S3 源名称',
     create_lake     TINYINT      NOT NULL DEFAULT 1 COMMENT '是否入湖：1=入湖，0=仅落地',
@@ -82,7 +91,9 @@ CREATE TABLE IF NOT EXISTS hub_job (
     updated_at      DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT '更新时间 UTC',
     deleted_at      DATETIME     NULL COMMENT '软删除 UTC；NULL=有效',
     PRIMARY KEY (id),
-    UNIQUE KEY uk_hub_job_job_id (job_id)
+    UNIQUE KEY uk_hub_job_job_id (job_id),
+    KEY idx_hub_job_release_status (release_status, updated_at),
+    KEY idx_hub_job_last_release_task (last_release_task_id)
 ) ENGINE=InnoDB COMMENT='统一接入任务';
 
 CREATE TABLE IF NOT EXISTS hub_job_schema_latest (
@@ -106,20 +117,48 @@ CREATE TABLE IF NOT EXISTS hub_job_schema_history (
 ) ENGINE=InnoDB COMMENT='S3/JDBC/API Schema 历史';
 
 CREATE TABLE IF NOT EXISTS hub_dag (
-    id              BIGINT       NOT NULL AUTO_INCREMENT COMMENT '自增主键',
-    dag_id          VARCHAR(256) NOT NULL COMMENT 'Airflow DAG id',
-    job_id          VARCHAR(256) NOT NULL COMMENT '所属接入任务 job_id',
-    run_kind        VARCHAR(32)  NOT NULL COMMENT 'schema_load|binlog_load|ods_load',
-    ods_table       VARCHAR(256) NULL COMMENT '对应 ODS 表名',
-    subtitle        VARCHAR(256) NULL COMMENT '运行列表副文',
-    paused          TINYINT      NOT NULL DEFAULT 0 COMMENT '是否暂停：1=暂停，0=运行',
-    schedule_json   JSON         NULL COMMENT '登记时的调度配置',
-    created_at      DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间 UTC',
-    updated_at      DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT '更新时间 UTC',
+    id                  BIGINT       NOT NULL AUTO_INCREMENT COMMENT '自增主键',
+    dag_id              VARCHAR(256) NOT NULL COMMENT 'Airflow DAG id',
+    job_id              VARCHAR(256) NOT NULL DEFAULT '' COMMENT '兼容旧登记逻辑的任务业务键',
+    ingest_type         VARCHAR(16)  NOT NULL DEFAULT '' COMMENT 'cdc|jdbc|api',
+    run_kind            VARCHAR(32)  NOT NULL COMMENT 'schema_load|binlog_load|ods_load',
+    template_name       VARCHAR(64)  NOT NULL DEFAULT '' COMMENT 'DAG 模板名',
+    template_version    VARCHAR(64)  NOT NULL DEFAULT '' COMMENT 'DAG 模板版本',
+    dag_scope           VARCHAR(16)  NOT NULL DEFAULT 'job' COMMENT 'job|shared',
+    ods_table           VARCHAR(256) NULL COMMENT '对应 ODS 表名',
+    subtitle            VARCHAR(256) NULL COMMENT '运行列表副文',
+    paused              TINYINT      NOT NULL DEFAULT 0 COMMENT '兼容旧逻辑：1=暂停，0=运行',
+    schedule_json       JSON         NULL COMMENT '兼容旧逻辑的调度配置',
+    config_bucket       VARCHAR(128) NOT NULL DEFAULT '' COMMENT 'MWAA DAG 配置 Bucket',
+    config_current_key  VARCHAR(1024) NOT NULL DEFAULT '' COMMENT '当前配置对象 key',
+    config_version      BIGINT       NOT NULL DEFAULT 0 COMMENT '配置版本号',
+    config_etag         VARCHAR(128) NULL COMMENT '当前配置对象 ETag',
+    config_sha256       VARCHAR(64)  NULL COMMENT '当前配置 SHA256',
+    desired_schedule_json JSON       NULL COMMENT '期望调度配置',
+    actual_schedule_json  JSON       NULL COMMENT 'Airflow 实际调度配置',
+    desired_paused      TINYINT      NOT NULL DEFAULT 0 COMMENT '期望暂停状态',
+    actual_paused       TINYINT      NULL COMMENT 'Airflow 实际暂停状态',
+    publish_status      VARCHAR(32)  NOT NULL DEFAULT 'pending' COMMENT 'DAG 发布状态',
+    airflow_seen        TINYINT      NOT NULL DEFAULT 0 COMMENT 'Airflow 是否已识别到该 DAG',
+    last_seen_at        DATETIME     NULL COMMENT '最近一次在 Airflow 中可见时间 UTC',
+    last_publish_task_id BIGINT      NULL COMMENT '最近一次处理该 DAG 的异步任务 ID',
+    last_published_at   DATETIME     NULL COMMENT '最近一次配置写入成功时间 UTC',
+    last_parsed_at      DATETIME     NULL COMMENT '最近一次解析确认时间 UTC',
+    last_synced_at      DATETIME     NULL COMMENT '最近一次状态同步时间 UTC',
+    last_error_code     VARCHAR(64)  NULL COMMENT '最近一次错误码',
+    last_error_message  VARCHAR(2048) NULL COMMENT '最近一次错误信息',
+    created_by          VARCHAR(64)  NOT NULL DEFAULT '' COMMENT '创建人',
+    updated_by          VARCHAR(64)  NOT NULL DEFAULT '' COMMENT '更新人',
+    created_at          DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间 UTC',
+    updated_at          DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT '更新时间 UTC',
     PRIMARY KEY (id),
     UNIQUE KEY uk_hub_dag_dag_id (dag_id),
-    KEY idx_hub_dag_job (job_id)
-) ENGINE=InnoDB COMMENT='已登记 Airflow DAG';
+    KEY idx_hub_dag_job (job_id),
+    KEY idx_hub_dag_publish_status (publish_status, updated_at),
+    KEY idx_hub_dag_run_kind (run_kind, ingest_type),
+    KEY idx_hub_dag_last_publish_task (last_publish_task_id),
+    KEY idx_hub_dag_airflow_seen (airflow_seen, updated_at)
+) ENGINE=InnoDB COMMENT='Airflow DAG 实体与发布状态';
 
 CREATE TABLE IF NOT EXISTS hub_done_observation (
     id              BIGINT       NOT NULL AUTO_INCREMENT COMMENT '自增主键',

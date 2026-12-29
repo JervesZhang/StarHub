@@ -13,7 +13,7 @@ import {
   updateJobOdsTarget,
   updateJobSchedule,
 } from '@/api/index'
-import type { AuditRow, DoneObservation, Job, JobRegisteredColumn } from '@/api/types'
+import type { AuditRow, DoneObservation, Job, JobRegisteredColumn, MonthDayMode } from '@/api/types'
 import { handleApiError, confirmText } from '@/utils/error'
 import { formatUtc } from '@/utils/time'
 import { tablePagination } from '@/utils/pagination'
@@ -24,8 +24,12 @@ import CdcJobDetail from '@/views/jobs/CdcJobDetail.vue'
 import ScheduleDagTable from './ScheduleDagTable.vue'
 import CreateJobOverlay from '@/views/jobs/create/CreateJobOverlay.vue'
 import ScheduleRunAtPicker from '@/components/ScheduleRunAtPicker.vue'
+import MonthDayPicker from '@/components/MonthDayPicker.vue'
+import JobReleaseStatus from '@/components/JobReleaseStatus.vue'
+import { releaseBusy } from '@/utils/release'
 import { useAppStore } from '@/stores/app'
 import { injectWindowSql, jobRunKinds, windowBounds } from '@/utils/jobs'
+import { monthlySchedule } from '@/utils/schedule'
 
 const props = defineProps<{ jobId: string }>()
 const router = useRouter()
@@ -33,6 +37,8 @@ const app = useAppStore()
 
 const job = ref<Job | null>(null)
 const loading = ref(false)
+const releaseRefresh = ref(0)
+const actionLoading = ref(false)
 const loadFailed = ref(false)
 const activeTab = ref('overview')
 const schemaCols = ref<JobRegisteredColumn[]>([])
@@ -45,6 +51,7 @@ const odsLive = ref<number | undefined>()
 const scheduleRunAt = ref('')
 const scheduleWeekday = ref('1')
 const scheduleMonthDay = ref(1)
+const scheduleMonthDayMode = ref<MonthDayMode>('day')
 const scheduleClock = ref('01:00')
 const scheduleRetries = ref<Record<string, { retries: number; retry_delay_sec: number }>>({})
 
@@ -77,6 +84,7 @@ async function load() {
     } else if (freq === 'monthly') {
       const [day, clock] = raw.split(/\s+/)
       scheduleMonthDay.value = Number(day) || 1
+      scheduleMonthDayMode.value = job.value.schedule?.month_day_mode || 'day'
       scheduleClock.value = clock || '01:00'
     } else if (freq === 'daily') {
       scheduleClock.value = raw || '01:00'
@@ -134,17 +142,19 @@ watch(activeTab, (tab) => {
 })
 
 async function confirmDisable() {
-  if (!job.value) return
+  if (!job.value || actionLoading.value || releaseBusy(job.value)) return
   const ok = await confirmText(`停用接入 ${job.value.job_name}`, '停用后暂停对应 DAG。', '停用', job.value.job_name)
   if (!ok) return
+  actionLoading.value = true
   try {
-    await disableJob(job.value.job_id)
-    message.success('已停用')
+    const accepted = await disableJob(job.value.job_id)
+    message.success(`停用请求已受理，发布任务 #${accepted.release_task_id}`)
+    releaseRefresh.value++
     dagTable.value?.refresh()
     await load()
   } catch (e) {
     handleApiError(e, '停用失败')
-  }
+  } finally { actionLoading.value = false }
 }
 
 const extractInjectedSql = computed(() => {
@@ -155,23 +165,26 @@ const extractInjectedSql = computed(() => {
 })
 
 async function saveSchedule() {
-  if (!job.value) return
+  if (!job.value || actionLoading.value || releaseBusy(job.value)) return
+  actionLoading.value = true
   try {
     const freq = job.value.schedule?.frequency || 'hourly'
     let runAt = scheduleRunAt.value
     if (freq === 'weekly') runAt = `${scheduleWeekday.value} ${scheduleClock.value}`
-    else if (freq === 'monthly') runAt = `${scheduleMonthDay.value} ${scheduleClock.value}`
+    else if (freq === 'monthly') runAt = monthlySchedule(scheduleMonthDay.value, scheduleClock.value, scheduleMonthDayMode.value).run_at
     else if (freq === 'daily') runAt = scheduleClock.value
-    await updateJobSchedule(job.value.job_id, {
+    const accepted = await updateJobSchedule(job.value.job_id, {
       run_at: runAt,
+      ...(freq === 'monthly' ? { month_day_mode: scheduleMonthDayMode.value } : {}),
       retries_by_kind: scheduleRetries.value,
     })
-    message.success('已更新调度')
+    message.success(`调度请求已受理，发布任务 #${accepted.release_task_id}`)
+    releaseRefresh.value++
     dagTable.value?.refresh()
     await load()
   } catch (e) {
     handleApiError(e, '更新调度失败')
-  }
+  } finally { actionLoading.value = false }
 }
 
 async function saveOds() {
@@ -189,21 +202,23 @@ async function saveOds() {
 }
 
 async function confirmEnable() {
-  if (!job.value) return
+  if (!job.value || actionLoading.value || releaseBusy(job.value)) return
   if (job.value.ingest_type === 'cdc') {
     enableOpen.value = true
     return
   }
   const ok = await confirmText(`启用接入 ${job.value.job_name}`, '将恢复对应 DAG。', '启用', job.value.job_name)
   if (!ok) return
+  actionLoading.value = true
   try {
-    await enableJob(job.value.job_id)
-    message.success('已启用')
+    const accepted = await enableJob(job.value.job_id)
+    message.success(`启用请求已受理，发布任务 #${accepted.release_task_id}`)
+    releaseRefresh.value++
     dagTable.value?.refresh()
     await load()
   } catch (e) {
     handleApiError(e, '启用失败')
-  }
+  } finally { actionLoading.value = false }
 }
 
 async function resubmit() {
@@ -236,11 +251,12 @@ async function resubmit() {
       <h1>{{ job.job_name }}</h1>
       <JobTypeTag :type="job.ingest_type" />
       <div style="flex: 1" />
-      <a-button v-if="job.enabled" danger @click="confirmDisable">停用</a-button>
+      <a-button v-if="job.enabled" :disabled="releaseBusy(job)" :loading="actionLoading" danger @click="confirmDisable">停用</a-button>
       <a-button v-else-if="job.lifecycle === 'rejected'" type="primary" @click="resubmit">重新提交</a-button>
-      <a-button v-else-if="canEnable" type="primary" @click="confirmEnable">启用</a-button>
+      <a-button v-else-if="canEnable" :disabled="releaseBusy(job)" :loading="actionLoading" type="primary" @click="confirmEnable">启用</a-button>
     </div>
 
+    <JobReleaseStatus :job-id="job.job_id" :refresh-key="releaseRefresh" @refreshed="job = $event; dagTable?.refresh()" />
     <a-tabs v-model:active-key="activeTab" size="small">
       <a-tab-pane key="overview" tab="概览">
         <div class="stat-row stat-row-3">
@@ -302,14 +318,14 @@ async function resubmit() {
           <div v-else-if="job.schedule?.frequency === 'weekly'" class="f"><span>星期</span>
             <a-select v-model:value="scheduleWeekday" :options="[{value:'1',label:'周一'},{value:'2',label:'周二'},{value:'3',label:'周三'},{value:'4',label:'周四'},{value:'5',label:'周五'},{value:'6',label:'周六'},{value:'7',label:'周日'}]" />
           </div>
-          <div v-else-if="job.schedule?.frequency === 'monthly'" class="f"><span>日期</span><a-input-number v-model:value="scheduleMonthDay" :min="1" :max="28" /></div>
+          <div v-else-if="job.schedule?.frequency === 'monthly'" class="f"><span>日期</span><MonthDayPicker v-model="scheduleMonthDay" v-model:mode="scheduleMonthDayMode" /></div>
           <div v-if="job.schedule?.frequency && job.schedule.frequency !== 'hourly'" class="f"><span>运行时间</span><ScheduleRunAtPicker v-model="scheduleClock" /></div>
         </div>
         <div v-for="(cfg, kind) in scheduleRetries" :key="kind" class="form-grid" style="margin-bottom: 8px">
           <div class="f"><span>{{ kind }} 重跑次数</span><a-input-number v-model:value="cfg.retries" :min="0" :max="10" /></div>
           <div class="f"><span>间隔（秒）</span><a-input-number v-model:value="cfg.retry_delay_sec" :min="1" /></div>
         </div>
-        <a-button type="primary" style="margin-bottom: 12px" @click="saveSchedule">保存调度</a-button>
+        <a-button type="primary" :disabled="releaseBusy(job)" :loading="actionLoading" style="margin-bottom: 12px" @click="saveSchedule">保存调度</a-button>
         <ScheduleDagTable v-if="activeTab === 'schedule'" ref="dagTable" :job-id="job.job_id" :fallback-subtitle="job.job_name" />
       </a-tab-pane>
       <a-tab-pane key="schema" tab="Schema">

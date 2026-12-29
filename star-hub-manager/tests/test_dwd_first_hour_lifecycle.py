@@ -11,7 +11,7 @@ from sqlalchemy import create_engine, select
 from sqlalchemy.orm import Session
 
 from app.exceptions import ConflictError
-from app.models import CdcConnector, CdcDwdTable, CdcSchema, CdcTable, HubS3Source
+from app.models import CdcConnector, CdcDwdTable, CdcSchema, CdcTable, HubS3Source, HubJobDag
 from app.schemas import DwdTableCreate, DwdTableUpdate, SchemaCreate, SchemaEnable
 from app.services import catalog, dwd_tables, init_connector, onboard_tasks
 from app import tz
@@ -27,7 +27,7 @@ LATER = "2026120717"
 class DwdFirstHourLifecycleTest(unittest.TestCase):
     def setUp(self):
         self.engine = create_engine("sqlite:///:memory:")
-        for model in (CdcSchema, CdcTable, CdcDwdTable, CdcConnector, HubS3Source):
+        for model in (CdcSchema, CdcTable, CdcDwdTable, CdcConnector, HubS3Source, HubJobDag):
             model.__table__.create(self.engine)
         # Production sessions also disable autoflush.
         self.db = Session(self.engine, autoflush=False)
@@ -53,7 +53,7 @@ class DwdFirstHourLifecycleTest(unittest.TestCase):
         self.stack.enter_context(patch.object(tz, "partition_tz", return_value=timezone(timedelta(hours=8))))
         self.stack.enter_context(patch.object(dwd_tables, "current_operator", return_value="tester"))
         self.enqueue = self.stack.enter_context(patch.object(dwd_tables, "register_dags"))
-        self.offline = self.stack.enter_context(patch.object(dwd_tables, "pause_job_dags"))
+        self.offline = self.stack.enter_context(patch.object(dwd_tables, "pause_dag"))
         self.schema = CdcSchema(
             instance_name="i1", schema_name="db", server_id=184001, init_server_id=184002,
             enabled=1, created_at=CREATED, updated_at=CREATED,

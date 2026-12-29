@@ -439,8 +439,8 @@ async function confirmDisable(inst: string, schema: string) {
   )
   if (!ok) return
   try {
-    await disableTask(inst, schema)
-    message.success(`已停用 ${inst}.${schema}`)
+    const accepted = await disableTask(inst, schema)
+    message.success(`停用请求已受理，发布任务 #${accepted.release_task_id}`)
     load()
   } catch (e) {
     handleApiError(e, '无法停用库')

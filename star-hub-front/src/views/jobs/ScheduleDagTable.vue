@@ -1,10 +1,12 @@
 <script setup lang="ts">
 import { ref, watch } from 'vue'
-import { getDags } from '@/api/index'
-import type { HubDag } from '@/api/types'
+import { getDags, getDagPublications } from '@/api/index'
+import type { HubDag, DagPublication } from '@/api/types'
 import { handleApiError } from '@/utils/error'
 import { RUN_KIND_LABEL } from '@/utils/jobs'
 import { tablePagination } from '@/utils/pagination'
+import { releaseLabel } from '@/utils/release'
+import { formatUtc } from '@/utils/time'
 
 const props = defineProps<{ jobId: string; fallbackSubtitle: string }>()
 const dags = ref<HubDag[]>([])
@@ -12,15 +14,24 @@ const loading = ref(false)
 const loadFailed = ref(false)
 const refreshKey = ref(0)
 
-const publishStates: Record<NonNullable<HubDag['publish_status']>, { text: string; cls: string }> = {
-  registered: { text: '仅登记（未配置发布）', cls: 'st-muted' },
-  pending: { text: '待发布', cls: 'st-info' },
-  syncing: { text: '等待解析', cls: 'st-info' },
-  published: { text: '已生效', cls: 'st-ok' },
-  paused: { text: '已暂停', cls: 'st-muted' },
-  failed: { text: '发布失败，将重试', cls: 'st-warn' },
-  retiring: { text: '下线中', cls: 'st-warn' },
-}
+const historyDag = ref('')
+const history = ref<DagPublication[]>([])
+const historyPage = ref(1)
+const historyTotal = ref(0)
+const historyLoading = ref(false)
+watch([historyDag, historyPage, () => props.jobId], async ([dagId], _, onCleanup) => {
+  let stale = false
+  onCleanup(() => { stale = true })
+  history.value = []
+  if (!dagId) return
+  historyLoading.value = true
+  try {
+    const result = await getDagPublications(dagId, (historyPage.value - 1) * 20)
+    if (!stale) { history.value = result.items; historyTotal.value = result.count }
+  } catch (e) { if (!stale) handleApiError(e, '加载发布历史失败') }
+  finally { if (!stale) historyLoading.value = false }
+})
+watch(() => props.jobId, () => { historyDag.value = '' })
 const columns = [
   { title: 'DAG', key: 'name' },
   { title: '类型', key: 'kind' },
@@ -64,22 +75,30 @@ watch([() => props.jobId, refreshKey], async ([jobId], [previousJobId], onCleanu
       </template>
       <template v-else-if="column.key === 'kind'">{{ RUN_KIND_LABEL[record.run_kind as keyof typeof RUN_KIND_LABEL] || record.run_kind }}</template>
       <template v-else-if="column.key === 'publish'">
-        <span v-if="record.publish_status" :class="publishStates[record.publish_status as keyof typeof publishStates]?.cls">
-          {{ publishStates[record.publish_status as keyof typeof publishStates]?.text || record.publish_status }}
-        </span>
-        <span v-else class="st-muted">未提供发布状态</span>
-        <div class="t2">期望：{{ record.paused ? '暂停' : '启用' }}</div>
-        <div v-if="record.publish_error" class="st-warn" style="overflow-wrap: anywhere">{{ record.publish_error }}</div>
+        <span :class="record.last_error_code ? 'st-warn' : 'st-info'">{{ releaseLabel(record.publish_status) }}</span>
+        <div class="t2">期望：{{ (record.desired_paused ?? record.paused) ? '暂停' : '启用' }}</div>
+        <div>实际：{{ record.actual_paused == null || !record.last_synced_at ? '尚未确认' : record.actual_paused ? '暂停' : '启用' }}</div>
+        <div class="t2">{{ formatUtc(record.last_synced_at) }}</div>
+        <div v-if="record.last_error_message" class="st-warn" style="overflow-wrap: anywhere">{{ record.last_error_code }} · {{ record.last_error_message }}</div>
       </template>
       <template v-else-if="column.key === 'revision'">
-        <div>期望：<span class="mono" :title="record.revision">{{ record.revision?.slice(0, 12) || '—' }}</span></div>
-        <div>已生效：<span class="mono" :title="record.applied_revision">{{ record.applied_revision?.slice(0, 12) || '—' }}</span></div>
+        <div>发布：{{ record.config_version ?? '—' }}</div>
+        <div>Airflow 观测：{{ record.actual_schedule?.publish_version ?? '—' }}</div>
+        <div class="t2">cron：{{ record.actual_schedule?.cron || '尚未确认' }}</div>
       </template>
       <template v-else-if="column.key === 'ops'">
+        <a style="margin-right: 8px" @click="historyPage = 1; historyDag = record.dag_id">发布历史</a>
         <a v-if="record.ops_url" :href="record.ops_url" target="_blank" rel="noreferrer">打开 Airflow</a>
         <span v-else>—</span>
       </template>
     </template>
     <template #emptyText>{{ loadFailed ? '加载调度 DAG 失败' : '无已登记 DAG' }}</template>
   </a-table>
+  <a-modal :open="!!historyDag" :title="`发布历史 · ${historyDag}`" :footer="null" width="1000px" @cancel="historyDag = ''">
+    <a-table :data-source="history" row-key="id" size="small" :loading="historyLoading" :scroll="{ x: 900 }"
+      :pagination="{current: historyPage, pageSize: 20, total: historyTotal, showSizeChanger: false, onChange: (page: number) => historyPage = page}"
+      :columns="[{title:'版本',dataIndex:'publish_version'},{title:'动作',dataIndex:'action'},{title:'状态',dataIndex:'status'},{title:'制品',dataIndex:'config_key'},{title:'错误',dataIndex:'error_message'},{title:'时间',key:'time'}]">
+      <template #bodyCell="{ column, record }"><template v-if="column.key === 'time'">{{ formatUtc(record.created_at) }}</template></template>
+    </a-table>
+  </a-modal>
 </template>

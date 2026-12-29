@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, Query, Response
 from sqlalchemy.orm import Session
 
 from app.auth import CurrentUser, require_admin, require_user
@@ -15,6 +15,7 @@ from app.services import (
     airflow_client,
     collect,
     dag_registry,
+    dag_release_tasks,
     jdbc_sources,
     jobs,
     s3_sources,
@@ -32,6 +33,10 @@ def list_jobs(
     source: str | None = Query(None),
     source_ref: str | None = Query(None),
     run_status: str | None = Query(None),
+    release_status: str | None = Query(None),
+    airflow_ready: bool | None = Query(None),
+    actual_enabled: bool | None = Query(None),
+    has_release_error: bool | None = Query(None),
     missing_done: bool = Query(False),
     db: Session = Depends(get_db),
 ):
@@ -41,6 +46,10 @@ def list_jobs(
         ingest_type=ingest_type,
         source=source or source_ref,
         run_status=run_status,
+        release_status=release_status,
+        airflow_ready=airflow_ready,
+        actual_enabled=actual_enabled,
+        has_release_error=has_release_error,
         missing_done=missing_done,
     )
     return {"count": len(items), "items": items}
@@ -63,10 +72,12 @@ def get_job(job_id: str, db: Session = Depends(get_db)):
 
 
 @router.put("/jobs/{job_id}")
-def update_job(job_id: str, body: dict[str, Any], db: Session = Depends(get_db)):
+def update_job(job_id: str, body: dict[str, Any], db: Session = Depends(get_db), response: Response = None):
     try:
         row = jobs.get_job(db, job_id)
         if body.get("schedule") and not body.get("resubmit"):
+            if response is not None:
+                response.status_code = 202
             return jobs.update_schedule(db, job_id, body["schedule"])
         if row.lifecycle == "rejected" or body.get("resubmit"):
             return jobs.resubmit_job(db, job_id, body)
@@ -75,7 +86,7 @@ def update_job(job_id: str, body: dict[str, Any], db: Session = Depends(get_db))
         raise http_from_exc(exc) from exc
 
 
-@router.post("/jobs/{job_id}/disable")
+@router.post("/jobs/{job_id}/disable", status_code=202)
 def disable_job(job_id: str, db: Session = Depends(get_db)):
     try:
         return jobs.disable_job(db, job_id)
@@ -83,7 +94,7 @@ def disable_job(job_id: str, db: Session = Depends(get_db)):
         raise http_from_exc(exc) from exc
 
 
-@router.post("/jobs/{job_id}/enable")
+@router.post("/jobs/{job_id}/enable", status_code=202)
 def enable_job(job_id: str, body: dict[str, Any] | None = None, db: Session = Depends(get_db)):
     try:
         return jobs.enable_job(db, job_id, body or {})
@@ -91,7 +102,7 @@ def enable_job(job_id: str, body: dict[str, Any] | None = None, db: Session = De
         raise http_from_exc(exc) from exc
 
 
-@router.post("/jobs/{job_id}/publish")
+@router.post("/jobs/{job_id}/publish", status_code=202)
 def publish_job(job_id: str, db: Session = Depends(get_db)):
     try:
         return jobs.publish_job(db, job_id)
@@ -145,7 +156,7 @@ def cancel_job_onboard(job_id: str, task_id: int, db: Session = Depends(get_db))
     return cancel_onboard_task(job.source_ref, job.schema_name or "", task_id, db)
 
 
-@router.put("/jobs/{job_id}/schedule")
+@router.put("/jobs/{job_id}/schedule", status_code=202)
 def put_schedule(job_id: str, body: dict[str, Any], db: Session = Depends(get_db)):
     try:
         return jobs.update_schedule(db, job_id, body)
@@ -154,9 +165,12 @@ def put_schedule(job_id: str, body: dict[str, Any], db: Session = Depends(get_db
 
 
 @router.put("/jobs/{job_id}/ods-target")
-def put_ods_target(job_id: str, body: dict[str, Any], db: Session = Depends(get_db)):
+def put_ods_target(job_id: str, body: dict[str, Any], db: Session = Depends(get_db), response: Response = None):
     try:
-        return jobs.update_ods_target(db, job_id, body)
+        result = jobs.update_ods_target(db, job_id, body)
+        if result.get("accepted") and response is not None:
+            response.status_code = 202
+        return result
     except Exception as exc:
         raise http_from_exc(exc) from exc
 
@@ -343,8 +357,65 @@ def probe_sql_engine(db: Session = Depends(get_db), _admin: CurrentUser = Depend
 
 
 @router.get("/dags")
-def list_dags(job_id: str | None = Query(None), db: Session = Depends(get_db)):
+def list_dags(job_id: str | None = None, dag_id: str | None = None,
+              publish_status: str | None = None, run_kind: str | None = None,
+              airflow_seen: bool | None = None, db: Session = Depends(get_db)):
+    return {"items": dag_registry.list_dags(db, job_id, dag_id=dag_id,
+            publish_status=publish_status, run_kind=run_kind, airflow_seen=airflow_seen)}
+
+
+@router.get("/jobs/{job_id}/dags")
+def job_dags(job_id: str, db: Session = Depends(get_db)):
+    jobs.get_job(db, job_id)
     return {"items": dag_registry.list_dags(db, job_id)}
+
+
+@router.get("/jobs/{job_id}/release-tasks")
+def job_release_tasks(job_id: str, status: str | None = None,
+                      limit: int = Query(50, ge=1, le=500), offset: int = Query(0, ge=0),
+                      db: Session = Depends(get_db)):
+    jobs.get_job(db, job_id)
+    return dag_release_tasks.list_tasks(db, job_id=job_id, status=status, limit=limit, offset=offset)
+
+
+@router.get("/dags/{dag_id}/publish-history")
+def dag_publish_history(dag_id: str, limit: int = Query(50, ge=1, le=500),
+                        offset: int = Query(0, ge=0), db: Session = Depends(get_db)):
+    try:
+        return dag_registry.publish_history(db, dag_id, limit=limit, offset=offset)
+    except Exception as exc:
+        raise http_from_exc(exc) from exc
+
+
+@router.get("/release-tasks")
+def list_release_tasks(
+    job_id: str | None = Query(None),
+    status: str | None = Query(None),
+    limit: int = Query(50, ge=1, le=500),
+    offset: int = Query(0, ge=0),
+    db: Session = Depends(get_db),
+    dag_id: str | None = None,
+    task_type: str | None = None,
+    trace_id: str | None = None,
+):
+    return dag_release_tasks.list_tasks(
+        db,
+        job_id=job_id,
+        dag_id=dag_id,
+        task_type=task_type,
+        trace_id=trace_id,
+        status=status,
+        limit=limit,
+        offset=offset,
+    )
+
+
+@router.get("/release-tasks/{task_id}")
+def get_release_task(task_id: int, db: Session = Depends(get_db)):
+    try:
+        return dag_release_tasks.task_out(dag_release_tasks.get_task(db, task_id))
+    except Exception as exc:
+        raise http_from_exc(exc) from exc
 
 
 @router.get("/runs")

@@ -1,0 +1,81 @@
+{
+  "round": 3,
+  "recorded_at_utc": "2026-12-29T10:50:45.564027+00:00",
+  "scope": "LOCAL_DETERMINISTIC_DEFECT_REPRODUCTION_NOT_DEPLOYED",
+  "delivery_status": "BLOCKED",
+  "confirmed_findings": 2,
+  "severity_counts": {
+    "P1": 1,
+    "P2": 1
+  },
+  "assertion_meaning": "Passing assertions mean the defects were reproduced",
+  "network_attempts": 0,
+  "cases": [
+    {
+      "finding": 1,
+      "status": "DEFECT_REPRODUCED",
+      "base": "40832d5e9dc81d58366a550842f2a0449dab699121052be16c83d910d08f2ddb",
+      "partition_index_preserved": true,
+      "removed_markers": [
+        "completed.json",
+        "receipt.json"
+      ],
+      "latest_before": "2026122909",
+      "latest_after": "2026122908",
+      "retry": {
+        "published": true,
+        "historical": false,
+        "current": true,
+        "run_id": 100,
+        "binding_sha256": "a0cab0fa30b5b6444b23fa532f8ab5b952feed06de5977fae103979004db394b",
+        "commit_id": "100"
+      },
+      "target_owner_after": "40832d5e9dc81d58366a550842f2a0449dab699121052be16c83d910d08f2ddb",
+      "remote_submissions": 2
+    },
+    {
+      "finding": 1,
+      "status": "DEFECT_REPRODUCED",
+      "base": "40832d5e9dc81d58366a550842f2a0449dab699121052be16c83d910d08f2ddb",
+      "partition_index_preserved": false,
+      "removed_markers": [
+        "completed.json",
+        "receipt.json"
+      ],
+      "latest_before": "2026122909",
+      "latest_after": "2026122908",
+      "retry": {
+        "published": true,
+        "historical": false,
+        "current": true,
+        "run_id": 100,
+        "binding_sha256": "a0cab0fa30b5b6444b23fa532f8ab5b952feed06de5977fae103979004db394b",
+        "commit_id": "100"
+      },
+      "target_owner_after": "40832d5e9dc81d58366a550842f2a0449dab699121052be16c83d910d08f2ddb",
+      "remote_submissions": 2
+    },
+    {
+      "finding": 2,
+      "status": "DEFECT_REPRODUCED",
+      "damaged_key": "starhub/execution/dev/runs/40832d5e9dc81d58366a550842f2a0449dab699121052be16c83d910d08f2ddb/completed.json",
+      "exception": "JSONDecodeError",
+      "message": "Expecting property name enclosed in double quotes: line 1 column 2 (char 1)",
+      "zero_writes": true
+    },
+    {
+      "finding": 2,
+      "status": "DEFECT_REPRODUCED",
+      "damaged_key": "starhub/execution/dev/runs/40832d5e9dc81d58366a550842f2a0449dab699121052be16c83d910d08f2ddb/receipt.json",
+      "exception": "JSONDecodeError",
+      "message": "Expecting property name enclosed in double quotes: line 1 column 2 (char 1)",
+      "zero_writes": true
+    }
+  ],
+  "source_sha256": {
+    "templates/airflow/starhub_runtime/execution.py": "9fdf90e998b0c9942a5cd5c17cf49b2979a34c34b114189fc4fe9149bf5b9cff",
+    "templates/airflow/tests/fakes.py": "9ec8276ddf788eabe1bc10ca6e7dda511c21eee07813110477f9f3f6cc6529bf",
+    "templates/airflow/tests/test_runtime.py": "3b6a2e610d846664798e1bc55513b69f20d7519797be4a1c82c4b55ae99443a7",
+    "templates/airflow/tests/test_round2_fixes.py": "c545a87834a89e63ea3b2f178e50aa5ea1b40228e35174451758477264fe642b"
+  }
+}

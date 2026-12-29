@@ -37,6 +37,9 @@ def _require_published_cdc_job(db: Session, name: str, schema: str) -> None:
         job.lifecycle in ("pending_approval", "rejected") or not job.enabled
     ):
         raise ValueError("job is not enabled")
+    if isinstance(job, HubJob):
+        from app.services.cdc_job_config import lock_cdc_job_for_edit
+        lock_cdc_job_for_edit(db, name, schema)
 
 
 @router.get("")
@@ -183,14 +186,14 @@ def create_schema(
         raise http_from_exc(exc) from exc
 
 
-@router.delete("/{name}/schemas/{schema}")
+@router.delete("/{name}/schemas/{schema}", status_code=202)
 def disable_schema(
     name: str, schema: str, db: Session = Depends(get_db),
     _user: CurrentUser = Depends(require_user),
 ):
     try:
-        catalog.disable_schema(db, name, schema)
-        return {"disabled": f"{name}.{schema}"}
+        from app.services.jobs import disable_job
+        return disable_job(db, f"{name}.{schema}")
     except Exception as exc:
         raise http_from_exc(exc) from exc
 
@@ -225,6 +228,11 @@ def patch_tables(
         else:
             raise ValueError("add, remove and ods_tables are all empty")
         rows = _create_ods_tables(db, name, schema, body.ods_tables)
+        if body.remove or body.ods_tables:
+            from app.services.cdc_job_config import refresh_cdc_job
+            release_id = refresh_cdc_job(db, name, schema)
+            if release_id:
+                result["release_task_id"] = release_id
         return _with_ods_result(result, rows)
     except Exception as exc:
         raise http_from_exc(exc) from exc
@@ -301,6 +309,8 @@ def create_dwd_table(
     try:
         _require_published_cdc_job(db, name, schema)
         row = dwd_tables.create_dwd_table(db, name, schema, body)
+        from app.services.cdc_job_config import refresh_cdc_job
+        refresh_cdc_job(db, name, schema)
         catalog.audit(
             db,
             "create_dwd_table",
@@ -327,6 +337,8 @@ def create_dwd_table_batch(
         allowed_tables = _enabled_table_names(db, name, schema)
         _preflight_ods_tables(db, name, schema, body.tables, allowed_tables)
         items = _create_ods_tables(db, name, schema, body.tables)
+        from app.services.cdc_job_config import refresh_cdc_job
+        refresh_cdc_job(db, name, schema)
         attach_user_display_names(db, items, ("created_by", "updated_by"))
         return {"created": len(items), "items": items}
     except Exception as exc:
@@ -344,7 +356,10 @@ def update_dwd_table(
     _user: CurrentUser = Depends(require_user),
 ):
     try:
+        _require_published_cdc_job(db, name, schema)
         row = dwd_tables.update_dwd_table(db, name, schema, table, mode, body)
+        from app.services.cdc_job_config import refresh_cdc_job
+        refresh_cdc_job(db, name, schema)
         catalog.audit(db, "update_dwd_table", f"{name}.{schema}.{table}.{mode}", None)
         db.flush()
         payload = dwd_table_out(row)
@@ -363,7 +378,10 @@ def delete_dwd_table(
     _user: CurrentUser = Depends(require_user),
 ):
     try:
+        _require_published_cdc_job(db, name, schema)
         dwd_tables.delete_dwd_table(db, name, schema, table, mode)
+        from app.services.cdc_job_config import refresh_cdc_job
+        refresh_cdc_job(db, name, schema)
         catalog.audit(db, "delete_dwd_table", f"{name}.{schema}.{table}.{mode}", None)
         return {"deleted": f"{name}.{schema}.{table}.{mode}"}
     except Exception as exc:

@@ -863,6 +863,8 @@ def apply_queued_add_tables(
     instance = require_ident(instance, "instance")
     schema = require_ident(schema, "schema")
     names = unique_idents(add_names, "table")
+    from app.services.cdc_job_config import lock_cdc_job_for_edit
+    lock_cdc_job_for_edit(db, instance, schema)
     row = get_schema_row(db, instance, schema)
     if not row.enabled:
         raise KeyError(f"schema not found: {instance}.{schema}")
@@ -913,6 +915,8 @@ def apply_queued_add_tables(
             "queued": False,
         },
     )
+    from app.services.cdc_job_config import refresh_cdc_job
+    refresh_cdc_job(db, instance, schema)
     cache.invalidate_catalog()
     return {
         "tables": tables,

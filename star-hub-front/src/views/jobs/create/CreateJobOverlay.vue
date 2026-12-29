@@ -5,6 +5,7 @@ import AppOverlay from '@/components/AppOverlay.vue'
 import ColumnMappingTable from '@/components/ColumnMappingTable.vue'
 import PathPreview from '@/components/PathPreview.vue'
 import ScheduleRunAtPicker from '@/components/ScheduleRunAtPicker.vue'
+import MonthDayPicker from '@/components/MonthDayPicker.vue'
 import {
   createJob,
   describeJdbcSource,
@@ -23,11 +24,13 @@ import type {
   LoadMode,
   MysqlLatestItem,
   ScheduleFrequency,
+  MonthDayMode,
   SourceConnectorMode,
 } from '@/api/types'
 import { useAppStore } from '@/stores/app'
 import { useOptionsCacheStore } from '@/stores/optionsCache'
 import { handleApiError } from '@/utils/error'
+import { monthlySchedule } from '@/utils/schedule'
 import { tablePagination } from '@/utils/pagination'
 import { filterSelectOption } from '@/utils/select'
 import {
@@ -105,7 +108,8 @@ const jdbc = reactive({
   frequency: 'hourly' as ScheduleFrequency,
   runAt: '05',
   weekday: '1',
-  monthDay: '1',
+  monthDay: 1,
+  monthDayMode: 'day' as MonthDayMode,
   clock: '01:00',
   pk: '',
   live: 720,
@@ -174,7 +178,8 @@ watch(
   (freq) => {
     jdbc.runAt = defaultRunAt(freq)
     jdbc.weekday = '1'
-    jdbc.monthDay = '1'
+    jdbc.monthDay = 1
+    jdbc.monthDayMode = 'day'
     jdbc.clock = freq === 'hourly' ? '00:05' : '01:00'
     jdbc.live = defaultPartitionLive(freq)
   },
@@ -183,7 +188,7 @@ watch(
 function syncJdbcRunAt() {
   if (jdbc.frequency === 'hourly') return
   if (jdbc.frequency === 'weekly') jdbc.runAt = `${jdbc.weekday} ${jdbc.clock}`
-  else if (jdbc.frequency === 'monthly') jdbc.runAt = `${jdbc.monthDay} ${jdbc.clock}`
+  else if (jdbc.frequency === 'monthly') jdbc.runAt = monthlySchedule(jdbc.monthDay, jdbc.clock, jdbc.monthDayMode).run_at
   else jdbc.runAt = jdbc.clock
 }
 
@@ -480,6 +485,7 @@ async function submit() {
       schedule: {
         frequency: ingestType.value === 'cdc' ? 'hourly' : jdbc.frequency,
         run_at: ingestType.value === 'cdc' ? cdc.runAt : jdbc.runAt,
+        ...(ingestType.value !== 'cdc' && jdbc.frequency === 'monthly' ? { month_day_mode: jdbc.monthDayMode } : {}),
         retries_by_kind: retries,
       },
     }
@@ -779,7 +785,7 @@ function close() {
                 <a-select v-model:value="jdbc.weekday" :options="[{value:'1',label:'周一'},{value:'2',label:'周二'},{value:'3',label:'周三'},{value:'4',label:'周四'},{value:'5',label:'周五'},{value:'6',label:'周六'},{value:'7',label:'周日'}]" @change="syncJdbcRunAt" />
               </div>
               <div v-else-if="jdbc.frequency === 'monthly'" class="f"><span>日期</span>
-                <a-input-number v-model:value="jdbc.monthDay" :min="1" :max="28" @change="syncJdbcRunAt" />
+                <MonthDayPicker v-model="jdbc.monthDay" v-model:mode="jdbc.monthDayMode" />
               </div>
               <div v-if="jdbc.frequency === 'hourly'" class="f"><span>运行时间</span><ScheduleRunAtPicker v-model="jdbc.runAt" hourly /></div>
               <div v-else class="f"><span>运行时间</span><ScheduleRunAtPicker v-model="jdbc.clock" @change="syncJdbcRunAt" /></div>

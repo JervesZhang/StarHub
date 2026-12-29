@@ -120,6 +120,38 @@ def test_list_dag_runs_uses_v2_logical_date_order(monkeypatch):
     assert runs[0]["dag_run_id"] == "manual__1"
 
 
+def test_get_dag_reads_v2_dag_detail(monkeypatch):
+    token = _jwt(time.time() + 3600)
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        path = urlparse(str(request.url)).path
+        if path == "/auth/token":
+            return httpx.Response(200, json={"access_token": token})
+        if path == "/api/v2/dags/ods_jdbc_demo":
+            assert request.method == "GET"
+            return httpx.Response(200, json={"dag_id": "ods_jdbc_demo", "is_paused": False, "timetable_summary": "5 * * * *"})
+        return httpx.Response(404, json={"detail": path})
+
+    _install(monkeypatch, handler)
+    data = airflow_client.get_dag("ods_jdbc_demo")
+    assert data["dag_id"] == "ods_jdbc_demo"
+    assert data["is_paused"] is False
+
+
+
+def test_get_dag_missing_ok_returns_none(monkeypatch):
+    token = _jwt(time.time() + 3600)
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        path = urlparse(str(request.url)).path
+        if path == "/auth/token":
+            return httpx.Response(200, json={"access_token": token})
+        return httpx.Response(404, json={"detail": path})
+
+    _install(monkeypatch, handler)
+    assert airflow_client.get_dag("missing_dag", missing_ok=True) is None
+
+
 def test_set_paused_patches_v2_dag(monkeypatch):
     token = _jwt(time.time() + 3600)
 

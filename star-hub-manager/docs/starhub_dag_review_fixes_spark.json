@@ -1,0 +1,48 @@
+{
+  "scope": "REAL_SPARK_SQL_NOT_DATABRICKS_DELTA_PUBLICATION",
+  "spark_version": "3.5.3",
+  "cases": [
+    {
+      "case": "warehouse_cur",
+      "status": "PASS",
+      "rows": 2
+    },
+    {
+      "case": "warehouse_chain",
+      "status": "PASS",
+      "rows": 5
+    },
+    {
+      "case": "warehouse_hi",
+      "status": "PASS",
+      "rows": 0
+    },
+    {
+      "case": "warehouse_di",
+      "status": "PASS",
+      "rows": 2
+    },
+    {
+      "case": "warehouse_hf",
+      "status": "PASS",
+      "rows": 2
+    },
+    {
+      "case": "warehouse_df",
+      "status": "PASS",
+      "rows": 2
+    },
+    {
+      "case": "null_absence_tombstone_and_recreation",
+      "status": "PASS"
+    },
+    {
+      "case": "event_quality_and_missing_baseline_failure",
+      "status": "PASS"
+    },
+    {
+      "case": "actual_typed_cdc_projection_preserves_null",
+      "status": "PASS"
+    }
+  ]
+}

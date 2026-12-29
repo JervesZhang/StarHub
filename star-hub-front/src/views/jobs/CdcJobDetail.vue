@@ -44,6 +44,8 @@ import ScheduleRunAtPicker from '@/components/ScheduleRunAtPicker.vue'
 import JobTypeTag from '@/components/JobTypeTag.vue'
 import DoneStatusTag from '@/components/DoneStatusTag.vue'
 import ScheduleDagTable from './ScheduleDagTable.vue'
+import JobReleaseStatus from '@/components/JobReleaseStatus.vue'
+import { releaseBusy } from '@/utils/release'
 import {
   applyOdsMode,
   applyPrimaryKeys,
@@ -120,6 +122,8 @@ const dwdEditLive = ref<number | undefined>()
 const dwdEditEnabled = ref(true)
 const dwdCreateChecked = ref<string[]>([])
 const jobMeta = ref<Job | null>(null)
+const releaseRefresh = ref(0)
+const scheduleSaving = ref(false)
 const dagTable = ref<InstanceType<typeof ScheduleDagTable>>()
 const scheduleRunAt = ref('05')
 const scheduleRetries = reactive<Record<string, { retries: number; retry_delay_sec: number }>>({})
@@ -475,17 +479,20 @@ async function loadSchedule() {
 }
 
 async function saveSchedule() {
+  if (scheduleSaving.value || releaseBusy(jobMeta.value)) return
+  scheduleSaving.value = true
   try {
-    await updateJobSchedule(props.instSchema, {
+    const accepted = await updateJobSchedule(props.instSchema, {
       run_at: scheduleRunAt.value,
       retries_by_kind: scheduleRetries,
     })
-    message.success('已更新调度')
+    message.success(`调度请求已受理，发布任务 #${accepted.release_task_id}`)
+    releaseRefresh.value++
     dagTable.value?.refresh()
     await loadSchedule()
   } catch (e) {
     handleApiError(e, '更新调度失败')
-  }
+  } finally { scheduleSaving.value = false }
 }
 
 function retryOf(kind: string) {
@@ -752,6 +759,7 @@ async function submitManage() {
 }
 
 async function confirmDisable() {
+  if (releaseBusy(jobMeta.value)) return
   const ok = await confirmText(
     `停用库 ${props.instSchema}`,
     '将删除该库全部接入表、库级 Init/Sink；库级 Source 会删除位点，实例共享 Source 则刷新聚合清单并保留位点，最后一个共享库停用时也只删除 Connector、仍保留实例级位点。并暂停库级 Airflow 任务；目录 enabled=0 保留。',
@@ -760,8 +768,8 @@ async function confirmDisable() {
   )
   if (!ok) return
   try {
-    await disableTask(inst.value, sch.value)
-    message.success(`已停用 ${props.instSchema}`)
+    const accepted = await disableTask(inst.value, sch.value)
+    message.success(`停用请求已受理，发布任务 #${accepted.release_task_id}`)
     router.push('/jobs')
   } catch (e) {
     handleApiError(e, '无法停用库')
@@ -1323,7 +1331,7 @@ const tableCols = computed(() => {
       <div style="flex: 1" />
       <template v-if="enabled">
         <a-button v-resource="'button.onboard.tables'" type="primary" @click="openManage">管理接入表</a-button>
-        <a-button v-resource="'button.onboard.disable'" danger @click="confirmDisable">停用</a-button>
+        <a-button v-resource="'button.onboard.disable'" :disabled="releaseBusy(jobMeta)" danger @click="confirmDisable">停用</a-button>
       </template>
       <template v-else-if="jobMeta?.lifecycle === 'rejected'">
         <a-button type="primary" @click="resubmitJob">重新提交</a-button>
@@ -1337,6 +1345,7 @@ const tableCols = computed(() => {
         <a-tag color="warning">已停用 · 启用需重新选表接入</a-tag>
       </template>
     </div>
+    <JobReleaseStatus :job-id="instSchema" :refresh-key="releaseRefresh" @refreshed="jobMeta = $event; dagTable?.refresh()" />
     <div
       v-if="schemaRow.snapshot_in_progress"
       class="alert"
@@ -1755,7 +1764,7 @@ const tableCols = computed(() => {
             <template v-else-if="column.key === 'd'"><a-input-number v-model:value="retryOf(record.kind).retry_delay_sec" :min="1" /></template>
           </template>
         </a-table>
-        <a-button type="primary" style="margin: 8px 0" @click="saveSchedule">保存调度</a-button>
+        <a-button type="primary" :loading="scheduleSaving" :disabled="releaseBusy(jobMeta)" style="margin: 8px 0" @click="saveSchedule">保存调度</a-button>
         <ScheduleDagTable v-if="activeTab === 'schedule'" ref="dagTable" :job-id="instSchema" :fallback-subtitle="inst" />
       </a-tab-pane>
 

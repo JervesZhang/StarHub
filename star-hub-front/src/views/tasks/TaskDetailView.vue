@@ -820,8 +820,8 @@ async function confirmDisable() {
   )
   if (!ok) return
   try {
-    await disableTask(inst.value, sch.value)
-    message.success(`已停用 ${props.instSchema}`)
+    const accepted = await disableTask(inst.value, sch.value)
+    message.success(`停用请求已受理，发布任务 #${accepted.release_task_id}`)
     router.push('/tasks')
   } catch (e) {
     handleApiError(e, '无法停用库')

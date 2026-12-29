@@ -14,6 +14,7 @@ import httpx
 
 from app.config import get_settings
 from app.exceptions import AirflowError, DependencyNotConfigured
+from app.services.audit import audited, component_call
 
 LOG = logging.getLogger("star-hub-manager.airflow")
 
@@ -123,6 +124,7 @@ def _mwaa_client():
     return boto3.client("mwaa", region_name=region)
 
 
+@audited("airflow", "password_login")
 def _fetch_password_token() -> tuple[str, float]:
     s = get_settings()
     try:
@@ -150,6 +152,7 @@ def _fetch_password_token() -> tuple[str, float]:
     return token, exp
 
 
+@audited("airflow", "mwaa_login")
 def _fetch_mwaa_token() -> tuple[str, float]:
     env_name = (get_settings().airflow_mwaa_env_name or "").strip()
     try:
@@ -212,6 +215,25 @@ def _parse_body(resp: httpx.Response) -> Any:
 
 
 def request(method: str, path: str, *, auth: bool = True, **kwargs) -> Any:
+    settings = get_settings()
+    with component_call("airflow", method, path,
+                        instance=settings.airflow_mwaa_env_name or settings.airflow_base_url) as event:
+        event["component_detail_json"].update(
+            environment_name=settings.airflow_mwaa_env_name or None,
+            auth_mode=settings.airflow_auth or ("mwaa" if settings.airflow_mwaa_env_name else "password"),
+            aws_region=settings.aws_region,
+        )
+        parts = path.split("/")
+        from urllib.parse import unquote
+        for key, marker in (("dag_id", "dags"), ("run_id", "dagRuns"), ("task_id", "taskInstances")):
+            if marker in parts and parts.index(marker) + 1 < len(parts):
+                event[key] = unquote(parts[parts.index(marker) + 1])
+        if isinstance(kwargs.get("json"), dict) and "is_paused" in kwargs["json"]:
+            event["request_summary_json"] = {"is_paused": kwargs["json"]["is_paused"]}
+        return _request(method, path, auth=auth, audit_event=event, **kwargs)
+
+
+def _request(method: str, path: str, *, auth: bool = True, audit_event: dict, **kwargs) -> Any:
     require_configured()
     headers = dict(kwargs.pop("headers", None) or {})
     retried = False
@@ -227,10 +249,16 @@ def request(method: str, path: str, *, auth: bool = True, **kwargs) -> Any:
             raise AirflowError(f"Airflow unreachable: {exc}") from exc
         if auth and resp.status_code == 401 and not retried:
             retried = True
+            audit_event["retry_count"] = 1
             continue
+        audit_event["status_code"] = str(resp.status_code)
+        audit_event["external_request_id"] = resp.headers.get("x-request-id")
         if resp.status_code >= 400:
             raise AirflowError(f"Airflow HTTP {resp.status_code}: {resp.text[:500]}")
-        return _parse_body(resp)
+        result = _parse_body(resp)
+        if isinstance(result, dict) and "is_paused" in result:
+            audit_event["response_summary_json"] = {"is_paused": result["is_paused"]}
+        return result
 
 
 def probe() -> dict[str, Any]:
@@ -247,6 +275,19 @@ def list_dag_runs(dag_id: str, *, limit: int = 50) -> list[dict[str, Any]]:
         params={"limit": limit, "order_by": _DAG_RUN_ORDER},
     )
     return list(data.get("dag_runs") or [])
+
+
+def get_dag(dag_id: str, *, missing_ok: bool = False) -> dict[str, Any] | None:
+    require_configured()
+    try:
+        return request(
+            "GET",
+            f"{_API_PREFIX}/dags/{quote(dag_id, safe='')}",
+        )
+    except AirflowError as exc:
+        if missing_ok and "Airflow HTTP 404" in str(exc):
+            return None
+        raise
 
 
 def get_dag_run(dag_id: str, run_id: str) -> dict[str, Any]:

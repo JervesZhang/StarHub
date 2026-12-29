@@ -179,6 +179,8 @@ async def require_user(
     if not settings.auth_enabled:
         name = _header_operator(request) or "anonymous"
         set_operator(name)
+        from app.audit_context import bind
+        bind(operator=name, operator_role="admin")
         return CurrentUser(username=name, display_name=name, role="admin")
     if creds is None or creds.scheme.lower() != "bearer":
         raise HTTPException(status_code=401, detail="not authenticated")
@@ -200,6 +202,8 @@ async def require_user(
 
     acting_as = approval_execution_actor()
     set_operator(acting_as or user.username)
+    from app.audit_context import bind
+    bind(operator=acting_as or user.username, operator_role=user.role)
     await submit_if_required(request, db, user)
     return user
 

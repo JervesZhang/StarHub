@@ -1,4 +1,5 @@
 from types import SimpleNamespace
+from unittest.mock import patch
 
 from app.main import _health_payload
 from app.services.ods_names import (
@@ -271,3 +272,507 @@ def test_jdbc_manual_extraction_route_is_removed():
             json={"partition_key": "2026122601"},
         )
     assert response.status_code == 404
+
+
+
+def test_release_task_enqueue_deduplicates_active_task():
+    from datetime import datetime
+
+    from sqlalchemy import create_engine
+    from sqlalchemy.orm import Session
+
+    from app.models import HubJob, HubReleaseTask
+    from app.services.dag_release_tasks import enqueue_task
+
+    engine = create_engine("sqlite:///:memory:")
+    HubReleaseTask.__table__.create(engine)
+    HubJob.__table__.create(engine)
+    db = Session(engine)
+    now = datetime(2026, 12, 29, 1, 0, 0)
+    db.add(
+        HubReleaseTask(
+            task_type="publish_job",
+            resource_type="job",
+            job_id="mysql_a.sales",
+            trace_id="",
+            request_id="",
+            operator="reviewer",
+            dedupe_key="publish_job:job:mysql_a.sales",
+            status="pending",
+            attempt_count=0,
+            max_attempts=10,
+            priority=100,
+            next_run_at=now,
+            created_at=now,
+            updated_at=now,
+        )
+    )
+    db.commit()
+    row, created = enqueue_task(
+        db,
+        task_type="publish_job",
+        job_id="mysql_a.sales",
+        payload={"job_id": "mysql_a.sales"},
+        operator="reviewer",
+    )
+    assert created is False
+    assert row.id == 1
+    assert db.query(HubReleaseTask).count() == 1
+    db.close()
+    engine.dispose()
+
+
+
+def test_publish_job_returns_async_acceptance_and_updates_release_state():
+    from datetime import datetime
+    from unittest.mock import patch
+
+    from sqlalchemy import create_engine
+    from sqlalchemy.orm import Session
+
+    from app.models import HubDag, HubDagPublishLog, HubJob, HubJobDag, HubReleaseTask
+    from app.services.approvals import approval_execution
+    from app.services.jobs import publish_job
+
+    engine = create_engine("sqlite:///:memory:")
+    for table in (HubJob.__table__, HubDag.__table__, HubJobDag.__table__, HubReleaseTask.__table__, HubDagPublishLog.__table__):
+        table.create(engine)
+    db = Session(engine)
+    now = datetime(2026, 12, 29, 1, 0, 0)
+    db.add(
+        HubJob(
+            job_id="mysql_a.sales",
+            job_name="mysql_a.sales",
+            ingest_type="cdc",
+            lifecycle="pending_approval",
+            enabled=0,
+            source_ref="mysql_a",
+            s3_source="landing",
+            schema_name="sales",
+            schedule_json={"frequency": "hourly", "run_at": "05", "retries_by_kind": {"schema_load": {"retries": 3, "retry_delay_sec": 60}, "binlog_load": {"retries": 3, "retry_delay_sec": 60}, "ods_load": {"retries": 3, "retry_delay_sec": 60}}},
+            payload_json={"tables": ["orders"], "skip_init_tables": []},
+            created_at=now,
+            updated_at=now,
+        )
+    )
+    db.commit()
+    def fake_replace_job_dags(db_session, job_id, specs, schedule, *, ingest_type=None):
+        rows = []
+        for spec in specs:
+            row = HubDag(
+                dag_id=spec["dag_id"],
+                job_id=job_id,
+                ingest_type=ingest_type or "cdc",
+                run_kind=spec["run_kind"],
+                template_name="cdc_schema_load" if spec["run_kind"] == "schema_load" else ("cdc_binlog_load" if spec["run_kind"] == "binlog_load" else "cdc_ods_load"),
+                template_version="v1",
+                schedule_json=schedule,
+                desired_schedule_json=schedule,
+                publish_status="pending",
+                created_at=now,
+                updated_at=now,
+            )
+            db_session.add(row)
+            db_session.add(
+                HubJobDag(
+                    job_id=job_id,
+                    dag_id=spec["dag_id"],
+                    relation_type="primary",
+                    required_for_enable=1,
+                    created_at=now,
+                    updated_at=now,
+                )
+            )
+            rows.append(row)
+        db_session.flush()
+        return rows
+
+    with (
+        approval_execution("reviewer"),
+        patch("app.services.jobs.catalog.create_schema"),
+        patch("app.services.jobs.dag_registry.replace_job_dags", side_effect=fake_replace_job_dags),
+    ):
+        result = publish_job(db, "mysql_a.sales")
+    assert result["accepted"] is True
+    assert result["action"] == "publish_job"
+    row = db.query(HubJob).one()
+    assert row.release_status == "pending_publish"
+    assert row.enabled == 1
+    assert row.last_release_task_id is not None
+    task = db.query(HubReleaseTask).one()
+    assert task.task_type == "publish_job"
+    assert db.query(HubDag).count() == 2
+    assert db.query(HubJobDag).count() == 2
+    db.close()
+    engine.dispose()
+
+
+
+def test_dag_release_worker_does_not_report_success_without_airflow(monkeypatch):
+    from datetime import datetime
+
+    from sqlalchemy import create_engine
+    from sqlalchemy.orm import Session
+
+    from app.models import HubDag, HubDagPublishLog, HubJob, HubJobDag, HubReleaseTask
+    from app.services import dag_release
+
+    engine = create_engine("sqlite:///:memory:")
+    for table in (HubJob.__table__, HubDag.__table__, HubJobDag.__table__, HubReleaseTask.__table__, HubDagPublishLog.__table__):
+        table.create(engine)
+    db = Session(engine)
+    now = datetime(2026, 12, 29, 1, 0, 0)
+    db.add(
+        HubJob(
+            job_id="mysql_a.sales",
+            job_name="mysql_a.sales",
+            ingest_type="cdc",
+            lifecycle="enabled",
+            enabled=1,
+            release_status="pending_publish",
+            source_ref="mysql_a",
+            s3_source="landing",
+            schema_name="sales",
+            schedule_json={"frequency": "hourly", "run_at": "05", "retries_by_kind": {"schema_load": {"retries": 3, "retry_delay_sec": 60}, "binlog_load": {"retries": 3, "retry_delay_sec": 60}, "ods_load": {"retries": 3, "retry_delay_sec": 60}}},
+            payload_json={"tables": ["orders"], "skip_init_tables": []},
+            created_at=now,
+            updated_at=now,
+        )
+    )
+    db.add(
+        HubDag(
+            dag_id="mysql_a.schema",
+            job_id="mysql_a.sales",
+            ingest_type="cdc",
+            run_kind="schema_load",
+            template_name="cdc_schema_load",
+            template_version="v1",
+            schedule_json={"frequency": "hourly", "run_at": "05", "retries_by_kind": {"schema_load": {"retries": 3, "retry_delay_sec": 60}}},
+            desired_schedule_json={"frequency": "hourly", "run_at": "05", "retries_by_kind": {"schema_load": {"retries": 3, "retry_delay_sec": 60}}},
+            publish_status="pending",
+            created_at=now,
+            updated_at=now,
+        )
+    )
+    db.add(
+        HubReleaseTask(
+            task_type="publish_job",
+            resource_type="job",
+            job_id="mysql_a.sales",
+            trace_id="",
+            request_id="",
+            operator="reviewer",
+            dedupe_key="publish_job:job:mysql_a.sales",
+            status="running",
+            attempt_count=1,
+            max_attempts=10,
+            priority=100,
+            next_run_at=now,
+            started_at=now,
+            created_at=now,
+            updated_at=now,
+        )
+    )
+    db.commit()
+    job = db.query(HubJob).one()
+    job.last_release_task_id = 1
+    db.add(HubJobDag(job_id=job.job_id, dag_id="mysql_a.schema", required_for_enable=1, created_at=now, updated_at=now))
+    db.commit()
+    monkeypatch.setattr("app.services.dag_release.airflow_client.configured", lambda: False)
+    monkeypatch.setattr(
+        "app.services.dag_release.upload_config",
+        lambda **kwargs: {
+            "bucket": "bucket",
+            "version_key": "starhub/dags/configs/dev/versions/mysql_a.schema/00000001.json",
+            "current_key": "starhub/dags/configs/dev/current/mysql_a.schema.json",
+            "version_etag": "etag-v",
+            "current_etag": "etag-c",
+            "sha256": "abc",
+            "size": 123,
+        },
+    )
+    import pytest
+    from app.exceptions import DependencyNotConfigured
+    with pytest.raises(DependencyNotConfigured):
+        dag_release.process_task(db, 1)
+    db.commit()
+    assert db.query(HubReleaseTask).one().status == "failed"
+    assert db.query(HubJob).one().actual_enabled == 0
+    assert db.query(HubDag).one().config_version == 0
+    assert db.query(HubDagPublishLog).count() == 0
+    db.close()
+    engine.dispose()
+
+
+
+def test_release_task_routes_and_job_filters():
+    from app.routers import starhub
+
+    db = object()
+    captured: dict[str, object] = {}
+
+    def fake_list_jobs(*args, **kwargs):
+        captured.update(kwargs)
+        return []
+
+    with (
+        patch.object(starhub.jobs, "list_jobs", side_effect=fake_list_jobs),
+        patch.object(starhub.dag_release_tasks, "list_tasks", return_value={"count": 1, "items": [{"id": 7}]}) as list_tasks,
+        patch.object(starhub.dag_release_tasks, "get_task", return_value=SimpleNamespace(id=7, task_type="publish_job", status="pending")),
+        patch.object(starhub.dag_release_tasks, "task_out", return_value={"id": 7, "status": "pending"}),
+    ):
+        response = starhub.list_jobs(
+            release_status="pending_publish",
+            airflow_ready=True,
+            actual_enabled=False,
+            has_release_error=False,
+            db=db,
+        )
+        assert response == {"count": 0, "items": []}
+        assert captured["release_status"] == "pending_publish"
+        assert captured["airflow_ready"] is True
+        assert captured["actual_enabled"] is False
+        assert captured["has_release_error"] is False
+
+        tasks = starhub.list_release_tasks(job_id="mysql_a.sales", db=db)
+        assert tasks["count"] == 1
+        list_tasks.assert_called_once()
+
+        detail = starhub.get_release_task(7, db=db)
+        assert detail["id"] == 7
+
+
+
+def test_dag_release_worker_waits_for_airflow_parse_before_activate(monkeypatch):
+    from datetime import datetime
+
+    from sqlalchemy import create_engine
+    from sqlalchemy.orm import Session
+
+    from app.models import HubDag, HubDagPublishLog, HubJob, HubJobDag, HubReleaseTask
+    from app.services import dag_release
+
+    engine = create_engine("sqlite:///:memory:")
+    for table in (
+        HubJob.__table__,
+        HubDag.__table__,
+        HubJobDag.__table__,
+        HubReleaseTask.__table__,
+        HubDagPublishLog.__table__,
+    ):
+        table.create(engine)
+    db = Session(engine)
+    now = datetime(2026, 12, 29, 1, 0, 0)
+    db.add(
+        HubJob(
+            job_id="mysql_a.sales",
+            job_name="mysql_a.sales",
+            ingest_type="cdc",
+            lifecycle="enabled",
+            enabled=1,
+            release_status="pending_publish",
+            source_ref="mysql_a",
+            s3_source="landing",
+            schema_name="sales",
+            schedule_json={"frequency": "hourly", "run_at": "05", "retries_by_kind": {"schema_load": {"retries": 3, "retry_delay_sec": 60}, "binlog_load": {"retries": 3, "retry_delay_sec": 60}, "ods_load": {"retries": 3, "retry_delay_sec": 60}}},
+            payload_json={"tables": ["orders"], "skip_init_tables": []},
+            created_at=now,
+            updated_at=now,
+        )
+    )
+    db.add(
+        HubDag(
+            dag_id="mysql_a.schema",
+            job_id="mysql_a.sales",
+            ingest_type="cdc",
+            run_kind="schema_load",
+            template_name="cdc_schema_load",
+            template_version="v1",
+            schedule_json={"frequency": "hourly", "run_at": "05", "retries_by_kind": {"schema_load": {"retries": 3, "retry_delay_sec": 60}}},
+            desired_schedule_json={"frequency": "hourly", "run_at": "05", "retries_by_kind": {"schema_load": {"retries": 3, "retry_delay_sec": 60}}},
+            publish_status="pending",
+            created_at=now,
+            updated_at=now,
+        )
+    )
+    db.add(
+        HubReleaseTask(
+            task_type="publish_job",
+            resource_type="job",
+            job_id="mysql_a.sales",
+            trace_id="",
+            request_id="",
+            operator="reviewer",
+            dedupe_key="publish_job:job:mysql_a.sales",
+            status="running",
+            attempt_count=1,
+            max_attempts=10,
+            priority=100,
+            next_run_at=now,
+            started_at=now,
+            created_at=now,
+            updated_at=now,
+        )
+    )
+    db.commit()
+    job = db.query(HubJob).one()
+    job.last_release_task_id = 1
+    db.add(HubJobDag(job_id=job.job_id, dag_id="mysql_a.schema", required_for_enable=1, created_at=now, updated_at=now))
+    db.commit()
+
+    monkeypatch.setattr("app.services.dag_release.airflow_client.configured", lambda: True)
+    monkeypatch.setattr(
+        "app.services.dag_release.upload_config",
+        lambda **kwargs: {
+            "bucket": "bucket",
+            "version_key": "starhub/dags/configs/dev/versions/mysql_a.schema/00000001.json",
+            "current_key": "starhub/dags/configs/dev/current/mysql_a.schema.json",
+            "version_etag": "etag-v",
+            "current_etag": "etag-c",
+            "sha256": "abc",
+            "size": 123,
+        },
+    )
+    seen = {"n": 0}
+
+    def fake_get_dag(dag_id: str, *, missing_ok: bool = False):
+        seen["n"] += 1
+        if seen["n"] == 1:
+            return None
+        return {"dag_id": dag_id, "is_paused": True, "timetable_summary": "5 * * * *", "is_active": True, "tags": [{"name": "starhub_publish_version:1"}]}
+
+    paused_calls: list[tuple[str, bool]] = []
+
+    def fake_set_paused(dag_id: str, paused: bool):
+        paused_calls.append((dag_id, paused))
+        return {"dag_id": dag_id, "is_paused": paused}
+
+    monkeypatch.setattr("app.services.dag_release.airflow_client.get_dag", fake_get_dag)
+    monkeypatch.setattr("app.services.dag_release.airflow_client.set_paused", fake_set_paused)
+    monkeypatch.setattr("app.services.dag_release.time.sleep", lambda _: None)
+    monkeypatch.setattr("app.services.dag_release.get_settings", lambda: SimpleNamespace(airflow_dag_parse_timeout_sec=5, airflow_dag_sync_interval_sec=1))
+
+    payload = dag_release.process_task(db, 1)
+    assert payload["status"] == "succeeded"
+    assert paused_calls == [("mysql_a.schema", False)]
+    row = db.query(HubJob).one()
+    assert row.release_status == "active"
+    assert row.airflow_ready == 1
+    dag = db.query(HubDag).one()
+    assert dag.publish_status == "active"
+    assert dag.airflow_seen == 1
+    assert dag.actual_paused == 0
+    assert dag.actual_schedule_json["cron"] == "5 * * * *"
+    db.close()
+    engine.dispose()
+
+
+
+def test_dag_release_worker_marks_parse_failed_on_timeout(monkeypatch):
+    from datetime import datetime
+
+    import pytest
+    from sqlalchemy import create_engine
+    from sqlalchemy.orm import Session
+
+    from app.models import HubDag, HubDagPublishLog, HubJob, HubJobDag, HubReleaseTask
+    from app.services import dag_release
+
+    engine = create_engine("sqlite:///:memory:")
+    for table in (
+        HubJob.__table__,
+        HubDag.__table__,
+        HubJobDag.__table__,
+        HubReleaseTask.__table__,
+        HubDagPublishLog.__table__,
+    ):
+        table.create(engine)
+    db = Session(engine)
+    now = datetime(2026, 12, 29, 1, 0, 0)
+    db.add(
+        HubJob(
+            job_id="mysql_a.sales",
+            job_name="mysql_a.sales",
+            ingest_type="cdc",
+            lifecycle="enabled",
+            enabled=1,
+            release_status="pending_publish",
+            source_ref="mysql_a",
+            s3_source="landing",
+            schema_name="sales",
+            schedule_json={"frequency": "hourly", "run_at": "05", "retries_by_kind": {"schema_load": {"retries": 3, "retry_delay_sec": 60}, "binlog_load": {"retries": 3, "retry_delay_sec": 60}, "ods_load": {"retries": 3, "retry_delay_sec": 60}}},
+            payload_json={"tables": ["orders"], "skip_init_tables": []},
+            created_at=now,
+            updated_at=now,
+        )
+    )
+    db.add(
+        HubDag(
+            dag_id="mysql_a.schema",
+            job_id="mysql_a.sales",
+            ingest_type="cdc",
+            run_kind="schema_load",
+            template_name="cdc_schema_load",
+            template_version="v1",
+            schedule_json={"frequency": "hourly", "run_at": "05", "retries_by_kind": {"schema_load": {"retries": 3, "retry_delay_sec": 60}}},
+            desired_schedule_json={"frequency": "hourly", "run_at": "05", "retries_by_kind": {"schema_load": {"retries": 3, "retry_delay_sec": 60}}},
+            publish_status="pending",
+            created_at=now,
+            updated_at=now,
+        )
+    )
+    db.add(
+        HubReleaseTask(
+            task_type="publish_job",
+            resource_type="job",
+            job_id="mysql_a.sales",
+            trace_id="",
+            request_id="",
+            operator="reviewer",
+            dedupe_key="publish_job:job:mysql_a.sales",
+            status="running",
+            attempt_count=10,
+            max_attempts=10,
+            priority=100,
+            next_run_at=now,
+            started_at=now,
+            created_at=now,
+            updated_at=now,
+        )
+    )
+    db.commit()
+    job = db.query(HubJob).one()
+    job.last_release_task_id = 1
+    db.add(HubJobDag(job_id=job.job_id, dag_id="mysql_a.schema", required_for_enable=1, created_at=now, updated_at=now))
+    db.commit()
+
+    monkeypatch.setattr("app.services.dag_release.airflow_client.configured", lambda: True)
+    monkeypatch.setattr(
+        "app.services.dag_release.upload_config",
+        lambda **kwargs: {
+            "bucket": "bucket",
+            "version_key": "starhub/dags/configs/dev/versions/mysql_a.schema/00000001.json",
+            "current_key": "starhub/dags/configs/dev/current/mysql_a.schema.json",
+            "version_etag": "etag-v",
+            "current_etag": "etag-c",
+            "sha256": "abc",
+            "size": 123,
+        },
+    )
+    monkeypatch.setattr("app.services.dag_release.airflow_client.get_dag", lambda dag_id, *, missing_ok=False: None)
+    monkeypatch.setattr("app.services.dag_release.time.sleep", lambda _: None)
+
+    timeline = iter([0.0, 10.0])
+    monkeypatch.setattr("app.services.dag_release.time.monotonic", lambda: next(timeline))
+    monkeypatch.setattr("app.services.dag_release.get_settings", lambda: SimpleNamespace(airflow_dag_parse_timeout_sec=5, airflow_dag_sync_interval_sec=1))
+
+    with pytest.raises(dag_release.DagParseTimeout):
+        dag_release.process_task(db, 1)
+    row = db.query(HubJob).one()
+    assert row.release_status == "parse_failed"
+    dag = db.query(HubDag).one()
+    assert dag.publish_status == "parse_failed"
+    task = db.query(HubReleaseTask).one()
+    assert task.status == "failed"
+    db.close()
+    engine.dispose()

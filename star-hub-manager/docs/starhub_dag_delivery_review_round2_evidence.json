@@ -1,0 +1,104 @@
+{
+  "recorded_at_utc": "2026-12-29T09:53:43.303636+00:00",
+  "scope": "LOCAL_SECOND_REVIEW_NO_VENDOR_WRITES",
+  "delivery_status": "BLOCKED",
+  "assertion_meaning": "PASS means an observed defect was reproduced",
+  "confirmed_findings": 5,
+  "network_attempts": 0,
+  "reproductions": {
+    "overlapping_retry": {
+      "outer_error": {
+        "code": "StorageError",
+        "message": "PreconditionFailed"
+      },
+      "newer_successful_commit": "101",
+      "latest_partition": "2026122908",
+      "latest_receipt_commit": "100",
+      "latest_matches_completed_lease": false,
+      "remote_submissions": 2
+    },
+    "running_wrong_cron": {
+      "error": "DagScheduleMismatch",
+      "message": "DAG dag1 version 2 schedule mismatch: expected='5 * * * *', observed='55 * * * *'; resume blocked",
+      "task_status": "retry_wait",
+      "job_status": "sync_failed",
+      "job_actual_enabled": 1,
+      "airflow_paused": false,
+      "pause_calls": [],
+      "uploaded_enabled": true
+    },
+    "historical_missing_evidence": [
+      {
+        "missing": "completion_receipt_key",
+        "error": "KeyError",
+        "message": "'receipt_key'",
+        "zero_writes": true
+      },
+      {
+        "missing": "artifact",
+        "error": "StorageError",
+        "message": "NoSuchKey",
+        "zero_writes": true
+      }
+    ],
+    "cron_sync_normalization": {
+      "task_status": "succeeded",
+      "before_sync": "active",
+      "after_sync": "sync_failed",
+      "error_code": "ScheduleDrift",
+      "observed_cron": "5  * * * *",
+      "expected_cron": "5 * * * *"
+    },
+    "monthly_short_months": {
+      "airflow_version": "3.1.8",
+      "accepted_cron": "0 1 31 * *",
+      "cases": [
+        {
+          "airflow_start": "2026-01-30 17:00:00+00:00",
+          "airflow_end": "2026-03-30 17:00:00+00:00",
+          "business_interval": {
+            "start": "2025-12-31T16:00:00+00:00",
+            "end": "2026-01-31T16:00:00+00:00",
+            "partition_key": "202601",
+            "timezone": "Asia/Singapore"
+          }
+        },
+        {
+          "airflow_start": "2026-03-30 17:00:00+00:00",
+          "airflow_end": "2026-05-30 17:00:00+00:00",
+          "business_interval": {
+            "start": "2026-02-28T16:00:00+00:00",
+            "end": "2026-03-31T16:00:00+00:00",
+            "partition_key": "202603",
+            "timezone": "Asia/Singapore"
+          }
+        },
+        {
+          "airflow_start": "2026-05-30 17:00:00+00:00",
+          "airflow_end": "2026-07-30 17:00:00+00:00",
+          "business_interval": {
+            "start": "2026-04-30T16:00:00+00:00",
+            "end": "2026-05-31T16:00:00+00:00",
+            "partition_key": "202605",
+            "timezone": "Asia/Singapore"
+          }
+        }
+      ],
+      "missing_months": [
+        "202602",
+        "202604",
+        "202606"
+      ]
+    }
+  },
+  "source_sha256": {
+    "templates/airflow/starhub_runtime/execution.py": "06f4eaa3f141aae5f536729384249ec388f991a2901fa3a5a0b2935dcd2b0db7",
+    "templates/airflow/starhub_runtime/contracts.py": "35944e5522576d4939134e7e01f77eff59af331c4236a07813370bfd9b136117",
+    "star-hub-manager/app/services/dag_release.py": "6778ad0a6825237d00ca4592f0b90293df77912194f7e9c0c6f206d69b5a2ed8",
+    "star-hub-manager/app/services/dag_config_renderer.py": "d28ddcd49f4353002271ce3d8ae21db938e5b23ce51d9e4038b9e5ec97c0303e",
+    "star-hub-manager/app/services/dag_status_sync.py": "d0d308934c4ca813463cad046338db0a9cbf415a5a507718554764f669bb9bc0",
+    ".github/workflows/starhub-code-release.yml": "b06b2341666e2e18d06bd35291c395205466ecec5109d34f86618622b6c0a105",
+    "star-hub-front/src/utils/release.ts": "67ce3182577f7b3bee25a24cc244ddec922b8df4a4e280fcee2d3c40012fc53f",
+    "star-hub-front/src/components/JobReleaseStatus.vue": "bb4856d185a87eca085d4ff6616edc68050467ee5d0237360e4354932a4e474a"
+  }
+}

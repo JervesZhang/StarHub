@@ -68,6 +68,11 @@ import type {
   WarehouseJobTable,
   JobOdsTarget,
   JobSchedule,
+  ReleaseAccepted,
+  ReleaseTask,
+  AuditPage,
+  DagPublication,
+  UnifiedAuditRow,
 } from '@/api/types'
 import type {
   AlertQuery,
@@ -228,8 +233,9 @@ export async function cancelOnboardTask(
   return withOperatorDisplay(data)
 }
 
-export async function disableTask(inst: string, schema: string): Promise<void> {
-  await http.delete(`/api/v1/instances/${seg(inst)}/schemas/${seg(schema)}`)
+export async function disableTask(inst: string, schema: string): Promise<ReleaseAccepted> {
+  const { data } = await http.delete<ReleaseAccepted>(`/api/v1/instances/${seg(inst)}/schemas/${seg(schema)}`)
+  return data
 }
 
 export async function enableTask(
@@ -1034,6 +1040,10 @@ export async function getJobs(query?: JobQuery): Promise<Job[]> {
       ingest_type: query?.ingest_type || undefined,
       source_ref: query?.source_ref || undefined,
       run_status: query?.run_status || undefined,
+      release_status: query?.release_status,
+      airflow_ready: query?.airflow_ready,
+      actual_enabled: query?.actual_enabled,
+      has_release_error: query?.has_release_error,
       missing_done: query?.missing_done || undefined,
       limit: query?.limit,
       offset: query?.offset,
@@ -1057,15 +1067,16 @@ export async function updateJob(jobId: string, body: Record<string, unknown>): P
   return data
 }
 
-export async function disableJob(jobId: string): Promise<void> {
-  await http.post(`/api/v1/jobs/${seg(jobId)}/disable`)
+export async function disableJob(jobId: string): Promise<ReleaseAccepted> {
+  const { data } = await http.post<ReleaseAccepted>(`/api/v1/jobs/${seg(jobId)}/disable`)
+  return data
 }
 
 export async function enableJob(
   jobId: string,
   body?: { tables?: string[]; skip_init_tables?: string[]; source_connector_mode?: string; ods_targets?: unknown },
-): Promise<Job> {
-  const { data } = await http.post<Job>(`/api/v1/jobs/${seg(jobId)}/enable`, body ?? {})
+): Promise<ReleaseAccepted> {
+  const { data } = await http.post<ReleaseAccepted>(`/api/v1/jobs/${seg(jobId)}/enable`, body ?? {})
   return data
 }
 
@@ -1097,9 +1108,24 @@ export async function updateJobOdsTarget(jobId: string, body: Partial<JobOdsTarg
 
 export async function updateJobSchedule(
   jobId: string,
-  body: { run_at?: string; retries_by_kind?: JobSchedule['retries_by_kind'] },
-): Promise<Job> {
-  const { data } = await http.put<Job>(`/api/v1/jobs/${seg(jobId)}/schedule`, body)
+  body: { run_at?: string; month_day_mode?: JobSchedule['month_day_mode']; retries_by_kind?: JobSchedule['retries_by_kind'] },
+): Promise<ReleaseAccepted> {
+  const { data } = await http.put<ReleaseAccepted>(`/api/v1/jobs/${seg(jobId)}/schedule`, body)
+  return data
+}
+
+export async function getJobReleaseTasks(jobId: string): Promise<AuditPage<ReleaseTask>> {
+  const { data } = await http.get<AuditPage<ReleaseTask>>(`/api/v1/jobs/${seg(jobId)}/release-tasks`)
+  return data
+}
+
+export async function getDagPublications(dagId: string, offset = 0): Promise<AuditPage<DagPublication>> {
+  const { data } = await http.get<AuditPage<DagPublication>>(`/api/v1/dags/${seg(dagId)}/publish-history`, { params: { limit: 20, offset } })
+  return data
+}
+
+export async function getUnifiedAudit(kind: 'api' | 'component-calls', params: Record<string, unknown>): Promise<AuditPage<UnifiedAuditRow>> {
+  const { data } = await http.get<AuditPage<UnifiedAuditRow>>(`/api/v1/audit/${kind}`, { params })
   return data
 }
 

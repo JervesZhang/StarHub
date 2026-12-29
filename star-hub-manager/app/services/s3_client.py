@@ -8,6 +8,7 @@ from typing import Any
 
 from app.exceptions import DependencyNotConfigured, S3Error
 from app.models import HubS3Source
+from app.services.audit import aws_response, component_call
 
 LOG = logging.getLogger("star-hub-manager.s3")
 
@@ -32,10 +33,13 @@ def client_for(source: HubS3Source):
     elif source.auth_mode == "iam_role":
         if source.role_arn:
             sts = boto3.client("sts", region_name=source.region)
-            assumed = sts.assume_role(
-                RoleArn=source.role_arn,
-                RoleSessionName=f"starhub-{source.name}"[:64],
-            )
+            with component_call("sts", "assume_role", source.role_arn) as event:
+                assumed = sts.assume_role(
+                    RoleArn=source.role_arn,
+                    RoleSessionName=f"starhub-{source.name}"[:64],
+                )
+                aws_response(event, assumed)
+                event["component_detail_json"].update(region=source.region, role_arn=source.role_arn)
             creds = assumed["Credentials"]
             kwargs["aws_access_key_id"] = creds["AccessKeyId"]
             kwargs["aws_secret_access_key"] = creds["SecretAccessKey"]
@@ -45,16 +49,27 @@ def client_for(source: HubS3Source):
     return boto3.client("s3", **kwargs)
 
 
+def _request(source: HubS3Source, action: str, *, key: str = "", **kwargs):
+    """One audit record for each SDK operation, including SDK retries."""
+    summary = {"bucket": source.bucket, "key": key}
+    with component_call("s3", action, f"s3://{source.bucket}/{key}",
+                        instance=source.name, summary=summary) as event:
+        event["component_detail_json"].update(
+            region=source.region, auth_mode=source.auth_mode,
+            role_arn=source.role_arn or None, expected_bucket_owner=source.expected_bucket_owner,
+        )
+        extra = {"ExpectedBucketOwner": source.expected_bucket_owner} if source.expected_bucket_owner else {}
+        response = getattr(client_for(source), action)(Bucket=source.bucket, **extra, **kwargs)
+        aws_response(event, response)
+        return response
+
+
 def probe_source(source: HubS3Source) -> dict[str, Any]:
     """只读 Head/List 探测，不回传 secret。"""
     _, BotoCoreError, ClientError = _boto3()
     try:
-        cli = client_for(source)
-        extra = {}
-        if source.expected_bucket_owner:
-            extra["ExpectedBucketOwner"] = source.expected_bucket_owner
-        cli.head_bucket(Bucket=source.bucket, **extra)
-        cli.list_objects_v2(Bucket=source.bucket, MaxKeys=1, **extra)
+        _request(source, "head_bucket")
+        _request(source, "list_objects_v2", MaxKeys=1)
     except (BotoCoreError, ClientError, Exception) as exc:
         raise S3Error(f"S3 probe failed: {exc}") from exc
     return {"ok": True, "bucket": source.bucket, "region": source.region}
@@ -63,12 +78,8 @@ def probe_source(source: HubS3Source) -> dict[str, Any]:
 def get_json(source: HubS3Source, key: str) -> tuple[dict[str, Any] | None, str | None]:
     """读取 JSON 对象。不存在返回 (None, None)。"""
     _, BotoCoreError, ClientError = _boto3()
-    cli = client_for(source)
-    extra = {}
-    if source.expected_bucket_owner:
-        extra["ExpectedBucketOwner"] = source.expected_bucket_owner
     try:
-        resp = cli.get_object(Bucket=source.bucket, Key=key, **extra)
+        resp = _request(source, "get_object", key=key, Key=key)
     except ClientError as exc:
         code = str(exc.response.get("Error", {}).get("Code", ""))
         if code in ("404", "NoSuchKey", "NotFound"):
@@ -76,7 +87,11 @@ def get_json(source: HubS3Source, key: str) -> tuple[dict[str, Any] | None, str 
         raise S3Error(f"S3 get failed: {exc}") from exc
     except BotoCoreError as exc:
         raise S3Error(f"S3 get failed: {exc}") from exc
-    body = resp["Body"].read()
+    stream = resp["Body"]
+    try:
+        body = stream.read()
+    finally:
+        stream.close()
     etag = (resp.get("ETag") or "").strip('"')
     try:
         payload = json.loads(body.decode("utf-8"))
@@ -89,17 +104,14 @@ def get_json(source: HubS3Source, key: str) -> tuple[dict[str, Any] | None, str 
 
 def put_json(source: HubS3Source, key: str, payload: dict[str, Any]) -> str:
     _, BotoCoreError, ClientError = _boto3()
-    cli = client_for(source)
     extra: dict[str, Any] = {}
-    if source.expected_bucket_owner:
-        extra["ExpectedBucketOwner"] = source.expected_bucket_owner
     if source.kms_key_arn:
         extra["ServerSideEncryption"] = "aws:kms"
         extra["SSEKMSKeyId"] = source.kms_key_arn
     body = json.dumps(payload, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
     try:
-        resp = cli.put_object(
-            Bucket=source.bucket,
+        resp = _request(
+            source, "put_object", key=key,
             Key=key,
             Body=body,
             ContentType="application/json",
@@ -116,18 +128,21 @@ def put_bytes(
     body: bytes,
     *,
     content_type: str = "application/octet-stream",
+    if_none_match: str | None = None,
+    if_match: str | None = None,
 ) -> str:
     _, BotoCoreError, ClientError = _boto3()
-    cli = client_for(source)
     extra: dict[str, Any] = {}
-    if source.expected_bucket_owner:
-        extra["ExpectedBucketOwner"] = source.expected_bucket_owner
+    if if_none_match is not None:
+        extra["IfNoneMatch"] = if_none_match
+    if if_match is not None:
+        extra["IfMatch"] = if_match
     if source.kms_key_arn:
         extra["ServerSideEncryption"] = "aws:kms"
         extra["SSEKMSKeyId"] = source.kms_key_arn
     try:
-        resp = cli.put_object(
-            Bucket=source.bucket,
+        resp = _request(
+            source, "put_object", key=key,
             Key=key,
             Body=body,
             ContentType=content_type,
@@ -140,14 +155,8 @@ def put_bytes(
 
 def list_keys(source: HubS3Source, prefix: str, *, max_keys: int = 1000) -> list[dict[str, Any]]:
     _, BotoCoreError, ClientError = _boto3()
-    cli = client_for(source)
-    extra = {}
-    if source.expected_bucket_owner:
-        extra["ExpectedBucketOwner"] = source.expected_bucket_owner
     try:
-        resp = cli.list_objects_v2(
-            Bucket=source.bucket, Prefix=prefix, MaxKeys=max_keys, **extra
-        )
+        resp = _request(source, "list_objects_v2", key=prefix, Prefix=prefix, MaxKeys=max_keys)
     except (BotoCoreError, ClientError) as exc:
         raise S3Error(f"S3 list failed: {exc}") from exc
     return list(resp.get("Contents") or [])

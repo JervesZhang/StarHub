@@ -17,12 +17,17 @@ from app.models import (
     HubDag,
     HubDoneObservation,
     HubJob,
+    HubJobDag,
     HubJobSchemaHistory,
     HubJobSchemaLatest,
+    HubReleaseTask,
 )
 from app.schemas import CdcTableSelection, SchemaCreate, SchemaEnable
 from app.serialize import dt_iso
 from app.services import catalog, dag_registry, ods_names
+from app.services import dag_release_tasks
+from app.services.dag_relations import job_dags
+from app.services.dag_config_renderer import schedule_to_cron, retry_for
 from app.services.jdbc_sources import get_source as get_jdbc_source
 from app.services.jdbc_sources import require_remote_region
 from app.services.s3_sources import resolve_unique_source
@@ -52,10 +57,17 @@ def _schedule(body: dict[str, Any], *, ingest_type: str) -> dict[str, Any]:
         or (body.get("schedule") or {}).get("retries_by_kind")
         or _default_retries(ingest_type)
     )
+    if freq not in ("hourly", "daily", "weekly", "monthly"):
+        raise ValueError("unsupported frequency")
     fmt = {"hourly": "yyyyMMddHH", "daily": "yyyyMMdd", "weekly": "yyyyMMdd", "monthly": "yyyyMM"}[freq]
+    month_day_mode = body.get("month_day_mode", (body.get("schedule") or {}).get("month_day_mode", "day"))
+    schedule_to_cron({"frequency": freq, "run_at": run_at, "month_day_mode": month_day_mode})
+    for kind in ods_names.job_run_kinds(ingest_type):
+        retry_for(kind, {"retries_by_kind": retries})
     return {
         "frequency": freq,
         "run_at": run_at,
+        **({"month_day_mode": month_day_mode} if freq == "monthly" else {}),
         "partition_key_fmt": fmt,
         "retries_by_kind": retries,
     }
@@ -115,7 +127,7 @@ def _latest_kind_status(db: Session, job_id: str, kinds: tuple[str, ...]) -> str
     """按已登记 DAG 最近一次运行汇总状态。"""
     from app.services.airflow_client import configured, list_dag_runs
 
-    rows = db.scalars(select(HubDag).where(HubDag.job_id == job_id, HubDag.run_kind.in_(kinds))).all()
+    rows = [dag for dag in job_dags(db, job_id) if dag.run_kind in kinds]
     if not rows or not configured():
         return "未开始"
     rank = {"未开始": 0, "成功": 1, "运行中": 2, "失败": 3}
@@ -157,6 +169,48 @@ def _overview_for(db: Session | None, row: HubJob) -> dict[str, Any]:
     return overview
 
 
+def _release_summary(db: Session | None, row: HubJob) -> dict[str, Any]:
+    error = None
+    if row.release_error_code or row.release_error_message:
+        error = {
+            "code": row.release_error_code,
+            "message": row.release_error_message,
+        }
+    summary: dict[str, Any] = {
+        "release_status": row.release_status,
+        "airflow_ready": bool(row.airflow_ready),
+        "actual_enabled": bool(row.actual_enabled),
+        "release_task_id": row.last_release_task_id,
+        "last_release_requested_at": dt_iso(row.last_release_requested_at),
+        "last_released_at": dt_iso(row.last_released_at),
+        "last_synced_at": dt_iso(row.last_synced_at),
+        "last_release_error": error,
+    }
+    if db is not None:
+        total = int(db.scalar(select(func.count()).select_from(HubJobDag).where(HubJobDag.job_id == row.job_id)) or 0)
+        required = int(db.scalar(select(func.count()).select_from(HubJobDag).where(HubJobDag.job_id == row.job_id, HubJobDag.required_for_enable == 1)) or 0)
+        active = int(
+            db.scalar(
+                select(func.count())
+                .select_from(HubDag)
+                .join(HubJobDag, HubJobDag.dag_id == HubDag.dag_id)
+                .where(
+                    HubJobDag.job_id == row.job_id,
+                    HubDag.publish_status == "active",
+                )
+            )
+            or 0
+        )
+        summary.update(
+            {
+                "dag_count": total,
+                "required_dag_count": required,
+                "active_dag_count": active,
+            }
+        )
+    return summary
+
+
 def _fixed_ods_target(body_target: dict[str, Any] | None, table: str, schedule: dict[str, Any], ingest_type: str) -> dict[str, Any]:
     settings = get_settings()
     target = dict(body_target or {})
@@ -179,6 +233,14 @@ def job_out(row: HubJob, db: Session | None = None) -> dict[str, Any]:
         "source_type": row.source_type,
         "lifecycle": row.lifecycle,
         "enabled": bool(row.enabled),
+        "release_status": row.release_status,
+        "airflow_ready": bool(row.airflow_ready),
+        "actual_enabled": bool(row.actual_enabled),
+        "release_task_id": row.last_release_task_id,
+        "last_release_requested_at": dt_iso(row.last_release_requested_at),
+        "last_released_at": dt_iso(row.last_released_at),
+        "last_synced_at": dt_iso(row.last_synced_at),
+        "last_release_error": None,
         "source_ref": row.source_ref,
         "source_region": row.source_ref if row.ingest_type == "jdbc" else None,
         "instance": row.source_ref if row.ingest_type == "cdc" else None,
@@ -211,6 +273,15 @@ def job_out(row: HubJob, db: Session | None = None) -> dict[str, Any]:
         )
         latest = db.scalar(select(HubJobSchemaLatest).where(HubJobSchemaLatest.job_id == row.job_id))
         payload["registered_schema"] = list(latest.columns_json or []) if latest is not None else []
+    release_summary = _release_summary(db, row)
+    payload["release_status"] = release_summary["release_status"]
+    payload["airflow_ready"] = release_summary["airflow_ready"]
+    payload["actual_enabled"] = release_summary["actual_enabled"]
+    payload["release_task_id"] = release_summary["release_task_id"]
+    payload["last_release_requested_at"] = release_summary["last_release_requested_at"]
+    payload["last_released_at"] = release_summary["last_released_at"]
+    payload["last_synced_at"] = release_summary["last_synced_at"]
+    payload["last_release_error"] = release_summary["last_release_error"]
     return payload
 
 
@@ -251,7 +322,10 @@ def _cdc_schema_to_job(sch: CdcSchema) -> dict[str, Any]:
         "created_at": dt_iso(sch.created_at),
         "updated_at": dt_iso(sch.updated_at),
         "object": jid,
-        "run_status": "running" if sch.enabled else "disabled",
+        "run_status": "registered" if sch.enabled else "disabled",
+        "release_status": "pending_publish" if sch.enabled else "disabled",
+        "airflow_ready": False, "actual_enabled": False, "release_task_id": None,
+        "last_release_error": None,
         "last_done_status": None,
         "ods_count": None,
         "overview": _overview(),
@@ -279,11 +353,19 @@ def _run_status(row: HubJob) -> str:
         return "pending_approval"
     if row.lifecycle == "rejected":
         return "rejected"
+    if not row.enabled and row.release_status in ("disabled", "disable_pending"):
+        return "disabled"
+    if row.release_status in ("pending_publish", "publishing", "published", "partially_active"):
+        return "publishing"
+    if row.release_status == "parse_failed":
+        return "parse_failed"
+    if row.release_status == "sync_failed":
+        return "sync_failed"
+    if row.release_status == "active":
+        return "running"
     if not row.enabled:
         return "disabled"
-    if row.ingest_type == "api":
-        return "registered"
-    return "running"
+    return "registered"
 
 
 def get_job(db: Session, job_id: str) -> HubJob:
@@ -293,11 +375,29 @@ def get_job(db: Session, job_id: str) -> HubJob:
     return row
 
 
+def _lock_job_for_release(db: Session, job: HubJob) -> None:
+    if isinstance(job, HubJob):
+        # Re-read desired fields after acquiring the row lock; do not use a stale
+        # pre-enqueue snapshot when two API requests arrive together.
+        db.refresh(job, with_for_update=True)
+
+
 def job_detail(db: Session, job_id: str) -> dict[str, Any]:
     """详情优先读 hub_job；仅 CDC 实例 API 创建的库回退映射为 Job。"""
     row = db.scalar(select(HubJob).where(HubJob.job_id == job_id, not_deleted(HubJob)))
     if is_alive(row):
-        return job_out(row, db)
+        payload = job_out(row, db)
+        release_summary = _release_summary(db, row)
+        payload["dag_count"] = release_summary.get("dag_count", 0)
+        payload["required_dag_count"] = release_summary.get("required_dag_count", 0)
+        payload["active_dag_count"] = release_summary.get("active_dag_count", 0)
+        payload["release_summary"] = {
+            key: value
+            for key, value in release_summary.items()
+            if key not in ("dag_count", "required_dag_count", "active_dag_count")
+        }
+        payload["dags"] = dag_registry.list_dags(db, row.job_id)
+        return payload
     mapped = _mapped_cdc_job(db, job_id)
     if mapped is None:
         raise KeyError(f"job not found: {job_id}")
@@ -320,6 +420,10 @@ def list_jobs(
     source: str | None = None,
     run_status: str | None = None,
     missing_done: bool = False,
+    release_status: str | None = None,
+    airflow_ready: bool | None = None,
+    actual_enabled: bool | None = None,
+    has_release_error: bool | None = None,
 ) -> list[dict[str, Any]]:
     rows = db.scalars(
         select(HubJob).where(not_deleted(HubJob)).order_by(HubJob.updated_at.desc())
@@ -354,6 +458,16 @@ def list_jobs(
                 for k in ("job_name", "job_id", "schema_name", "table", "source_ref", "object")
             ).lower()
             if keyword.lower() not in blob:
+                continue
+        if release_status and item.get("release_status") != release_status:
+            continue
+        if airflow_ready is not None and item.get("airflow_ready") is not airflow_ready:
+            continue
+        if actual_enabled is not None and item.get("actual_enabled") is not actual_enabled:
+            continue
+        if has_release_error is not None:
+            has_error = bool((item.get("last_release_error") or {}).get("code") or (item.get("last_release_error") or {}).get("message"))
+            if has_error is not has_release_error:
                 continue
         if missing_done and item.get("last_done_status") != "missing":
             continue
@@ -454,6 +568,15 @@ def _persist_job(
     row.source_type = source_type
     row.lifecycle = "pending_approval"
     row.enabled = 0
+    row.release_status = "pending_publish"
+    row.release_error_code = None
+    row.release_error_message = None
+    row.actual_enabled = 0
+    row.airflow_ready = 0
+    row.last_release_task_id = None
+    row.last_release_requested_at = None
+    row.last_released_at = None
+    row.last_synced_at = None
     row.source_ref = source_ref
     row.s3_source = s3_name
     row.create_lake = 1
@@ -654,16 +777,38 @@ def create_collect_job(db: Session, body: dict[str, Any]) -> dict[str, Any]:
 
 
 def publish_job(db: Session, job_id: str) -> dict[str, Any]:
-    """接入审批通过后创建 Connector / 登记 DAG，任务置为启用。"""
+    """接入审批通过后登记 DAG 期望状态，并异步发布到 Airflow。"""
     from app.services.approvals import approval_execution_actor
 
     job = get_job(db, job_id)
-    if job.lifecycle == "enabled":
-        return job_out(job, db)
-    if job.lifecycle != "pending_approval":
-        raise ValueError("仅待审批任务可发布；已驳回须重新提交")
-    if approval_execution_actor() is None:
+    _lock_job_for_release(db, job)
+    if job.lifecycle == "rejected":
+        raise ValueError("已驳回须重新提交")
+    initial = job.lifecycle == "pending_approval"
+    if initial and approval_execution_actor() is None:
         raise ValueError("接入发布须经审批通过")
+    if not initial and job.lifecycle not in ("enabled", "disabled"):
+        raise ValueError("job is not approved")
+    if not initial:
+        release_payload = {"job_id": job.job_id, "ingest_type": job.ingest_type}
+        previous = db.get(HubReleaseTask, job.last_release_task_id) if job.last_release_task_id else None
+        if (previous is not None and previous.status == "failed"
+                and (previous.payload_json or {}).get("enable_cdc")
+                and not (previous.result_json or {}).get("cdc_enabled")):
+            # A failed CDC enable can be retried by publish without silently leaving
+            # its connectors disabled or asking the user to reset desired state.
+            release_payload.update(enable_cdc=True, selection=(previous.payload_json or {}).get("selection", {}))
+        task, _ = dag_release_tasks.enqueue_task(
+            db, task_type="publish_job", job_id=job.job_id,
+            payload=release_payload, operator=current_operator())
+        job.last_release_task_id = task.id
+        job.last_release_requested_at = now_utc_naive()
+        job.release_status = "pending_publish"
+        job.release_error_code = None
+        job.release_error_message = None
+        db.flush()
+        return {"accepted": True, "job_id": job.job_id, "action": "publish_job",
+                "release_task_id": task.id, "release_status": job.release_status, "message": "publish accepted"}
     payload = job.payload_json or {}
     if job.ingest_type == "cdc":
         body = SchemaCreate(
@@ -688,32 +833,102 @@ def publish_job(db: Session, job_id: str) -> dict[str, Any]:
         specs = ods_names.jdbc_dags(job.job_name)
     else:
         specs = ods_names.api_dags(job.job_name)
-    dag_registry.replace_job_dags(db, job.job_id, specs, job.schedule_json)
+    dag_registry.replace_job_dags(
+        db,
+        job.job_id,
+        specs,
+        job.schedule_json,
+        ingest_type=job.ingest_type,
+    )
+    task, _created = dag_release_tasks.enqueue_task(
+        db,
+        task_type="publish_job",
+        job_id=job.job_id,
+        payload={"job_id": job.job_id, "ingest_type": job.ingest_type},
+        operator=current_operator(),
+    )
+    now = now_utc_naive()
     job.lifecycle = "enabled"
     job.enabled = 1
-    job.updated_at = now_utc_naive()
+    job.release_status = "pending_publish"
+    job.release_error_code = None
+    job.release_error_message = None
+    job.actual_enabled = 0
+    job.airflow_ready = 0
+    job.last_release_task_id = task.id
+    job.last_release_requested_at = now
+    job.updated_at = now
     job.updated_by = current_operator()
+    for dag in job_dags(db, job.job_id):
+        dag.publish_status = "pending"
+        dag.desired_paused = 0
+        dag.paused = 0
+        dag.last_publish_task_id = task.id
+        dag.last_error_code = None
+        dag.last_error_message = None
+        dag.updated_at = now
+        dag.updated_by = current_operator()
     db.flush()
-    return job_out(job, db)
+    return {
+        "accepted": True,
+        "job_id": job.job_id,
+        "action": "publish_job",
+        "release_task_id": task.id,
+        "release_status": job.release_status,
+        "message": "publish accepted",
+    }
 
 
 def disable_job(db: Session, job_id: str) -> dict[str, Any]:
     job = get_job(db, job_id)
-    if job.ingest_type == "cdc" and job.enabled:
-        catalog.disable_schema(db, job.source_ref, job.schema_name or "")
-    dag_registry.pause_job_dags(db, job.job_id, True)
+    _lock_job_for_release(db, job)
+    if job.lifecycle in ("pending_approval", "rejected"):
+        raise ValueError("job is not approved")
+    if job.ingest_type == "cdc":
+        # Reject dependency violations BEFORE pausing DAGs in the background.
+        catalog.raise_if_downstream("停用库", [("dwd", "DWD 配置",
+            catalog.list_alive_dwd_keys(db, job.source_ref, job.schema_name, enabled_only=True))])
+    task, _created = dag_release_tasks.enqueue_task(
+        db,
+        task_type="disable_job",
+        job_id=job.job_id,
+        payload={"job_id": job.job_id},
+        operator=current_operator(),
+    )
+    now = now_utc_naive()
     job.enabled = 0
     job.lifecycle = "disabled"
-    job.updated_at = now_utc_naive()
+    job.release_status = "disable_pending"
+    job.release_error_code = None
+    job.release_error_message = None
+    job.last_release_task_id = task.id
+    job.last_release_requested_at = now
+    job.updated_at = now
     job.updated_by = current_operator()
+    for dag in job_dags(db, job.job_id):
+        dag.desired_paused = 1
+        dag.last_publish_task_id = task.id
+        dag.updated_at = now
+        dag.updated_by = current_operator()
     db.flush()
-    return job_out(job, db)
+    return {
+        "accepted": True,
+        "job_id": job.job_id,
+        "action": "disable_job",
+        "release_task_id": task.id,
+        "release_status": job.release_status,
+        "message": "disable accepted",
+    }
 
 
 def enable_job(db: Session, job_id: str, body: dict[str, Any]) -> dict[str, Any]:
     job = get_job(db, job_id)
+    _lock_job_for_release(db, job)
     if job.lifecycle in ("pending_approval", "rejected"):
         raise ValueError("job is not approved")
+    if job.enabled:
+        # Idempotent enable must never recreate live CDC connectors/reset offsets.
+        return publish_job(db, job_id)
     if job.ingest_type == "cdc":
         enable_body = SchemaEnable(
             tables=body.get("tables", []),
@@ -723,33 +938,96 @@ def enable_job(db: Session, job_id: str, body: dict[str, Any]) -> dict[str, Any]
             s3_source=job.s3_source,
             create_lake=True,
         )
-        catalog.enable_schema(db, job.source_ref, job.schema_name or "", enable_body)
-    dag_registry.pause_job_dags(db, job.job_id, False)
+        payload = dict(job.payload_json or {})
+        payload.update(enable_body.model_dump())
+        job.payload_json = payload
+    task_type = "enable_job"
+    if job.release_status in ("pending_publish", "failed", "parse_failed", "sync_failed") or not job_dags(db, job.job_id):
+        task_type = "publish_job"
+    task, _created = dag_release_tasks.enqueue_task(
+        db,
+        task_type=task_type,
+        job_id=job.job_id,
+        payload={"job_id": job.job_id, "enable_cdc": job.ingest_type == "cdc", "selection": body},
+        operator=current_operator(),
+    )
+    now = now_utc_naive()
     job.enabled = 1
     job.lifecycle = "enabled"
-    job.updated_at = now_utc_naive()
+    job.release_status = "pending_publish"
+    job.release_error_code = None
+    job.release_error_message = None
+    job.last_release_task_id = task.id
+    job.last_release_requested_at = now
+    job.updated_at = now
+    job.updated_by = current_operator()
+    for dag in job_dags(db, job.job_id):
+        dag.desired_paused = 0
+        dag.last_publish_task_id = task.id
+        dag.updated_at = now
+        dag.updated_by = current_operator()
     db.flush()
-    return job_out(job, db)
+    return {
+        "accepted": True,
+        "job_id": job.job_id,
+        "action": "enable_job",
+        "release_task_id": task.id,
+        "release_status": job.release_status,
+        "message": "enable accepted",
+    }
 
 
 def update_schedule(db: Session, job_id: str, body: dict[str, Any]) -> dict[str, Any]:
     job = get_job(db, job_id)
+    _lock_job_for_release(db, job)
     schedule = dict(job.schedule_json or {})
     if body.get("frequency") and body.get("frequency") != schedule.get("frequency"):
         raise ValueError("frequency cannot be changed after create")
     if body.get("run_at"):
         schedule["run_at"] = body["run_at"]
+    if "month_day_mode" in body:
+        schedule["month_day_mode"] = body["month_day_mode"]
     if body.get("retries_by_kind"):
         schedule["retries_by_kind"] = body["retries_by_kind"]
+    if job.lifecycle in ("pending_approval", "rejected"):
+        raise ValueError("job is not approved")
+    schedule_to_cron(schedule)
+    for kind in ods_names.job_run_kinds(job.ingest_type):
+        retry_for(kind, schedule)
+    task, _created = dag_release_tasks.enqueue_task(
+        db,
+        task_type="update_schedule",
+        job_id=job.job_id,
+        payload={"job_id": job.job_id, "schedule": schedule},
+        operator=current_operator(),
+    )
+    now = now_utc_naive()
     job.schedule_json = schedule
-    job.updated_at = now_utc_naive()
+    job.release_status = "pending_publish"
+    job.release_error_code = None
+    job.release_error_message = None
+    job.last_release_task_id = task.id
+    job.last_release_requested_at = now
+    job.updated_at = now
     dag_registry.update_schedule(db, job.job_id, schedule)
+    for dag in job_dags(db, job.job_id):
+        dag.publish_status = "pending"
+        dag.last_publish_task_id = task.id
+        dag.updated_at = now
     db.flush()
-    return job_out(job, db)
+    return {
+        "accepted": True,
+        "job_id": job.job_id,
+        "action": "update_schedule",
+        "release_task_id": task.id,
+        "release_status": job.release_status,
+        "message": "schedule update accepted",
+    }
 
 
 def update_ods_target(db: Session, job_id: str, body: dict[str, Any]) -> dict[str, Any]:
     job = get_job(db, job_id)
+    _lock_job_for_release(db, job)
     if job.ingest_type == "cdc":
         raise ValueError("CDC ODS target is managed by dwd-tables APIs")
     target = dict(job.ods_target_json or {})
@@ -766,6 +1044,8 @@ def update_ods_target(db: Session, job_id: str, body: dict[str, Any]) -> dict[st
     job.ods_target_json = target
     job.updated_at = now_utc_naive()
     db.flush()
+    if job.lifecycle in ("enabled", "disabled"):
+        return publish_job(db, job_id)
     return job_out(job, db)
 
 

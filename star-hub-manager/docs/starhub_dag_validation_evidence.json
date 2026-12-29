@@ -1,0 +1,1782 @@
+{
+  "recorded_at_utc": "2026-12-29T11:02:16.773779+00:00",
+  "scope": "LOCAL_R_AND_D_VALIDATION_NOT_DEPLOYED",
+  "manager": {
+    "passed": 668,
+    "skipped": 6,
+    "subtests_passed": 956,
+    "external_components": "mocked",
+    "skipped_scope": "real MySQL acceptance"
+  },
+  "runtime_recovery_code_release": {
+    "passed": 156,
+    "external_components": "mocked",
+    "round3_new_regressions_passed": 44,
+    "validation_command": "star-hub-manager/.venv/Scripts/python.exe -m pytest -q templates/airflow/tests --basetemp .cdc-review-tests/round3-fixes-runtime -p no:cacheprovider --tb=short"
+  },
+  "frontend": {
+    "node_tests_passed": 23,
+    "type_check": "PASS",
+    "production_build": "PASS",
+    "separately_executed": true
+  },
+  "airflow": {
+    "scope": "REAL_AIRFLOW_LOCAL_DAGBAG_SERIALIZATION_NOT_DEPLOYED_PLATFORM",
+    "airflow_version": "3.1.8",
+    "network_attempts": 0,
+    "provider_endpoints": [
+      [
+        "GET",
+        "2.2/jobs/get"
+      ],
+      [
+        "POST",
+        "2.2/jobs/run-now"
+      ],
+      [
+        "GET",
+        "2.2/jobs/runs/get"
+      ],
+      [
+        "GET",
+        "2.2/jobs/runs/get-output"
+      ],
+      [
+        "POST",
+        "2.2/jobs/runs/repair"
+      ],
+      [
+        "GET",
+        "2.2/jobs/runs/get"
+      ]
+    ],
+    "dags": [
+      {
+        "dag_id": "cdc_schema_load",
+        "serialized_sha256": "19ba3b3e4e1acf1428c20dcc081973e4077009a09dde1b1f84c96188f0bd2e80",
+        "operator_module": "starhub_r_ec50b714de061779854829bb.starhub_factory.operators",
+        "responsibility_interval": {
+          "start": "2026-12-28T16:00:00+00:00",
+          "end": "2026-12-28T17:00:00+00:00",
+          "partition_key": "2026122900",
+          "timezone": "Asia/Singapore"
+        },
+        "status": "PASS"
+      },
+      {
+        "dag_id": "cdc_binlog_load",
+        "serialized_sha256": "edd2c18c50b5aaa3b133067d24e7749977695cc9019e1373de442a552046230b",
+        "operator_module": "starhub_r_ec50b714de061779854829bb.starhub_factory.operators",
+        "responsibility_interval": {
+          "start": "2026-12-28T16:00:00+00:00",
+          "end": "2026-12-28T17:00:00+00:00",
+          "partition_key": "2026122900",
+          "timezone": "Asia/Singapore"
+        },
+        "status": "PASS"
+      },
+      {
+        "dag_id": "cdc_ods_load",
+        "serialized_sha256": "94bb94b0ad9afb7e7bfcbc242335ff6d8897f390c7164ffbd0824355bc2938d1",
+        "operator_module": "starhub_r_ec50b714de061779854829bb.starhub_factory.operators",
+        "responsibility_interval": {
+          "start": "2026-12-28T16:00:00+00:00",
+          "end": "2026-12-28T17:00:00+00:00",
+          "partition_key": "2026122900",
+          "timezone": "Asia/Singapore"
+        },
+        "status": "PASS"
+      },
+      {
+        "dag_id": "jdbc_ods_load",
+        "serialized_sha256": "a4cd3a0ead5e92ae8992132b18362c0237757ed6ff50345232ee414532016e52",
+        "operator_module": "starhub_r_ec50b714de061779854829bb.starhub_factory.operators",
+        "responsibility_interval": {
+          "start": "2026-12-28T16:05:00+00:00",
+          "end": "2026-12-28T17:05:00+00:00",
+          "partition_key": "2026122900",
+          "timezone": "Asia/Singapore"
+        },
+        "status": "PASS"
+      },
+      {
+        "dag_id": "collect_ods_load",
+        "serialized_sha256": "c0cfb4a6648456f0ac45766cb43d0146a65d0adba0c483ee8f92a1b3e8262ed8",
+        "operator_module": "starhub_r_ec50b714de061779854829bb.starhub_factory.operators",
+        "responsibility_interval": {
+          "start": "2026-12-28T16:05:00+00:00",
+          "end": "2026-12-28T17:05:00+00:00",
+          "partition_key": "2026122900",
+          "timezone": "Asia/Singapore"
+        },
+        "status": "PASS"
+      },
+      {
+        "dag_id": "cdc_ods_load_di",
+        "serialized_sha256": "a1aabd40a78138df63527ed1eeba4937fbf4dfe897bc6b64ca95aada1cc7b200",
+        "operator_module": "starhub_r_ec50b714de061779854829bb.starhub_factory.operators",
+        "responsibility_interval": {
+          "start": "2026-12-28T16:00:00+00:00",
+          "end": "2026-12-29T16:00:00+00:00",
+          "partition_key": "20261229",
+          "timezone": "Asia/Singapore",
+          "source_start_hour": "2026122900",
+          "source_end_hour": "2026122923"
+        },
+        "status": "PASS"
+      },
+      {
+        "dag_id": "cdc_ods_load_df",
+        "serialized_sha256": "7467319f3ac29e25141212159e0c060d8a0b8abbdd7b8749560afa38854a4daa",
+        "operator_module": "starhub_r_ec50b714de061779854829bb.starhub_factory.operators",
+        "responsibility_interval": {
+          "start": "2026-12-28T16:00:00+00:00",
+          "end": "2026-12-29T16:00:00+00:00",
+          "partition_key": "20261229",
+          "timezone": "Asia/Singapore",
+          "source_start_hour": "2026122900",
+          "source_end_hour": "2026122923"
+        },
+        "status": "PASS"
+      },
+      {
+        "dag_id": "jdbc_month_end_1",
+        "serialized_sha256": "f66125b74c52e6b934611ae8c9147d5deeb0afa557e9a729e366dc74450ab904",
+        "operator_module": "starhub_r_ec50b714de061779854829bb.starhub_factory.operators",
+        "responsibility_interval": {
+          "start": "2026-11-30T16:00:00+00:00",
+          "end": "2026-12-31T16:00:00+00:00",
+          "partition_key": "202612",
+          "timezone": "Asia/Singapore"
+        },
+        "status": "PASS"
+      },
+      {
+        "dag_id": "jdbc_month_end_2",
+        "serialized_sha256": "d18df30158ce26d563ab4f539e1aae15c80c37fe9ceccec1a294dcd85a986cd9",
+        "operator_module": "starhub_r_ec50b714de061779854829bb.starhub_factory.operators",
+        "responsibility_interval": {
+          "start": "2026-11-30T16:00:00+00:00",
+          "end": "2026-12-31T16:00:00+00:00",
+          "partition_key": "202612",
+          "timezone": "Asia/Singapore"
+        },
+        "status": "PASS"
+      },
+      {
+        "dag_id": "jdbc_month_end_27",
+        "serialized_sha256": "4e78f19711beacdca5852979be09a17d879f77b104ed9c9da565927fdc67310b",
+        "operator_module": "starhub_r_ec50b714de061779854829bb.starhub_factory.operators",
+        "responsibility_interval": {
+          "start": "2026-12-31T16:00:00+00:00",
+          "end": "2027-01-31T16:00:00+00:00",
+          "partition_key": "202701",
+          "timezone": "Asia/Singapore"
+        },
+        "status": "PASS"
+      },
+      {
+        "dag_id": "jdbc_incremental_hourly",
+        "serialized_sha256": "a4ef56f14157817c5c121d5c4bea9fcbd4fc4827b68ddbee86a44dec4199ed75",
+        "operator_module": "starhub_r_ec50b714de061779854829bb.starhub_factory.operators",
+        "responsibility_interval": {
+          "start": "2026-12-28T16:00:00+00:00",
+          "end": "2026-12-28T17:00:00+00:00",
+          "partition_key": "2026122900",
+          "timezone": "Asia/Singapore"
+        },
+        "status": "PASS"
+      },
+      {
+        "dag_id": "jdbc_incremental_daily",
+        "serialized_sha256": "b7df458a7f6736c9afc1cde2cdc700b93adab71e9a576ff9346e15efa3756743",
+        "operator_module": "starhub_r_ec50b714de061779854829bb.starhub_factory.operators",
+        "responsibility_interval": {
+          "start": "2026-12-28T16:00:00+00:00",
+          "end": "2026-12-29T16:00:00+00:00",
+          "partition_key": "20261229",
+          "timezone": "Asia/Singapore"
+        },
+        "status": "PASS"
+      },
+      {
+        "dag_id": "jdbc_incremental_weekly",
+        "serialized_sha256": "c469359bf48da1462e87f383e0267ab537c1c9d749f89d8eb45ea00af7d66df3",
+        "operator_module": "starhub_r_ec50b714de061779854829bb.starhub_factory.operators",
+        "responsibility_interval": {
+          "start": "2027-01-03T16:00:00+00:00",
+          "end": "2027-01-10T16:00:00+00:00",
+          "partition_key": "20270104",
+          "timezone": "Asia/Singapore"
+        },
+        "status": "PASS"
+      },
+      {
+        "dag_id": "jdbc_incremental_monthly",
+        "serialized_sha256": "f6ab387f76ca4e1f2e2c047644db32c00e5b51a2e063ae4a3929dff1e3f11bf8",
+        "operator_module": "starhub_r_ec50b714de061779854829bb.starhub_factory.operators",
+        "responsibility_interval": {
+          "start": "2026-12-31T16:00:00+00:00",
+          "end": "2027-01-31T16:00:00+00:00",
+          "partition_key": "202701",
+          "timezone": "Asia/Singapore"
+        },
+        "status": "PASS"
+      }
+    ],
+    "month_end_checks": 1458,
+    "fresh_deserialization": {
+      "dags": 14,
+      "network_attempts": 0,
+      "installed_plugin_only": true,
+      "status": "PASS"
+    }
+  },
+  "spark": {
+    "scope": "REAL_SPARK_SQL_NOT_DATABRICKS_DELTA_PUBLICATION",
+    "spark_version": "3.5.3",
+    "cases": [
+      {
+        "case": "warehouse_cur",
+        "status": "PASS",
+        "rows": 2
+      },
+      {
+        "case": "warehouse_chain",
+        "status": "PASS",
+        "rows": 5
+      },
+      {
+        "case": "warehouse_hi",
+        "status": "PASS",
+        "rows": 0
+      },
+      {
+        "case": "warehouse_di",
+        "status": "PASS",
+        "rows": 2
+      },
+      {
+        "case": "warehouse_hf",
+        "status": "PASS",
+        "rows": 2
+      },
+      {
+        "case": "warehouse_df",
+        "status": "PASS",
+        "rows": 2
+      },
+      {
+        "case": "null_absence_tombstone_and_recreation",
+        "status": "PASS"
+      },
+      {
+        "case": "event_quality_and_missing_baseline_failure",
+        "status": "PASS"
+      },
+      {
+        "case": "actual_typed_cdc_projection_preserves_null",
+        "status": "PASS"
+      }
+    ]
+  },
+  "compile_contract_yaml_diff_check": "PASS",
+  "external_actions_performed": {
+    "ddl": false,
+    "s3_publication": false,
+    "databricks_runs": false,
+    "remote_ci": false,
+    "production_deployment": false,
+    "mwaa_plugin_installation": false,
+    "code_commit": false
+  },
+  "source_sha256": {
+    ".github/workflows/starhub-code-release.yml": "b06b2341666e2e18d06bd35291c395205466ecec5109d34f86618622b6c0a105",
+    ".github/workflows/starhub-manager.yml": "d20078e97167561ca6e8a9e0e63218ca7a6c84581c303b3e674e7cb0f1f8fdb3",
+    "star-hub-front/src/api/index.ts": "4c312dd11297816b41fe0743792db9618808a1cc1a6dbaecfa2a823c5db9b962",
+    "star-hub-front/src/api/types.ts": "96dc63a4cc146a8f5f0f4ba8aeaec2795cc6c93754a2b8e56b442329c72ca522",
+    "star-hub-front/src/components/JobReleaseStatus.vue": "bb4856d185a87eca085d4ff6616edc68050467ee5d0237360e4354932a4e474a",
+    "star-hub-front/src/components/MonthDayPicker.vue": "937ade660d46076a10ec09fa9de135a96842a9103a65457bacc06e174da2c030",
+    "star-hub-front/src/utils/release.ts": "67ce3182577f7b3bee25a24cc244ddec922b8df4a4e280fcee2d3c40012fc53f",
+    "star-hub-front/src/utils/schedule.ts": "e5be64f54782b6462195186bb5daeefcb52545061476aabcd42ab22493846673",
+    "star-hub-front/src/views/jobs/JobDetailView.vue": "997b3b63ef5146beac0d101a0c747a82aabebcc11bd8644310e8cb00499eedab",
+    "star-hub-front/src/views/jobs/JobListView.vue": "5dbe5858ecfe7750a5ceaf1d4460c3c39b616a4dd2cf3c34edc2a4a1d827da0c",
+    "star-hub-front/src/views/jobs/create/CreateJobOverlay.vue": "8b2287a1b914c205af0a200a11e223f52eca72ba17f9da779e0632bf26e1c54f",
+    "star-hub-front/tests/release.test.mjs": "f37396c505e926f2f4f1886c83ae960d25a3c7d25799e81e9085a2c8670822de",
+    "star-hub-front/tests/schedule.test.mjs": "c28c256c5198304e76efb2c27a0cc442a765ca8cab65f67b5f89548a62dc64c7",
+    "star-hub-manager/app/dag_config_contract.py": "396067bfaafeaa0012a0b75f91e361aa99e8cba63b1199f41ff143bca2455cee",
+    "star-hub-manager/app/services/dag_config_renderer.py": "699cd987ccdffdaf8776d6eaa674658eefeb7ebb85f703b95d2dcee25335674c",
+    "star-hub-manager/app/services/dag_publish_s3.py": "36f6050cbabe07f616ce943af71e62807861e0bcbbca879ea38f375b9ee772f2",
+    "star-hub-manager/app/services/dag_registry.py": "7d37a28fd50b161717a2b2db42d1c10a63bf4247a5b226de9287bae2aa7ffd24",
+    "star-hub-manager/app/services/dag_release.py": "fb18145351853c47b1c72b42d1ee0586713c327506b5e31b84510b27252355c2",
+    "star-hub-manager/app/services/dag_status_sync.py": "3f87ce2b1177697f3daec7b58d97aac9e1b0594ec0fc36f7b532dab0da44e7a8",
+    "star-hub-manager/app/services/jdbc_sources.py": "3619cc073082c9f7cceab2942652a5873ff915704a349c935e1a0f1203623a99",
+    "star-hub-manager/app/services/jobs.py": "4fb897454d1a4265a1fc7a0c0797f9e45effe5fa416db686e031a1690d1fa73e",
+    "star-hub-manager/docs/starhub_dag_delivery_checklist.md": "a6f8efcedcd800b9ef5214ad8a9576f4de2776ddc07fc21f646783eb130cfd79",
+    "star-hub-manager/docs/starhub_dag_delivery_review_round2.md": "55a471d9a80284f47e7b8ecab81889f16299181562d28a846901611534f5503f",
+    "star-hub-manager/docs/starhub_dag_delivery_review_round2_repro.py": "fd53443e00a28143a6ab4b06b21ffe78e6c5746a37d2bd04cc0dae85080902c4",
+    "star-hub-manager/docs/starhub_dag_delivery_review_round3.md": "e2f38c23dba90032203c2ec1999c4d725fe27ef8bd34381b285f21723013b00c",
+    "star-hub-manager/docs/starhub_dag_delivery_review_round3_airflow.json": "8467a6727865623a90b324218bc8f1241ff19ed737e2b8ac364d8282144bcc14",
+    "star-hub-manager/docs/starhub_dag_delivery_review_round3_evidence.json": "83ab1a7c6a9d3c8f3396a16dcb9d0d92527934dbc50f26ea1ee8c062b959d403",
+    "star-hub-manager/docs/starhub_dag_delivery_review_round3_repro.py": "d689f809b3499c9cab7a408e41d46b7814e59b4b234068e8e3c2ec8cef0d6314",
+    "star-hub-manager/docs/starhub_dag_design_index.md": "66ed49df1363420755cef24635ecc6741532effe3b940045185647a421d966fb",
+    "star-hub-manager/docs/starhub_dag_implementation_status.md": "6492edab658493ea8a17395538c7a878d5cdd3a2f3426aa05ecbaadd1e08e8be",
+    "star-hub-manager/docs/starhub_dag_release_runbook.md": "6b4e01a9ce5eb0ec1892d521059c2d0b1cfb377b28f9c9d162fe63b2c6464f82",
+    "star-hub-manager/docs/starhub_dag_review_fixes.md": "440d7274810153a420a7e2372fd9ffc5c883b4abe2592ef62d66fcabd922e77a",
+    "star-hub-manager/docs/starhub_dag_round2_fixes.md": "7a450bae4f623de0056416861ed10d60792d895dfae589429bf0ff76228aa15f",
+    "star-hub-manager/docs/starhub_dag_round2_fixes_airflow.json": "2eb494bef88f207ab81edd6ef82dd1158d7df4cdf162569252f77af12ba8627e",
+    "star-hub-manager/docs/starhub_dag_round3_fixes.md": "6b95b0e79c405a8acb8daf73c1fc5335c70b138d1fce4f6062ea9dadaa06e30e",
+    "star-hub-manager/docs/starhub_dag_round3_fixes_airflow.json": "5f16ed98524a0c31d4001a9097a37c15bcafa59a38b148d44c2fa026616a5061",
+    "star-hub-manager/docs/starhub_dag_runtime_config_contract.md": "afec0b08855c04f5df221d92e4093981cc011e6409e6e47bb06aa47b6c309785",
+    "star-hub-manager/tests/test_dag_release.py": "05360bdfff430e31e3bf3fbd6db1d151b10a7d3898ef1ca090a990c3e2b110da",
+    "star-hub-manager/tests/test_round2_fixes.py": "6c76b069e587b7ce7951faa51d7f2d95f5f312921b38856e8c15cfd65c63e447",
+    "templates/airflow/STARHUB_DEPLOYMENT.md": "dfbe185d7fcef06b612feadc6c9cedad046baf8884f9d2bdcbd89fe3b2d2f8a1",
+    "templates/airflow/STARHUB_FACTORY.md": "19f2d7e32ccaa9daa06489072fab18d408bd1282d4aa0a681e838dcb2b6c8588",
+    "templates/airflow/code_bootstrap.py": "3a45ea59a5c5003c4ed5cea90946f3d71c54b81c73f4edcc2be4eabc34e4aced",
+    "templates/airflow/release_code.py": "12914169ad9bd03e7e526694ef57eda4518028910490df4e04ed9cb3b0ea29ff",
+    "templates/airflow/starhub_factory/__init__.py": "7f28cc30211d05bb7d890712bd4e3cce1351a436eca643e53ff3ef7a0fc805f9",
+    "templates/airflow/starhub_factory/contract.py": "396067bfaafeaa0012a0b75f91e361aa99e8cba63b1199f41ff143bca2455cee",
+    "templates/airflow/starhub_factory/operators.py": "6afbff18702a200fbf6ec4e042f0607d8d905c830b7182e5ffb8abf1e85a7a5b",
+    "templates/airflow/starhub_monthly_timetable.py": "3131ee670348b248a7dfc0f7497d2aed9fed23ba3ee6ec881ae8c05a01c51953",
+    "templates/airflow/starhub_runtime/__init__.py": "dff3d79e659639c53e4c9420bd4cc75697c58e898a10c4e0f9f361c4489635b4",
+    "templates/airflow/starhub_runtime/cdc_core/__init__.py": "cd0d4f769110882e96d34487b11c122567de57b96e403181939c2b4d59dc3d02",
+    "templates/airflow/starhub_runtime/contracts.py": "35944e5522576d4939134e7e01f77eff59af331c4236a07813370bfd9b136117",
+    "templates/airflow/starhub_runtime/execution.py": "6b5d6ce70c9033302c91aca55a8f263009d0e8404baedf397787519551829564",
+    "templates/airflow/starhub_runtime/recovery.py": "efee5d84c56b2a6c1f26973c94c221ac550e110200cd62af10a0c4701e26fd47",
+    "templates/airflow/starhub_runtime/remote.py": "4f8b152111ec490f2d7a18f48c6c770f3e54890e1578905d0bffc8dd4f686148",
+    "templates/airflow/starhub_runtime/sql.py": "e0430aedc5011a2a228c7e7d88c894e8ad45139f3048680466e34e6cc5050caa",
+    "templates/airflow/tests/fakes.py": "9ec8276ddf788eabe1bc10ca6e7dda511c21eee07813110477f9f3f6cc6529bf",
+    "templates/airflow/tests/test_delivery_fixes.py": "acb83b182cae207e7a35b1aeb4272090e7acddb9edbaf44e3c0807e396fea123",
+    "templates/airflow/tests/test_round2_fixes.py": "c545a87834a89e63ea3b2f178e50aa5ea1b40228e35174451758477264fe642b",
+    "templates/airflow/tests/test_round3_fixes.py": "b94f2caa7ce28f06a687f6cb7a5643b273911bcf62325f00e41d5f829fca0f1f",
+    "templates/airflow/validate_starhub_airflow.py": "473a9bd7e4bbd2cb3d78e7bce72dbed4315e865f9d7889a9f81cba4183408f0a",
+    "templates/airflow/validate_starhub_bundle.py": "07b99eb8fc7ac160189e5dc03ec6beda2c37ad28c1c03a95db3818f68cd10b91",
+    "templates/airflow/validate_starhub_spark.py": "3bba8eb35dff198af98f464391df03bbcb4335a93620b794e8caf0363f02abe2",
+    "templates/databricks/starhub_job.py": "e739a63f38e9c247e480225b049b834cd2d519b9f97f94be0ca94895f9556355"
+  },
+  "pre_review_validation": {
+    "recorded_at_utc": "2026-12-29T08:54:46.439248+00:00",
+    "manager": {
+      "passed": 640,
+      "skipped": 6,
+      "subtests_passed": 956,
+      "external_components": "mocked",
+      "skipped_scope": "real MySQL acceptance"
+    },
+    "runtime_recovery_code_release": {
+      "passed": 71,
+      "external_components": "mocked"
+    },
+    "frontend": {
+      "node_tests_passed": 20,
+      "type_check": "PASS",
+      "production_build": "PASS"
+    },
+    "airflow": {
+      "scope": "REAL_AIRFLOW_LOCAL_DAGBAG_SERIALIZATION_NOT_DEPLOYED_PLATFORM",
+      "airflow_version": "3.1.8",
+      "network_attempts": 0,
+      "provider_endpoints": [
+        [
+          "GET",
+          "2.2/jobs/get"
+        ],
+        [
+          "POST",
+          "2.2/jobs/run-now"
+        ],
+        [
+          "GET",
+          "2.2/jobs/runs/get"
+        ],
+        [
+          "GET",
+          "2.2/jobs/runs/get-output"
+        ],
+        [
+          "POST",
+          "2.2/jobs/runs/repair"
+        ],
+        [
+          "GET",
+          "2.2/jobs/runs/get"
+        ]
+      ],
+      "dags": [
+        {
+          "dag_id": "cdc_schema_load",
+          "serialized_sha256": "24b473fbc91c4d004ad3da35a7f7733b5fa8a5ff20268ef86382367347cfde35",
+          "operator_module": "starhub_r_30d14dad5d7c533d0588a455.starhub_factory.operators",
+          "status": "PASS"
+        },
+        {
+          "dag_id": "cdc_binlog_load",
+          "serialized_sha256": "550eb07f9914db6c15c641dee2db6781e8d67fef6eb4d1bf8a460e34aaa80ce1",
+          "operator_module": "starhub_r_30d14dad5d7c533d0588a455.starhub_factory.operators",
+          "status": "PASS"
+        },
+        {
+          "dag_id": "cdc_ods_load",
+          "serialized_sha256": "25f6383dca4ea4b3607cc9df7ff47d90b7e31c375b0fef2a913e8d3f1ad9e103",
+          "operator_module": "starhub_r_30d14dad5d7c533d0588a455.starhub_factory.operators",
+          "status": "PASS"
+        },
+        {
+          "dag_id": "jdbc_ods_load",
+          "serialized_sha256": "bfd732c46ad9f68d6f5f081dc953494822645b59e16995047e2e691f3a9aa2d6",
+          "operator_module": "starhub_r_30d14dad5d7c533d0588a455.starhub_factory.operators",
+          "status": "PASS"
+        },
+        {
+          "dag_id": "collect_ods_load",
+          "serialized_sha256": "79306f53db129d240058ca8d7f04c4378a39bfa893e0e53bba969cba6ce98f08",
+          "operator_module": "starhub_r_30d14dad5d7c533d0588a455.starhub_factory.operators",
+          "status": "PASS"
+        }
+      ]
+    },
+    "spark": {
+      "scope": "REAL_SPARK_SQL_NOT_DATABRICKS_DELTA_PUBLICATION",
+      "spark_version": "3.5.3",
+      "cases": [
+        {
+          "case": "warehouse_cur",
+          "status": "PASS",
+          "rows": 2
+        },
+        {
+          "case": "warehouse_chain",
+          "status": "PASS",
+          "rows": 5
+        },
+        {
+          "case": "warehouse_hi",
+          "status": "PASS",
+          "rows": 0
+        },
+        {
+          "case": "warehouse_di",
+          "status": "PASS",
+          "rows": 2
+        },
+        {
+          "case": "warehouse_hf",
+          "status": "PASS",
+          "rows": 2
+        },
+        {
+          "case": "warehouse_df",
+          "status": "PASS",
+          "rows": 2
+        },
+        {
+          "case": "null_absence_tombstone_and_recreation",
+          "status": "PASS"
+        },
+        {
+          "case": "event_quality_and_missing_baseline_failure",
+          "status": "PASS"
+        },
+        {
+          "case": "actual_typed_cdc_projection_preserves_null",
+          "status": "PASS"
+        }
+      ]
+    },
+    "source_sha256": {
+      ".github/workflows/starhub-code-release.yml": "63fcf1ada715ef52073457d81e46e0ecae215b3e0cc0ad65059119b6840e8931",
+      ".github/workflows/starhub-manager.yml": "d20078e97167561ca6e8a9e0e63218ca7a6c84581c303b3e674e7cb0f1f8fdb3",
+      "star-hub-manager/app/services/jdbc_sources.py": "3619cc073082c9f7cceab2942652a5873ff915704a349c935e1a0f1203623a99",
+      "templates/airflow/starhub_factory/__init__.py": "1b1f852124080d10f89a91f2615503ddf2e11aa6038ca2c51617b946308d6565",
+      "templates/airflow/starhub_factory/contract.py": "878b8c4ac10cee98599dfeec230a88669381ca686633220066fb6be8a484b3c4",
+      "templates/airflow/starhub_factory/operators.py": "6afbff18702a200fbf6ec4e042f0607d8d905c830b7182e5ffb8abf1e85a7a5b",
+      "templates/airflow/starhub_runtime/__init__.py": "dff3d79e659639c53e4c9420bd4cc75697c58e898a10c4e0f9f361c4489635b4",
+      "templates/airflow/starhub_runtime/cdc_core/__init__.py": "cd0d4f769110882e96d34487b11c122567de57b96e403181939c2b4d59dc3d02",
+      "templates/airflow/starhub_runtime/contracts.py": "d454e2b878f82a372d8df843344485a911f10b3624fb426f90ac3e4b115b74ee",
+      "templates/airflow/starhub_runtime/execution.py": "70dcad0bc9daf6b02f69ea46d96a44e6f465d8d42732b1b72882182885c8c925",
+      "templates/airflow/starhub_runtime/recovery.py": "efee5d84c56b2a6c1f26973c94c221ac550e110200cd62af10a0c4701e26fd47",
+      "templates/airflow/starhub_runtime/remote.py": "33cab40b6e738e244683ef16c9f66af6e33fdf3c5475a26b1dac69c880aa3574",
+      "templates/airflow/starhub_runtime/sql.py": "e0430aedc5011a2a228c7e7d88c894e8ad45139f3048680466e34e6cc5050caa",
+      "templates/airflow/validate_starhub_bundle.py": "bf894db8196982380beea692f4c23c612c195a1bed833465dcdbe0d0d6a753e2",
+      "templates/databricks/starhub_job.py": "e739a63f38e9c247e480225b049b834cd2d519b9f97f94be0ca94895f9556355"
+    }
+  },
+  "review_fixes": {
+    "status": "SIX_ITEMS_IMPLEMENTED_LOCAL_VALIDATION_PASS",
+    "report": "star-hub-manager/docs/starhub_dag_review_fixes.md",
+    "airflow_evidence": "star-hub-manager/docs/starhub_dag_review_fixes_airflow.json",
+    "spark_evidence": "star-hub-manager/docs/starhub_dag_review_fixes_spark.json",
+    "items": [
+      {
+        "item": 1,
+        "status": "PASS",
+        "behavior": "CDC di/df ODS runs daily; all 24 signed successful binlog hour publications are required; missing, invalid, failed or unfinished hours block execution."
+      },
+      {
+        "item": 2,
+        "status": "PASS",
+        "behavior": "Only incremental JDBC uses natural time windows; full extraction has no automatic time predicate."
+      },
+      {
+        "item": 3,
+        "status": "PASS",
+        "behavior": "Verified completed retries return historical results without moving latest or taking a newer lease; unconfirmed historical evidence raises HistoricalExecutionUnconfirmed."
+      },
+      {
+        "item": 4,
+        "status": "PASS",
+        "behavior": "Code release artifacts include hidden files, preserving required .airflowignore for rollback validation."
+      },
+      {
+        "item": 5,
+        "status": "PASS",
+        "behavior": "Release confirmation checks actual cron for every required DAG before resume; mismatch or missing cron raises DagScheduleMismatch."
+      },
+      {
+        "item": 6,
+        "status": "PASS",
+        "behavior": "Frontend error summaries use backend last_release_error.code/message."
+      }
+    ],
+    "limits": [
+      "Local validation only; real MySQL, MWAA, Databricks/UC/Delta/JDBC writes and remote CI rollback acceptance remain unperformed.",
+      "Previously damaged physical or latest state requires signed evidence and physical Delta recovery review; no guessed pointer repair.",
+      "Existing hourly CDC di/df configs must be republished through Manager to obtain daily schedules."
+    ],
+    "scope": "INITIAL_SIX_FIXES_HISTORICAL_LOCAL_VALIDATION",
+    "latest_review": "star-hub-manager/docs/starhub_dag_round3_fixes.md"
+  },
+  "initial_fix_validation_recorded_at_utc": "2026-12-29T09:42:43.149516+00:00",
+  "delivery_review_status": "FIXED_AND_LOCALLY_VALIDATED",
+  "latest_delivery_review": {
+    "round": 3,
+    "phase": "USER_REQUESTED_REMEDIATION",
+    "recorded_at_utc": "2026-12-29T11:02:16.773779+00:00",
+    "status": "FIXED_AND_LOCALLY_VALIDATED",
+    "confirmed_findings": 2,
+    "resolved_findings": 2,
+    "unresolved_local_findings": 0,
+    "report": "star-hub-manager/docs/starhub_dag_round3_fixes.md",
+    "historical_review": "star-hub-manager/docs/starhub_dag_delivery_review_round3.md",
+    "historical_reproduction_script": "star-hub-manager/docs/starhub_dag_delivery_review_round3_repro.py",
+    "historical_reproduction_evidence": "star-hub-manager/docs/starhub_dag_delivery_review_round3_evidence.json",
+    "historical_reproduction_assertion_meaning": "Pre-fix assertions reproduce defects; not current acceptance",
+    "findings": [
+      {
+        "id": 1,
+        "severity": "P1",
+        "summary": "Missing completed.json and receipt.json cause an old execution to reacquire a completed target lease and rewind latest.",
+        "status": "FIXED_AND_LOCALLY_VALIDATED",
+        "resolution": "Missing markers still probe original durable attempts and exact partition evidence. Verified history replays with zero writes and remote Job calls; unconfirmed displaced attempts fail explicitly. Lease acquisition uses the pre-probe ETag and fences interleaved completions. Original unfinished and explicit unsubmitted-abort recovery remain supported."
+      },
+      {
+        "id": 2,
+        "severity": "P2",
+        "summary": "Malformed initial historical JSON probes bypass HistoricalExecutionUnconfirmed diagnostics.",
+        "status": "FIXED_AND_LOCALLY_VALIDATED",
+        "resolution": "Malformed JSON, encoding and object structures include base, exact S3 evidence path, cause, latest-unchanged and recovery diagnostics with preserved exception chains. JSON null is distinct from missing storage; summary receipts match verified signed receipts. Fresh infrastructure probe errors retain their original types."
+      }
+    ],
+    "regression_test_entrypoint": "templates/airflow/tests/test_round3_fixes.py",
+    "regression_tests": {
+      "runtime_passed": 156,
+      "new_round3_regressions_passed": 44,
+      "airflow_dag_variants": 14,
+      "month_end_boundary_checks": 1458,
+      "fresh_process_deserialized_dags": 14
+    },
+    "commands": [
+      {
+        "command": "star-hub-manager/.venv/Scripts/python.exe -m pytest -q templates/airflow/tests --basetemp .cdc-review-tests/round3-fixes-runtime -p no:cacheprovider --tb=short",
+        "exit_code": 0,
+        "result": "156 passed"
+      },
+      {
+        "command": "star-hub-manager/.venv/Scripts/python.exe templates/airflow/validate_starhub_bundle.py",
+        "exit_code": 0,
+        "result": "Bundle syntax/discovery/contract parity OK"
+      },
+      {
+        "command": "star-hub-manager/.venv/Scripts/python.exe templates/airflow/validate_starhub_airflow.py --dependency-dir .cdc-airflow-review-runtime --output star-hub-manager/docs/starhub_dag_round3_fixes_airflow.json",
+        "exit_code": 0,
+        "result": "14 variants / 1458 boundaries / 14 fresh deserializations / 0 network attempts"
+      },
+      {
+        "command": "git diff --check",
+        "exit_code": 0
+      }
+    ],
+    "bundle_validation": "PASS",
+    "airflow_evidence": "star-hub-manager/docs/starhub_dag_round3_fixes_airflow.json",
+    "network_attempts_airflow_parse_and_fresh_process": 0,
+    "checks_reused_not_repeated": {
+      "manager": {
+        "passed": 668,
+        "skipped": 6,
+        "subtests_passed": 956
+      },
+      "frontend": {
+        "node_tests_passed": 23,
+        "type_check": "PASS",
+        "production_build": "PASS"
+      },
+      "spark_cases_passed": 9,
+      "workflow_yaml_and_embedded_python": "PASS"
+    },
+    "artifact_sha256": {
+      "star-hub-manager/docs/starhub_dag_round3_fixes.md": "6b95b0e79c405a8acb8daf73c1fc5335c70b138d1fce4f6062ea9dadaa06e30e",
+      "star-hub-manager/docs/starhub_dag_round3_fixes_airflow.json": "5f16ed98524a0c31d4001a9097a37c15bcafa59a38b148d44c2fa026616a5061",
+      "templates/airflow/tests/test_round3_fixes.py": "b94f2caa7ce28f06a687f6cb7a5643b273911bcf62325f00e41d5f829fca0f1f",
+      "templates/airflow/starhub_runtime/execution.py": "6b5d6ce70c9033302c91aca55a8f263009d0e8404baedf397787519551829564",
+      "star-hub-manager/docs/starhub_dag_delivery_review_round3.md": "e2f38c23dba90032203c2ec1999c4d725fe27ef8bd34381b285f21723013b00c",
+      "star-hub-manager/docs/starhub_dag_delivery_review_round3_repro.py": "d689f809b3499c9cab7a408e41d46b7814e59b4b234068e8e3c2ec8cef0d6314",
+      "star-hub-manager/docs/starhub_dag_delivery_review_round3_evidence.json": "83ab1a7c6a9d3c8f3396a16dcb9d0d92527934dbc50f26ea1ee8c062b959d403",
+      "star-hub-manager/docs/starhub_dag_delivery_review_round3_airflow.json": "8467a6727865623a90b324218bc8f1241ff19ed737e2b8ac364d8282144bcc14"
+    },
+    "limits": [
+      "Local source remediation and validation complete; real MySQL/MWAA/Databricks/UC/Delta/JDBC acceptance and remote CI remain unperformed.",
+      "No commit, DDL, S3 publication, vendor execution, business data write or MWAA plugin installation was performed."
+    ]
+  },
+  "pre_round2_fix_validation": {
+    "recorded_at_utc": "2026-12-29T09:54:20.735986+00:00",
+    "scope": "LOCAL_R_AND_D_VALIDATION_NOT_DEPLOYED",
+    "manager": {
+      "passed": 644,
+      "skipped": 6,
+      "subtests_passed": 956,
+      "external_components": "mocked",
+      "skipped_scope": "real MySQL acceptance"
+    },
+    "runtime_recovery_code_release": {
+      "passed": 102,
+      "external_components": "mocked"
+    },
+    "frontend": {
+      "node_tests_passed": 21,
+      "type_check": "PASS",
+      "production_build": "PASS"
+    },
+    "airflow": {
+      "scope": "REAL_AIRFLOW_LOCAL_DAGBAG_SERIALIZATION_NOT_DEPLOYED_PLATFORM",
+      "airflow_version": "3.1.8",
+      "network_attempts": 0,
+      "provider_endpoints": [
+        [
+          "GET",
+          "2.2/jobs/get"
+        ],
+        [
+          "POST",
+          "2.2/jobs/run-now"
+        ],
+        [
+          "GET",
+          "2.2/jobs/runs/get"
+        ],
+        [
+          "GET",
+          "2.2/jobs/runs/get-output"
+        ],
+        [
+          "POST",
+          "2.2/jobs/runs/repair"
+        ],
+        [
+          "GET",
+          "2.2/jobs/runs/get"
+        ]
+      ],
+      "dags": [
+        {
+          "dag_id": "cdc_schema_load",
+          "serialized_sha256": "f46ed9b191633ed418c66a9387986f063cb9a191cc6612fb40ed342f6de1b264",
+          "operator_module": "starhub_r_f0ba2060a1635a98bc3c0002.starhub_factory.operators",
+          "responsibility_interval": {
+            "start": "2026-12-28T16:00:00+00:00",
+            "end": "2026-12-28T17:00:00+00:00",
+            "partition_key": "2026122900",
+            "timezone": "Asia/Singapore"
+          },
+          "status": "PASS"
+        },
+        {
+          "dag_id": "cdc_binlog_load",
+          "serialized_sha256": "07d2a2cde3ef2fcbc05d160ede859e37b54695d0631152f70ac3b05a4fb6831c",
+          "operator_module": "starhub_r_f0ba2060a1635a98bc3c0002.starhub_factory.operators",
+          "responsibility_interval": {
+            "start": "2026-12-28T16:00:00+00:00",
+            "end": "2026-12-28T17:00:00+00:00",
+            "partition_key": "2026122900",
+            "timezone": "Asia/Singapore"
+          },
+          "status": "PASS"
+        },
+        {
+          "dag_id": "cdc_ods_load",
+          "serialized_sha256": "ba4800c7c799e6ceff3e424fddcc48bce668307638005804a7ffcfa061203a03",
+          "operator_module": "starhub_r_f0ba2060a1635a98bc3c0002.starhub_factory.operators",
+          "responsibility_interval": {
+            "start": "2026-12-28T16:00:00+00:00",
+            "end": "2026-12-28T17:00:00+00:00",
+            "partition_key": "2026122900",
+            "timezone": "Asia/Singapore"
+          },
+          "status": "PASS"
+        },
+        {
+          "dag_id": "jdbc_ods_load",
+          "serialized_sha256": "8a2c330215c5d22a5787ee9002ffb2a85a9e99dbeba607dd9bda2b9de6c90a0b",
+          "operator_module": "starhub_r_f0ba2060a1635a98bc3c0002.starhub_factory.operators",
+          "responsibility_interval": {
+            "start": "2026-12-28T16:05:00+00:00",
+            "end": "2026-12-28T17:05:00+00:00",
+            "partition_key": "2026122900",
+            "timezone": "Asia/Singapore"
+          },
+          "status": "PASS"
+        },
+        {
+          "dag_id": "collect_ods_load",
+          "serialized_sha256": "f34ea10da166c6330339c2de778ad7c04e425e00eaad2f46fb7a0263297358b4",
+          "operator_module": "starhub_r_f0ba2060a1635a98bc3c0002.starhub_factory.operators",
+          "responsibility_interval": {
+            "start": "2026-12-28T16:05:00+00:00",
+            "end": "2026-12-28T17:05:00+00:00",
+            "partition_key": "2026122900",
+            "timezone": "Asia/Singapore"
+          },
+          "status": "PASS"
+        },
+        {
+          "dag_id": "cdc_ods_load_di",
+          "serialized_sha256": "bad663c421c70b86727a5558224fcaad02582e1bb164abe4606d08d0bb0313ae",
+          "operator_module": "starhub_r_f0ba2060a1635a98bc3c0002.starhub_factory.operators",
+          "responsibility_interval": {
+            "start": "2026-12-28T16:00:00+00:00",
+            "end": "2026-12-29T16:00:00+00:00",
+            "partition_key": "20261229",
+            "timezone": "Asia/Singapore",
+            "source_start_hour": "2026122900",
+            "source_end_hour": "2026122923"
+          },
+          "status": "PASS"
+        },
+        {
+          "dag_id": "cdc_ods_load_df",
+          "serialized_sha256": "7fa4771fd0f77e85f39164ea368cf8be37a1fea8a385eeadd3c62642995e8f85",
+          "operator_module": "starhub_r_f0ba2060a1635a98bc3c0002.starhub_factory.operators",
+          "responsibility_interval": {
+            "start": "2026-12-28T16:00:00+00:00",
+            "end": "2026-12-29T16:00:00+00:00",
+            "partition_key": "20261229",
+            "timezone": "Asia/Singapore",
+            "source_start_hour": "2026122900",
+            "source_end_hour": "2026122923"
+          },
+          "status": "PASS"
+        },
+        {
+          "dag_id": "jdbc_incremental_hourly",
+          "serialized_sha256": "63038ed03889d77bca6f9daeec28fc3bac352d10f4ce272ea761b277cafb1d09",
+          "operator_module": "starhub_r_f0ba2060a1635a98bc3c0002.starhub_factory.operators",
+          "responsibility_interval": {
+            "start": "2026-12-28T16:00:00+00:00",
+            "end": "2026-12-28T17:00:00+00:00",
+            "partition_key": "2026122900",
+            "timezone": "Asia/Singapore"
+          },
+          "status": "PASS"
+        },
+        {
+          "dag_id": "jdbc_incremental_daily",
+          "serialized_sha256": "0680dd0f93f466b603f0281ce37eeee5cdeadc74dc1437e8ef9467c2333432f3",
+          "operator_module": "starhub_r_f0ba2060a1635a98bc3c0002.starhub_factory.operators",
+          "responsibility_interval": {
+            "start": "2026-12-28T16:00:00+00:00",
+            "end": "2026-12-29T16:00:00+00:00",
+            "partition_key": "20261229",
+            "timezone": "Asia/Singapore"
+          },
+          "status": "PASS"
+        },
+        {
+          "dag_id": "jdbc_incremental_weekly",
+          "serialized_sha256": "21a02a89b0f85da0cebb6397ae214d08b9f76345fcdac925472d924f03e03f00",
+          "operator_module": "starhub_r_f0ba2060a1635a98bc3c0002.starhub_factory.operators",
+          "responsibility_interval": {
+            "start": "2027-01-03T16:00:00+00:00",
+            "end": "2027-01-10T16:00:00+00:00",
+            "partition_key": "20270104",
+            "timezone": "Asia/Singapore"
+          },
+          "status": "PASS"
+        },
+        {
+          "dag_id": "jdbc_incremental_monthly",
+          "serialized_sha256": "879b1037c808062dcfda1c3f3ee5757edc4ebc56f516328f5f93b12e7c88c885",
+          "operator_module": "starhub_r_f0ba2060a1635a98bc3c0002.starhub_factory.operators",
+          "responsibility_interval": {
+            "start": "2026-12-31T16:00:00+00:00",
+            "end": "2027-01-31T16:00:00+00:00",
+            "partition_key": "202701",
+            "timezone": "Asia/Singapore"
+          },
+          "status": "PASS"
+        }
+      ]
+    },
+    "spark": {
+      "scope": "REAL_SPARK_SQL_NOT_DATABRICKS_DELTA_PUBLICATION",
+      "spark_version": "3.5.3",
+      "cases": [
+        {
+          "case": "warehouse_cur",
+          "status": "PASS",
+          "rows": 2
+        },
+        {
+          "case": "warehouse_chain",
+          "status": "PASS",
+          "rows": 5
+        },
+        {
+          "case": "warehouse_hi",
+          "status": "PASS",
+          "rows": 0
+        },
+        {
+          "case": "warehouse_di",
+          "status": "PASS",
+          "rows": 2
+        },
+        {
+          "case": "warehouse_hf",
+          "status": "PASS",
+          "rows": 2
+        },
+        {
+          "case": "warehouse_df",
+          "status": "PASS",
+          "rows": 2
+        },
+        {
+          "case": "null_absence_tombstone_and_recreation",
+          "status": "PASS"
+        },
+        {
+          "case": "event_quality_and_missing_baseline_failure",
+          "status": "PASS"
+        },
+        {
+          "case": "actual_typed_cdc_projection_preserves_null",
+          "status": "PASS"
+        }
+      ]
+    },
+    "source_sha256": {
+      ".github/workflows/starhub-code-release.yml": "b06b2341666e2e18d06bd35291c395205466ecec5109d34f86618622b6c0a105",
+      ".github/workflows/starhub-manager.yml": "d20078e97167561ca6e8a9e0e63218ca7a6c84581c303b3e674e7cb0f1f8fdb3",
+      "star-hub-front/src/api/types.ts": "d1f933c916a87db0b62057b14b0aef18415994eaffc4a2292d6c6571c1e5a709",
+      "star-hub-front/src/components/JobReleaseStatus.vue": "bb4856d185a87eca085d4ff6616edc68050467ee5d0237360e4354932a4e474a",
+      "star-hub-front/src/utils/release.ts": "67ce3182577f7b3bee25a24cc244ddec922b8df4a4e280fcee2d3c40012fc53f",
+      "star-hub-front/src/views/jobs/JobListView.vue": "5dbe5858ecfe7750a5ceaf1d4460c3c39b616a4dd2cf3c34edc2a4a1d827da0c",
+      "star-hub-front/tests/release.test.mjs": "f37396c505e926f2f4f1886c83ae960d25a3c7d25799e81e9085a2c8670822de",
+      "star-hub-manager/app/services/dag_config_renderer.py": "d28ddcd49f4353002271ce3d8ae21db938e5b23ce51d9e4038b9e5ec97c0303e",
+      "star-hub-manager/app/services/dag_registry.py": "7d37a28fd50b161717a2b2db42d1c10a63bf4247a5b226de9287bae2aa7ffd24",
+      "star-hub-manager/app/services/dag_release.py": "6778ad0a6825237d00ca4592f0b90293df77912194f7e9c0c6f206d69b5a2ed8",
+      "star-hub-manager/app/services/dag_status_sync.py": "d0d308934c4ca813463cad046338db0a9cbf415a5a507718554764f669bb9bc0",
+      "star-hub-manager/app/services/jdbc_sources.py": "3619cc073082c9f7cceab2942652a5873ff915704a349c935e1a0f1203623a99",
+      "star-hub-manager/tests/test_dag_release.py": "6188bcadd8a229f7a68b968b55f2d2160cc98c8576b791dbd0a182e90c4dcb96",
+      "templates/airflow/code_bootstrap.py": "3a45ea59a5c5003c4ed5cea90946f3d71c54b81c73f4edcc2be4eabc34e4aced",
+      "templates/airflow/release_code.py": "1de5188aaf3cd78639370391c55f8e149b8b6b3d85efc5890c13712f64fcfcc9",
+      "templates/airflow/starhub_factory/__init__.py": "1b1f852124080d10f89a91f2615503ddf2e11aa6038ca2c51617b946308d6565",
+      "templates/airflow/starhub_factory/contract.py": "878b8c4ac10cee98599dfeec230a88669381ca686633220066fb6be8a484b3c4",
+      "templates/airflow/starhub_factory/operators.py": "6afbff18702a200fbf6ec4e042f0607d8d905c830b7182e5ffb8abf1e85a7a5b",
+      "templates/airflow/starhub_runtime/__init__.py": "dff3d79e659639c53e4c9420bd4cc75697c58e898a10c4e0f9f361c4489635b4",
+      "templates/airflow/starhub_runtime/cdc_core/__init__.py": "cd0d4f769110882e96d34487b11c122567de57b96e403181939c2b4d59dc3d02",
+      "templates/airflow/starhub_runtime/contracts.py": "35944e5522576d4939134e7e01f77eff59af331c4236a07813370bfd9b136117",
+      "templates/airflow/starhub_runtime/execution.py": "06f4eaa3f141aae5f536729384249ec388f991a2901fa3a5a0b2935dcd2b0db7",
+      "templates/airflow/starhub_runtime/recovery.py": "efee5d84c56b2a6c1f26973c94c221ac550e110200cd62af10a0c4701e26fd47",
+      "templates/airflow/starhub_runtime/remote.py": "4f8b152111ec490f2d7a18f48c6c770f3e54890e1578905d0bffc8dd4f686148",
+      "templates/airflow/starhub_runtime/sql.py": "e0430aedc5011a2a228c7e7d88c894e8ad45139f3048680466e34e6cc5050caa",
+      "templates/airflow/tests/fakes.py": "9ec8276ddf788eabe1bc10ca6e7dda511c21eee07813110477f9f3f6cc6529bf",
+      "templates/airflow/tests/test_delivery_fixes.py": "acb83b182cae207e7a35b1aeb4272090e7acddb9edbaf44e3c0807e396fea123",
+      "templates/airflow/validate_starhub_airflow.py": "ee20b2f7bd9603893fc9b66c93efb22c187e48d3209cff66d171792da890792d",
+      "templates/airflow/validate_starhub_bundle.py": "bf894db8196982380beea692f4c23c612c195a1bed833465dcdbe0d0d6a753e2",
+      "templates/airflow/validate_starhub_spark.py": "3bba8eb35dff198af98f464391df03bbcb4335a93620b794e8caf0363f02abe2",
+      "templates/databricks/starhub_job.py": "e739a63f38e9c247e480225b049b834cd2d519b9f97f94be0ca94895f9556355"
+    }
+  },
+  "delivery_review_history": [
+    {
+      "round": 2,
+      "recorded_at_utc": "2026-12-29T09:53:43.303636+00:00",
+      "status": "BLOCKED",
+      "confirmed_findings": 5,
+      "severity_counts": {
+        "P1": 2,
+        "P2": 3
+      },
+      "report": "star-hub-manager/docs/starhub_dag_delivery_review_round2.md",
+      "reproduction_script": "star-hub-manager/docs/starhub_dag_delivery_review_round2_repro.py",
+      "reproduction_evidence": "star-hub-manager/docs/starhub_dag_delivery_review_round2_evidence.json",
+      "reproductions": "ALL_FIVE_DEFECT_ASSERTIONS_PASSED",
+      "assertion_meaning": "PASS means an observed defect was reproduced",
+      "regression_tests": {
+        "runtime_passed": 102,
+        "manager_release_passed": 19,
+        "frontend_node_passed": 21
+      },
+      "frontend_command": "node --experimental-strip-types --test tests/*.test.mjs",
+      "prior_checks_not_repeated": [
+        "manager_full_suite",
+        "frontend_type_check_and_build",
+        "airflow_11_dag_variants",
+        "spark_9_cases"
+      ],
+      "network_attempts": 0,
+      "production_sources_changed_during_review": false,
+      "findings": [
+        {
+          "id": 1,
+          "severity": "P1",
+          "summary": "An overlapping old completion writer can rewind latest after a newer execution completes."
+        },
+        {
+          "id": 2,
+          "severity": "P1",
+          "summary": "Monthly JDBC incremental schedules on days 29-31 can leave missing calendar months."
+        },
+        {
+          "id": 3,
+          "severity": "P2",
+          "summary": "Cron mismatch during an enabled DAG update leaves the incorrect DAG running."
+        },
+        {
+          "id": 4,
+          "severity": "P2",
+          "summary": "Missing or malformed historical evidence still leaks opaque field/storage exceptions."
+        },
+        {
+          "id": 5,
+          "severity": "P2",
+          "summary": "Release and status sync use inconsistent cron whitespace comparison."
+        }
+      ],
+      "artifact_sha256": {
+        "star-hub-manager/docs/starhub_dag_delivery_review_round2.md": "1815b8c5e88b4848e374f2395d727051c4ffaeed5441e5d669b4f184969454f0",
+        "star-hub-manager/docs/starhub_dag_delivery_review_round2_repro.py": "0722f6d4a5b4c4c83b097742cb093001e9e28d534231a49d8a33ec3664cbaf55",
+        "star-hub-manager/docs/starhub_dag_delivery_review_round2_evidence.json": "9e76d41e53758404ad711dfc80c74eba4e719685a85113dc7e7aac1ac73f31b4"
+      }
+    },
+    {
+      "round": 2,
+      "phase": "USER_REQUESTED_REMEDIATION",
+      "recorded_at_utc": "2026-12-29T10:33:48.078273+00:00",
+      "status": "FIXED_AND_LOCALLY_VALIDATED",
+      "confirmed_findings": 5,
+      "resolved_findings": 5,
+      "unresolved_local_findings": 0,
+      "report": "star-hub-manager/docs/starhub_dag_round2_fixes.md",
+      "historical_review": "star-hub-manager/docs/starhub_dag_delivery_review_round2.md",
+      "historical_reproduction_evidence": "star-hub-manager/docs/starhub_dag_delivery_review_round2_evidence.json",
+      "findings": [
+        {
+          "id": 1,
+          "severity": "P1",
+          "summary": "An overlapping old completion writer can rewind latest after a newer execution completes.",
+          "status": "FIXED_AND_LOCALLY_VALIDATED",
+          "resolution": "Finalizing lease CAS, unique finalizer and durable original publication ETags fence overlapping retries; interrupted completion reuses the original run."
+        },
+        {
+          "id": 2,
+          "severity": "P1",
+          "summary": "Monthly JDBC incremental schedules on days 29-31 can leave missing calendar months.",
+          "status": "FIXED_AND_LOCALLY_VALIDATED",
+          "resolution": "Ordinary monthly days and from-end N support 1..27; registered timetable covers leap February and consecutive months; legacy ordinary 28..31 are readable only to publish corrected schedules."
+        },
+        {
+          "id": 3,
+          "severity": "P2",
+          "summary": "Cron mismatch during an enabled DAG update leaves the incorrect DAG running.",
+          "status": "FIXED_AND_LOCALLY_VALIDATED",
+          "resolution": "Requested and rendered cron are validated before Airflow queries or S3 writes/version reservation; invalid running schedules are paused; valid updates resume only after all new acknowledgements."
+        },
+        {
+          "id": 4,
+          "severity": "P2",
+          "summary": "Missing or malformed historical evidence still leaks opaque field/storage exceptions.",
+          "status": "FIXED_AND_LOCALLY_VALIDATED",
+          "resolution": "Malformed historical evidence has explicit base/cause/latest-unchanged/recovery errors; missing artifacts include their S3 URI; fresh initial probe errors retain infrastructure semantics."
+        },
+        {
+          "id": 5,
+          "severity": "P2",
+          "summary": "Release and status sync use inconsistent cron whitespace comparison.",
+          "status": "FIXED_AND_LOCALLY_VALIDATED",
+          "resolution": "Publication and sync use shared schedule extraction and cron normalization; unchanged observed cron remains active across both flows."
+        }
+      ],
+      "regression_tests": {
+        "manager_passed": 668,
+        "manager_skipped": 6,
+        "manager_subtests_passed": 956,
+        "runtime_passed": 112,
+        "frontend_node_passed": 23,
+        "airflow_dag_variants": 14,
+        "month_end_boundary_checks": 1458,
+        "fresh_process_deserialized_dags": 14
+      },
+      "frontend_type_check": "PASS",
+      "frontend_production_build": "PASS",
+      "airflow_evidence": "star-hub-manager/docs/starhub_dag_round2_fixes_airflow.json",
+      "network_attempts_airflow_parse_and_fresh_process": 0,
+      "artifact_sha256": {
+        "star-hub-manager/docs/starhub_dag_round2_fixes.md": "0d7ec193916c4b8e13b10222d033a01e33abb19e1677f93818adb2169c2fab9f",
+        "star-hub-manager/docs/starhub_dag_round2_fixes_airflow.json": "2eb494bef88f207ab81edd6ef82dd1158d7df4cdf162569252f77af12ba8627e",
+        "star-hub-manager/tests/test_round2_fixes.py": "6c76b069e587b7ce7951faa51d7f2d95f5f312921b38856e8c15cfd65c63e447",
+        "templates/airflow/tests/test_round2_fixes.py": "c545a87834a89e63ea3b2f178e50aa5ea1b40228e35174451758477264fe642b",
+        "star-hub-front/tests/schedule.test.mjs": "c28c256c5198304e76efb2c27a0cc442a765ca8cab65f67b5f89548a62dc64c7"
+      },
+      "limits": [
+        "Local validation is complete; real MySQL/MWAA/Databricks/UC/Delta/JDBC acceptance and remote CI remain unperformed.",
+        "From-end scheduling requires the matching MWAA plugin; the code tool uploads the versioned archive but does not update MWAA environment configuration.",
+        "No source commit, DDL, S3 publication, vendor run, business data write or MWAA plugin installation was performed."
+      ]
+    },
+    {
+      "round": 3,
+      "recorded_at_utc": "2026-12-29T10:50:45.564027+00:00",
+      "status": "BLOCKED",
+      "confirmed_findings": 2,
+      "severity_counts": {
+        "P1": 1,
+        "P2": 1
+      },
+      "report": "star-hub-manager/docs/starhub_dag_delivery_review_round3.md",
+      "reproduction_script": "star-hub-manager/docs/starhub_dag_delivery_review_round3_repro.py",
+      "reproduction_evidence": "star-hub-manager/docs/starhub_dag_delivery_review_round3_evidence.json",
+      "reproductions": "ALL_FOUR_DEFECT_SCENARIOS_REPRODUCED",
+      "assertion_meaning": "Passing assertions mean the defects were reproduced",
+      "regression_tests": {
+        "runtime_passed": 112,
+        "manager_config_release_passed": 62,
+        "frontend_node_passed": 23,
+        "airflow_dag_variants": 14,
+        "month_end_boundary_checks": 1458,
+        "fresh_process_deserialized_dags": 14
+      },
+      "prior_checks_not_repeated": [
+        "manager_full_suite_668_passed_6_skipped_956_subtests",
+        "frontend_type_check_and_production_build",
+        "spark_9_cases"
+      ],
+      "airflow_evidence": "star-hub-manager/docs/starhub_dag_delivery_review_round3_airflow.json",
+      "network_attempts": 0,
+      "production_sources_changed_during_review": false,
+      "findings": [
+        {
+          "id": 1,
+          "severity": "P1",
+          "summary": "Missing completed.json and receipt.json cause an old execution to reacquire a completed target lease and rewind latest.",
+          "source": "templates/airflow/starhub_runtime/execution.py:367",
+          "status": "UNFIXED"
+        },
+        {
+          "id": 2,
+          "severity": "P2",
+          "summary": "Malformed initial historical JSON probes bypass HistoricalExecutionUnconfirmed diagnostics.",
+          "source": "templates/airflow/starhub_runtime/execution.py:365",
+          "status": "UNFIXED"
+        }
+      ],
+      "artifact_sha256": {
+        "star-hub-manager/docs/starhub_dag_delivery_review_round3.md": "6a6d99231f0e9b72cb6a4ce6c14bf9d60f7f1596e89ed8c6e5a44512a7cd9fa0",
+        "star-hub-manager/docs/starhub_dag_delivery_review_round3_repro.py": "af831ebd77c0dec8c4833fde21ef65f28d061393622198339fecb45bfbd6f437",
+        "star-hub-manager/docs/starhub_dag_delivery_review_round3_evidence.json": "83ab1a7c6a9d3c8f3396a16dcb9d0d92527934dbc50f26ea1ee8c062b959d403",
+        "star-hub-manager/docs/starhub_dag_delivery_review_round3_airflow.json": "8467a6727865623a90b324218bc8f1241ff19ed737e2b8ac364d8282144bcc14"
+      },
+      "phase": "PRE_FIX_DELIVERY_REVIEW",
+      "artifact_sha256_scope": "AT_TIME_OF_REVIEW_BEFORE_ARCHIVAL_BANNERS"
+    }
+  ],
+  "spark_validation_reused_from_prior_round": true,
+  "spark_rerun_in_round2_fixes": false,
+  "workflow_validation": {
+    "yaml_files_passed": 2,
+    "embedded_python_blocks_compiled": 2
+  },
+  "pre_round3_review_validation": {
+    "recorded_at_utc": "2026-12-29T10:33:48.078273+00:00",
+    "manager": {
+      "passed": 668,
+      "skipped": 6,
+      "subtests_passed": 956,
+      "external_components": "mocked",
+      "skipped_scope": "real MySQL acceptance"
+    },
+    "runtime_recovery_code_release": {
+      "passed": 112,
+      "external_components": "mocked"
+    },
+    "frontend": {
+      "node_tests_passed": 23,
+      "type_check": "PASS",
+      "production_build": "PASS",
+      "separately_executed": true
+    },
+    "airflow": {
+      "scope": "REAL_AIRFLOW_LOCAL_DAGBAG_SERIALIZATION_NOT_DEPLOYED_PLATFORM",
+      "airflow_version": "3.1.8",
+      "network_attempts": 0,
+      "provider_endpoints": [
+        [
+          "GET",
+          "2.2/jobs/get"
+        ],
+        [
+          "POST",
+          "2.2/jobs/run-now"
+        ],
+        [
+          "GET",
+          "2.2/jobs/runs/get"
+        ],
+        [
+          "GET",
+          "2.2/jobs/runs/get-output"
+        ],
+        [
+          "POST",
+          "2.2/jobs/runs/repair"
+        ],
+        [
+          "GET",
+          "2.2/jobs/runs/get"
+        ]
+      ],
+      "dags": [
+        {
+          "dag_id": "cdc_schema_load",
+          "serialized_sha256": "cf559f0149ff1a59c6c26247438eb91f1c321cdc2ccdf246d822d44c016bd467",
+          "operator_module": "starhub_r_9c1bb1a663c032f27970021c.starhub_factory.operators",
+          "responsibility_interval": {
+            "start": "2026-12-28T16:00:00+00:00",
+            "end": "2026-12-28T17:00:00+00:00",
+            "partition_key": "2026122900",
+            "timezone": "Asia/Singapore"
+          },
+          "status": "PASS"
+        },
+        {
+          "dag_id": "cdc_binlog_load",
+          "serialized_sha256": "f17cc77804f0d844de3ef36702d5c231cde28adb3bad06d4e6cc2d9a5469371e",
+          "operator_module": "starhub_r_9c1bb1a663c032f27970021c.starhub_factory.operators",
+          "responsibility_interval": {
+            "start": "2026-12-28T16:00:00+00:00",
+            "end": "2026-12-28T17:00:00+00:00",
+            "partition_key": "2026122900",
+            "timezone": "Asia/Singapore"
+          },
+          "status": "PASS"
+        },
+        {
+          "dag_id": "cdc_ods_load",
+          "serialized_sha256": "e5a77d0f170e8d339c0e30d376e8300c194adc89ab694114042e366ba6695e08",
+          "operator_module": "starhub_r_9c1bb1a663c032f27970021c.starhub_factory.operators",
+          "responsibility_interval": {
+            "start": "2026-12-28T16:00:00+00:00",
+            "end": "2026-12-28T17:00:00+00:00",
+            "partition_key": "2026122900",
+            "timezone": "Asia/Singapore"
+          },
+          "status": "PASS"
+        },
+        {
+          "dag_id": "jdbc_ods_load",
+          "serialized_sha256": "abdd87809e465f429fcc3980b3b261eb3ec8dc8788ba4aa45b3a5e9d786367f0",
+          "operator_module": "starhub_r_9c1bb1a663c032f27970021c.starhub_factory.operators",
+          "responsibility_interval": {
+            "start": "2026-12-28T16:05:00+00:00",
+            "end": "2026-12-28T17:05:00+00:00",
+            "partition_key": "2026122900",
+            "timezone": "Asia/Singapore"
+          },
+          "status": "PASS"
+        },
+        {
+          "dag_id": "collect_ods_load",
+          "serialized_sha256": "9d616c9812712c78d2061cc7f0ccce1a25ce308693684efdbcc94fce79303cdf",
+          "operator_module": "starhub_r_9c1bb1a663c032f27970021c.starhub_factory.operators",
+          "responsibility_interval": {
+            "start": "2026-12-28T16:05:00+00:00",
+            "end": "2026-12-28T17:05:00+00:00",
+            "partition_key": "2026122900",
+            "timezone": "Asia/Singapore"
+          },
+          "status": "PASS"
+        },
+        {
+          "dag_id": "cdc_ods_load_di",
+          "serialized_sha256": "7446448d69f1c496bed53f09fd7426ff44aa7157aa89a767533d00b48fee2e54",
+          "operator_module": "starhub_r_9c1bb1a663c032f27970021c.starhub_factory.operators",
+          "responsibility_interval": {
+            "start": "2026-12-28T16:00:00+00:00",
+            "end": "2026-12-29T16:00:00+00:00",
+            "partition_key": "20261229",
+            "timezone": "Asia/Singapore",
+            "source_start_hour": "2026122900",
+            "source_end_hour": "2026122923"
+          },
+          "status": "PASS"
+        },
+        {
+          "dag_id": "cdc_ods_load_df",
+          "serialized_sha256": "4ddb4d8a093fc0199d2958a665b7c21536a87263b885bd08237d63f7db936e54",
+          "operator_module": "starhub_r_9c1bb1a663c032f27970021c.starhub_factory.operators",
+          "responsibility_interval": {
+            "start": "2026-12-28T16:00:00+00:00",
+            "end": "2026-12-29T16:00:00+00:00",
+            "partition_key": "20261229",
+            "timezone": "Asia/Singapore",
+            "source_start_hour": "2026122900",
+            "source_end_hour": "2026122923"
+          },
+          "status": "PASS"
+        },
+        {
+          "dag_id": "jdbc_month_end_1",
+          "serialized_sha256": "82bd5b406d6475a3c07136073f333ca1d1cd8f5e54e9e6205104c4564d9e96fb",
+          "operator_module": "starhub_r_9c1bb1a663c032f27970021c.starhub_factory.operators",
+          "responsibility_interval": {
+            "start": "2026-11-30T16:00:00+00:00",
+            "end": "2026-12-31T16:00:00+00:00",
+            "partition_key": "202612",
+            "timezone": "Asia/Singapore"
+          },
+          "status": "PASS"
+        },
+        {
+          "dag_id": "jdbc_month_end_2",
+          "serialized_sha256": "3bd89f5db9a46988c7ff29d7f715636c2cfa06377ab3cd2e6699842e42c55475",
+          "operator_module": "starhub_r_9c1bb1a663c032f27970021c.starhub_factory.operators",
+          "responsibility_interval": {
+            "start": "2026-11-30T16:00:00+00:00",
+            "end": "2026-12-31T16:00:00+00:00",
+            "partition_key": "202612",
+            "timezone": "Asia/Singapore"
+          },
+          "status": "PASS"
+        },
+        {
+          "dag_id": "jdbc_month_end_27",
+          "serialized_sha256": "9f065a9671de0150ad5fb6ccb7cd6cb49855f0323359cd15b274372276605b1d",
+          "operator_module": "starhub_r_9c1bb1a663c032f27970021c.starhub_factory.operators",
+          "responsibility_interval": {
+            "start": "2026-12-31T16:00:00+00:00",
+            "end": "2027-01-31T16:00:00+00:00",
+            "partition_key": "202701",
+            "timezone": "Asia/Singapore"
+          },
+          "status": "PASS"
+        },
+        {
+          "dag_id": "jdbc_incremental_hourly",
+          "serialized_sha256": "d5b05321223d0e87b14fe9b63dbc53be5d72bcb68c632d53bbdf5f0148afb4bc",
+          "operator_module": "starhub_r_9c1bb1a663c032f27970021c.starhub_factory.operators",
+          "responsibility_interval": {
+            "start": "2026-12-28T16:00:00+00:00",
+            "end": "2026-12-28T17:00:00+00:00",
+            "partition_key": "2026122900",
+            "timezone": "Asia/Singapore"
+          },
+          "status": "PASS"
+        },
+        {
+          "dag_id": "jdbc_incremental_daily",
+          "serialized_sha256": "4d5508c2be91f5dc1617fe434f0c66896ac74c765a9024a4e4c9ec8f8681ad3f",
+          "operator_module": "starhub_r_9c1bb1a663c032f27970021c.starhub_factory.operators",
+          "responsibility_interval": {
+            "start": "2026-12-28T16:00:00+00:00",
+            "end": "2026-12-29T16:00:00+00:00",
+            "partition_key": "20261229",
+            "timezone": "Asia/Singapore"
+          },
+          "status": "PASS"
+        },
+        {
+          "dag_id": "jdbc_incremental_weekly",
+          "serialized_sha256": "ab0b545e7fed231fdde586820ac64330bc09bf16d96e9f18a8211ac1add61710",
+          "operator_module": "starhub_r_9c1bb1a663c032f27970021c.starhub_factory.operators",
+          "responsibility_interval": {
+            "start": "2027-01-03T16:00:00+00:00",
+            "end": "2027-01-10T16:00:00+00:00",
+            "partition_key": "20270104",
+            "timezone": "Asia/Singapore"
+          },
+          "status": "PASS"
+        },
+        {
+          "dag_id": "jdbc_incremental_monthly",
+          "serialized_sha256": "92579c60b6c04f4e8217ace14a6a52fc3c7ec6f22494ea46880f47efc1abc9a2",
+          "operator_module": "starhub_r_9c1bb1a663c032f27970021c.starhub_factory.operators",
+          "responsibility_interval": {
+            "start": "2026-12-31T16:00:00+00:00",
+            "end": "2027-01-31T16:00:00+00:00",
+            "partition_key": "202701",
+            "timezone": "Asia/Singapore"
+          },
+          "status": "PASS"
+        }
+      ],
+      "month_end_checks": 1458,
+      "fresh_deserialization": {
+        "dags": 14,
+        "network_attempts": 0,
+        "installed_plugin_only": true,
+        "status": "PASS"
+      }
+    },
+    "source_sha256": {
+      ".github/workflows/starhub-code-release.yml": "b06b2341666e2e18d06bd35291c395205466ecec5109d34f86618622b6c0a105",
+      ".github/workflows/starhub-manager.yml": "d20078e97167561ca6e8a9e0e63218ca7a6c84581c303b3e674e7cb0f1f8fdb3",
+      "star-hub-front/src/api/index.ts": "4c312dd11297816b41fe0743792db9618808a1cc1a6dbaecfa2a823c5db9b962",
+      "star-hub-front/src/api/types.ts": "96dc63a4cc146a8f5f0f4ba8aeaec2795cc6c93754a2b8e56b442329c72ca522",
+      "star-hub-front/src/components/JobReleaseStatus.vue": "bb4856d185a87eca085d4ff6616edc68050467ee5d0237360e4354932a4e474a",
+      "star-hub-front/src/components/MonthDayPicker.vue": "937ade660d46076a10ec09fa9de135a96842a9103a65457bacc06e174da2c030",
+      "star-hub-front/src/utils/release.ts": "67ce3182577f7b3bee25a24cc244ddec922b8df4a4e280fcee2d3c40012fc53f",
+      "star-hub-front/src/utils/schedule.ts": "e5be64f54782b6462195186bb5daeefcb52545061476aabcd42ab22493846673",
+      "star-hub-front/src/views/jobs/JobDetailView.vue": "997b3b63ef5146beac0d101a0c747a82aabebcc11bd8644310e8cb00499eedab",
+      "star-hub-front/src/views/jobs/JobListView.vue": "5dbe5858ecfe7750a5ceaf1d4460c3c39b616a4dd2cf3c34edc2a4a1d827da0c",
+      "star-hub-front/src/views/jobs/create/CreateJobOverlay.vue": "8b2287a1b914c205af0a200a11e223f52eca72ba17f9da779e0632bf26e1c54f",
+      "star-hub-front/tests/release.test.mjs": "f37396c505e926f2f4f1886c83ae960d25a3c7d25799e81e9085a2c8670822de",
+      "star-hub-front/tests/schedule.test.mjs": "c28c256c5198304e76efb2c27a0cc442a765ca8cab65f67b5f89548a62dc64c7",
+      "star-hub-manager/app/dag_config_contract.py": "396067bfaafeaa0012a0b75f91e361aa99e8cba63b1199f41ff143bca2455cee",
+      "star-hub-manager/app/services/dag_config_renderer.py": "699cd987ccdffdaf8776d6eaa674658eefeb7ebb85f703b95d2dcee25335674c",
+      "star-hub-manager/app/services/dag_publish_s3.py": "36f6050cbabe07f616ce943af71e62807861e0bcbbca879ea38f375b9ee772f2",
+      "star-hub-manager/app/services/dag_registry.py": "7d37a28fd50b161717a2b2db42d1c10a63bf4247a5b226de9287bae2aa7ffd24",
+      "star-hub-manager/app/services/dag_release.py": "fb18145351853c47b1c72b42d1ee0586713c327506b5e31b84510b27252355c2",
+      "star-hub-manager/app/services/dag_status_sync.py": "3f87ce2b1177697f3daec7b58d97aac9e1b0594ec0fc36f7b532dab0da44e7a8",
+      "star-hub-manager/app/services/jdbc_sources.py": "3619cc073082c9f7cceab2942652a5873ff915704a349c935e1a0f1203623a99",
+      "star-hub-manager/app/services/jobs.py": "4fb897454d1a4265a1fc7a0c0797f9e45effe5fa416db686e031a1690d1fa73e",
+      "star-hub-manager/docs/starhub_dag_delivery_checklist.md": "ea4f5c79410627f95534701f3caf2bc56087c71a7c336a2998f890073a54b795",
+      "star-hub-manager/docs/starhub_dag_delivery_review_round2.md": "55a471d9a80284f47e7b8ecab81889f16299181562d28a846901611534f5503f",
+      "star-hub-manager/docs/starhub_dag_delivery_review_round2_repro.py": "fd53443e00a28143a6ab4b06b21ffe78e6c5746a37d2bd04cc0dae85080902c4",
+      "star-hub-manager/docs/starhub_dag_design_index.md": "59cba3c6a62a3a7ccf8057ce31b1e5e6a4c2edc4034b5de2ca9a0e5c471419d6",
+      "star-hub-manager/docs/starhub_dag_implementation_status.md": "7132c4cd978b33e890564ae854660abf258d69fbb674100c6a3ccade3c45f010",
+      "star-hub-manager/docs/starhub_dag_release_runbook.md": "03ac579e2215c033a431a196a790853ad28f51cd26087d58ed6241b9883991e4",
+      "star-hub-manager/docs/starhub_dag_review_fixes.md": "440d7274810153a420a7e2372fd9ffc5c883b4abe2592ef62d66fcabd922e77a",
+      "star-hub-manager/docs/starhub_dag_round2_fixes.md": "0d7ec193916c4b8e13b10222d033a01e33abb19e1677f93818adb2169c2fab9f",
+      "star-hub-manager/docs/starhub_dag_round2_fixes_airflow.json": "2eb494bef88f207ab81edd6ef82dd1158d7df4cdf162569252f77af12ba8627e",
+      "star-hub-manager/docs/starhub_dag_runtime_config_contract.md": "ad3365995eb745211a1b8192f3d28b7e2d800774f66fe1f8e96ac6e167953975",
+      "star-hub-manager/tests/test_dag_release.py": "05360bdfff430e31e3bf3fbd6db1d151b10a7d3898ef1ca090a990c3e2b110da",
+      "star-hub-manager/tests/test_round2_fixes.py": "6c76b069e587b7ce7951faa51d7f2d95f5f312921b38856e8c15cfd65c63e447",
+      "templates/airflow/STARHUB_DEPLOYMENT.md": "0a651c29c3ff4a8b0944caec09af8ae4b3203c27716e96b5b2f8d2132ad1c186",
+      "templates/airflow/STARHUB_FACTORY.md": "19f2d7e32ccaa9daa06489072fab18d408bd1282d4aa0a681e838dcb2b6c8588",
+      "templates/airflow/code_bootstrap.py": "3a45ea59a5c5003c4ed5cea90946f3d71c54b81c73f4edcc2be4eabc34e4aced",
+      "templates/airflow/release_code.py": "12914169ad9bd03e7e526694ef57eda4518028910490df4e04ed9cb3b0ea29ff",
+      "templates/airflow/starhub_factory/__init__.py": "7f28cc30211d05bb7d890712bd4e3cce1351a436eca643e53ff3ef7a0fc805f9",
+      "templates/airflow/starhub_factory/contract.py": "396067bfaafeaa0012a0b75f91e361aa99e8cba63b1199f41ff143bca2455cee",
+      "templates/airflow/starhub_factory/operators.py": "6afbff18702a200fbf6ec4e042f0607d8d905c830b7182e5ffb8abf1e85a7a5b",
+      "templates/airflow/starhub_monthly_timetable.py": "3131ee670348b248a7dfc0f7497d2aed9fed23ba3ee6ec881ae8c05a01c51953",
+      "templates/airflow/starhub_runtime/__init__.py": "dff3d79e659639c53e4c9420bd4cc75697c58e898a10c4e0f9f361c4489635b4",
+      "templates/airflow/starhub_runtime/cdc_core/__init__.py": "cd0d4f769110882e96d34487b11c122567de57b96e403181939c2b4d59dc3d02",
+      "templates/airflow/starhub_runtime/contracts.py": "35944e5522576d4939134e7e01f77eff59af331c4236a07813370bfd9b136117",
+      "templates/airflow/starhub_runtime/execution.py": "9fdf90e998b0c9942a5cd5c17cf49b2979a34c34b114189fc4fe9149bf5b9cff",
+      "templates/airflow/starhub_runtime/recovery.py": "efee5d84c56b2a6c1f26973c94c221ac550e110200cd62af10a0c4701e26fd47",
+      "templates/airflow/starhub_runtime/remote.py": "4f8b152111ec490f2d7a18f48c6c770f3e54890e1578905d0bffc8dd4f686148",
+      "templates/airflow/starhub_runtime/sql.py": "e0430aedc5011a2a228c7e7d88c894e8ad45139f3048680466e34e6cc5050caa",
+      "templates/airflow/tests/fakes.py": "9ec8276ddf788eabe1bc10ca6e7dda511c21eee07813110477f9f3f6cc6529bf",
+      "templates/airflow/tests/test_delivery_fixes.py": "acb83b182cae207e7a35b1aeb4272090e7acddb9edbaf44e3c0807e396fea123",
+      "templates/airflow/tests/test_round2_fixes.py": "c545a87834a89e63ea3b2f178e50aa5ea1b40228e35174451758477264fe642b",
+      "templates/airflow/validate_starhub_airflow.py": "473a9bd7e4bbd2cb3d78e7bce72dbed4315e865f9d7889a9f81cba4183408f0a",
+      "templates/airflow/validate_starhub_bundle.py": "07b99eb8fc7ac160189e5dc03ec6beda2c37ad28c1c03a95db3818f68cd10b91",
+      "templates/airflow/validate_starhub_spark.py": "3bba8eb35dff198af98f464391df03bbcb4335a93620b794e8caf0363f02abe2",
+      "templates/databricks/starhub_job.py": "e739a63f38e9c247e480225b049b834cd2d519b9f97f94be0ca94895f9556355"
+    }
+  },
+  "pre_round3_fix_validation": {
+    "recorded_at_utc": "2026-12-29T10:51:33.608422+00:00",
+    "manager": {
+      "passed": 668,
+      "skipped": 6,
+      "subtests_passed": 956,
+      "external_components": "mocked",
+      "skipped_scope": "real MySQL acceptance"
+    },
+    "runtime_recovery_code_release": {
+      "passed": 112,
+      "external_components": "mocked"
+    },
+    "frontend": {
+      "node_tests_passed": 23,
+      "type_check": "PASS",
+      "production_build": "PASS",
+      "separately_executed": true
+    },
+    "airflow": {
+      "scope": "REAL_AIRFLOW_LOCAL_DAGBAG_SERIALIZATION_NOT_DEPLOYED_PLATFORM",
+      "airflow_version": "3.1.8",
+      "network_attempts": 0,
+      "provider_endpoints": [
+        [
+          "GET",
+          "2.2/jobs/get"
+        ],
+        [
+          "POST",
+          "2.2/jobs/run-now"
+        ],
+        [
+          "GET",
+          "2.2/jobs/runs/get"
+        ],
+        [
+          "GET",
+          "2.2/jobs/runs/get-output"
+        ],
+        [
+          "POST",
+          "2.2/jobs/runs/repair"
+        ],
+        [
+          "GET",
+          "2.2/jobs/runs/get"
+        ]
+      ],
+      "dags": [
+        {
+          "dag_id": "cdc_schema_load",
+          "serialized_sha256": "2d293d4b091c6680992d3eba0f0cd8c12d360a29a75a58e40c9bbc6ac17f411b",
+          "operator_module": "starhub_r_9c1bb1a663c032f27970021c.starhub_factory.operators",
+          "responsibility_interval": {
+            "start": "2026-12-28T16:00:00+00:00",
+            "end": "2026-12-28T17:00:00+00:00",
+            "partition_key": "2026122900",
+            "timezone": "Asia/Singapore"
+          },
+          "status": "PASS"
+        },
+        {
+          "dag_id": "cdc_binlog_load",
+          "serialized_sha256": "8eddf5aea603bbd58424daa789e8c6081546c909eccbb7a8b7e3e2932ebb3263",
+          "operator_module": "starhub_r_9c1bb1a663c032f27970021c.starhub_factory.operators",
+          "responsibility_interval": {
+            "start": "2026-12-28T16:00:00+00:00",
+            "end": "2026-12-28T17:00:00+00:00",
+            "partition_key": "2026122900",
+            "timezone": "Asia/Singapore"
+          },
+          "status": "PASS"
+        },
+        {
+          "dag_id": "cdc_ods_load",
+          "serialized_sha256": "b44f3e2ef38e8e71bff7b46746c363412571e1947990ab779e992c05ed6c3489",
+          "operator_module": "starhub_r_9c1bb1a663c032f27970021c.starhub_factory.operators",
+          "responsibility_interval": {
+            "start": "2026-12-28T16:00:00+00:00",
+            "end": "2026-12-28T17:00:00+00:00",
+            "partition_key": "2026122900",
+            "timezone": "Asia/Singapore"
+          },
+          "status": "PASS"
+        },
+        {
+          "dag_id": "jdbc_ods_load",
+          "serialized_sha256": "8dcd0aac67b12b19b6bddac143ef63cc1af3220e7503bdd40ac4cf1416a0dcad",
+          "operator_module": "starhub_r_9c1bb1a663c032f27970021c.starhub_factory.operators",
+          "responsibility_interval": {
+            "start": "2026-12-28T16:05:00+00:00",
+            "end": "2026-12-28T17:05:00+00:00",
+            "partition_key": "2026122900",
+            "timezone": "Asia/Singapore"
+          },
+          "status": "PASS"
+        },
+        {
+          "dag_id": "collect_ods_load",
+          "serialized_sha256": "098f9a78120a741397640e22e0702a2cc05e353a91e125ef9c7bf92f0de484af",
+          "operator_module": "starhub_r_9c1bb1a663c032f27970021c.starhub_factory.operators",
+          "responsibility_interval": {
+            "start": "2026-12-28T16:05:00+00:00",
+            "end": "2026-12-28T17:05:00+00:00",
+            "partition_key": "2026122900",
+            "timezone": "Asia/Singapore"
+          },
+          "status": "PASS"
+        },
+        {
+          "dag_id": "cdc_ods_load_di",
+          "serialized_sha256": "59bdf4ef50226c5b637b158f6ba56f44ee6823e3688a1954eaac801325284eec",
+          "operator_module": "starhub_r_9c1bb1a663c032f27970021c.starhub_factory.operators",
+          "responsibility_interval": {
+            "start": "2026-12-28T16:00:00+00:00",
+            "end": "2026-12-29T16:00:00+00:00",
+            "partition_key": "20261229",
+            "timezone": "Asia/Singapore",
+            "source_start_hour": "2026122900",
+            "source_end_hour": "2026122923"
+          },
+          "status": "PASS"
+        },
+        {
+          "dag_id": "cdc_ods_load_df",
+          "serialized_sha256": "8581afc48b1488e7bf925dde0b8ff1bf3120b4abce2bae154635629af955424d",
+          "operator_module": "starhub_r_9c1bb1a663c032f27970021c.starhub_factory.operators",
+          "responsibility_interval": {
+            "start": "2026-12-28T16:00:00+00:00",
+            "end": "2026-12-29T16:00:00+00:00",
+            "partition_key": "20261229",
+            "timezone": "Asia/Singapore",
+            "source_start_hour": "2026122900",
+            "source_end_hour": "2026122923"
+          },
+          "status": "PASS"
+        },
+        {
+          "dag_id": "jdbc_month_end_1",
+          "serialized_sha256": "90eeb12711213173790757a49d97c296ff37de96a8ee285e2b7c96389a1c2502",
+          "operator_module": "starhub_r_9c1bb1a663c032f27970021c.starhub_factory.operators",
+          "responsibility_interval": {
+            "start": "2026-11-30T16:00:00+00:00",
+            "end": "2026-12-31T16:00:00+00:00",
+            "partition_key": "202612",
+            "timezone": "Asia/Singapore"
+          },
+          "status": "PASS"
+        },
+        {
+          "dag_id": "jdbc_month_end_2",
+          "serialized_sha256": "8a9fd1bd4ea8a9215de9934088a1ee2f61b85dca0dbc568e00f96be213b30eb2",
+          "operator_module": "starhub_r_9c1bb1a663c032f27970021c.starhub_factory.operators",
+          "responsibility_interval": {
+            "start": "2026-11-30T16:00:00+00:00",
+            "end": "2026-12-31T16:00:00+00:00",
+            "partition_key": "202612",
+            "timezone": "Asia/Singapore"
+          },
+          "status": "PASS"
+        },
+        {
+          "dag_id": "jdbc_month_end_27",
+          "serialized_sha256": "063c2eea65ff8bc5da3d8d525931613f4d321337d01a9e292455d601c7bdb02a",
+          "operator_module": "starhub_r_9c1bb1a663c032f27970021c.starhub_factory.operators",
+          "responsibility_interval": {
+            "start": "2026-12-31T16:00:00+00:00",
+            "end": "2027-01-31T16:00:00+00:00",
+            "partition_key": "202701",
+            "timezone": "Asia/Singapore"
+          },
+          "status": "PASS"
+        },
+        {
+          "dag_id": "jdbc_incremental_hourly",
+          "serialized_sha256": "ec660fa89635d8b1644d05141937686ef2079a00209580f4eb385dd96e0186b6",
+          "operator_module": "starhub_r_9c1bb1a663c032f27970021c.starhub_factory.operators",
+          "responsibility_interval": {
+            "start": "2026-12-28T16:00:00+00:00",
+            "end": "2026-12-28T17:00:00+00:00",
+            "partition_key": "2026122900",
+            "timezone": "Asia/Singapore"
+          },
+          "status": "PASS"
+        },
+        {
+          "dag_id": "jdbc_incremental_daily",
+          "serialized_sha256": "872cd108f34c65af065082a2a4e94f7d68d5068913afc218a408882a397bb531",
+          "operator_module": "starhub_r_9c1bb1a663c032f27970021c.starhub_factory.operators",
+          "responsibility_interval": {
+            "start": "2026-12-28T16:00:00+00:00",
+            "end": "2026-12-29T16:00:00+00:00",
+            "partition_key": "20261229",
+            "timezone": "Asia/Singapore"
+          },
+          "status": "PASS"
+        },
+        {
+          "dag_id": "jdbc_incremental_weekly",
+          "serialized_sha256": "d27c2693fec92794cf596f95a7029a724b215d4cea46adca4b0887ca00b97027",
+          "operator_module": "starhub_r_9c1bb1a663c032f27970021c.starhub_factory.operators",
+          "responsibility_interval": {
+            "start": "2027-01-03T16:00:00+00:00",
+            "end": "2027-01-10T16:00:00+00:00",
+            "partition_key": "20270104",
+            "timezone": "Asia/Singapore"
+          },
+          "status": "PASS"
+        },
+        {
+          "dag_id": "jdbc_incremental_monthly",
+          "serialized_sha256": "3a7c3cce6ac296c394b205fca3ebce36608247bf2d6cedfa7ecc7edad42e573f",
+          "operator_module": "starhub_r_9c1bb1a663c032f27970021c.starhub_factory.operators",
+          "responsibility_interval": {
+            "start": "2026-12-31T16:00:00+00:00",
+            "end": "2027-01-31T16:00:00+00:00",
+            "partition_key": "202701",
+            "timezone": "Asia/Singapore"
+          },
+          "status": "PASS"
+        }
+      ],
+      "month_end_checks": 1458,
+      "fresh_deserialization": {
+        "dags": 14,
+        "network_attempts": 0,
+        "installed_plugin_only": true,
+        "status": "PASS"
+      }
+    },
+    "source_sha256": {
+      ".github/workflows/starhub-code-release.yml": "b06b2341666e2e18d06bd35291c395205466ecec5109d34f86618622b6c0a105",
+      ".github/workflows/starhub-manager.yml": "d20078e97167561ca6e8a9e0e63218ca7a6c84581c303b3e674e7cb0f1f8fdb3",
+      "star-hub-front/src/api/index.ts": "4c312dd11297816b41fe0743792db9618808a1cc1a6dbaecfa2a823c5db9b962",
+      "star-hub-front/src/api/types.ts": "96dc63a4cc146a8f5f0f4ba8aeaec2795cc6c93754a2b8e56b442329c72ca522",
+      "star-hub-front/src/components/JobReleaseStatus.vue": "bb4856d185a87eca085d4ff6616edc68050467ee5d0237360e4354932a4e474a",
+      "star-hub-front/src/components/MonthDayPicker.vue": "937ade660d46076a10ec09fa9de135a96842a9103a65457bacc06e174da2c030",
+      "star-hub-front/src/utils/release.ts": "67ce3182577f7b3bee25a24cc244ddec922b8df4a4e280fcee2d3c40012fc53f",
+      "star-hub-front/src/utils/schedule.ts": "e5be64f54782b6462195186bb5daeefcb52545061476aabcd42ab22493846673",
+      "star-hub-front/src/views/jobs/JobDetailView.vue": "997b3b63ef5146beac0d101a0c747a82aabebcc11bd8644310e8cb00499eedab",
+      "star-hub-front/src/views/jobs/JobListView.vue": "5dbe5858ecfe7750a5ceaf1d4460c3c39b616a4dd2cf3c34edc2a4a1d827da0c",
+      "star-hub-front/src/views/jobs/create/CreateJobOverlay.vue": "8b2287a1b914c205af0a200a11e223f52eca72ba17f9da779e0632bf26e1c54f",
+      "star-hub-front/tests/release.test.mjs": "f37396c505e926f2f4f1886c83ae960d25a3c7d25799e81e9085a2c8670822de",
+      "star-hub-front/tests/schedule.test.mjs": "c28c256c5198304e76efb2c27a0cc442a765ca8cab65f67b5f89548a62dc64c7",
+      "star-hub-manager/app/dag_config_contract.py": "396067bfaafeaa0012a0b75f91e361aa99e8cba63b1199f41ff143bca2455cee",
+      "star-hub-manager/app/services/dag_config_renderer.py": "699cd987ccdffdaf8776d6eaa674658eefeb7ebb85f703b95d2dcee25335674c",
+      "star-hub-manager/app/services/dag_publish_s3.py": "36f6050cbabe07f616ce943af71e62807861e0bcbbca879ea38f375b9ee772f2",
+      "star-hub-manager/app/services/dag_registry.py": "7d37a28fd50b161717a2b2db42d1c10a63bf4247a5b226de9287bae2aa7ffd24",
+      "star-hub-manager/app/services/dag_release.py": "fb18145351853c47b1c72b42d1ee0586713c327506b5e31b84510b27252355c2",
+      "star-hub-manager/app/services/dag_status_sync.py": "3f87ce2b1177697f3daec7b58d97aac9e1b0594ec0fc36f7b532dab0da44e7a8",
+      "star-hub-manager/app/services/jdbc_sources.py": "3619cc073082c9f7cceab2942652a5873ff915704a349c935e1a0f1203623a99",
+      "star-hub-manager/app/services/jobs.py": "4fb897454d1a4265a1fc7a0c0797f9e45effe5fa416db686e031a1690d1fa73e",
+      "star-hub-manager/docs/starhub_dag_delivery_checklist.md": "aa89fee0a68281683279f603929fd021f717ab910e4e6bd8c1639fa0e5580b5e",
+      "star-hub-manager/docs/starhub_dag_delivery_review_round2.md": "55a471d9a80284f47e7b8ecab81889f16299181562d28a846901611534f5503f",
+      "star-hub-manager/docs/starhub_dag_delivery_review_round2_repro.py": "fd53443e00a28143a6ab4b06b21ffe78e6c5746a37d2bd04cc0dae85080902c4",
+      "star-hub-manager/docs/starhub_dag_delivery_review_round3.md": "6a6d99231f0e9b72cb6a4ce6c14bf9d60f7f1596e89ed8c6e5a44512a7cd9fa0",
+      "star-hub-manager/docs/starhub_dag_delivery_review_round3_airflow.json": "8467a6727865623a90b324218bc8f1241ff19ed737e2b8ac364d8282144bcc14",
+      "star-hub-manager/docs/starhub_dag_delivery_review_round3_evidence.json": "83ab1a7c6a9d3c8f3396a16dcb9d0d92527934dbc50f26ea1ee8c062b959d403",
+      "star-hub-manager/docs/starhub_dag_delivery_review_round3_repro.py": "af831ebd77c0dec8c4833fde21ef65f28d061393622198339fecb45bfbd6f437",
+      "star-hub-manager/docs/starhub_dag_design_index.md": "01f94c564c1fda9f4beb7deee12959d75cc1d7dd5932bf6c664f190f62c9291e",
+      "star-hub-manager/docs/starhub_dag_implementation_status.md": "6076ac9d580a1bcf066b64849a88913d7a1350c429605309ab080bc2d397db62",
+      "star-hub-manager/docs/starhub_dag_release_runbook.md": "03ac579e2215c033a431a196a790853ad28f51cd26087d58ed6241b9883991e4",
+      "star-hub-manager/docs/starhub_dag_review_fixes.md": "440d7274810153a420a7e2372fd9ffc5c883b4abe2592ef62d66fcabd922e77a",
+      "star-hub-manager/docs/starhub_dag_round2_fixes.md": "563d8a701ba2af69388d6a479cb4428978c3d521f53314c72176e38a98a56501",
+      "star-hub-manager/docs/starhub_dag_round2_fixes_airflow.json": "2eb494bef88f207ab81edd6ef82dd1158d7df4cdf162569252f77af12ba8627e",
+      "star-hub-manager/docs/starhub_dag_runtime_config_contract.md": "ad3365995eb745211a1b8192f3d28b7e2d800774f66fe1f8e96ac6e167953975",
+      "star-hub-manager/tests/test_dag_release.py": "05360bdfff430e31e3bf3fbd6db1d151b10a7d3898ef1ca090a990c3e2b110da",
+      "star-hub-manager/tests/test_round2_fixes.py": "6c76b069e587b7ce7951faa51d7f2d95f5f312921b38856e8c15cfd65c63e447",
+      "templates/airflow/STARHUB_DEPLOYMENT.md": "0a651c29c3ff4a8b0944caec09af8ae4b3203c27716e96b5b2f8d2132ad1c186",
+      "templates/airflow/STARHUB_FACTORY.md": "19f2d7e32ccaa9daa06489072fab18d408bd1282d4aa0a681e838dcb2b6c8588",
+      "templates/airflow/code_bootstrap.py": "3a45ea59a5c5003c4ed5cea90946f3d71c54b81c73f4edcc2be4eabc34e4aced",
+      "templates/airflow/release_code.py": "12914169ad9bd03e7e526694ef57eda4518028910490df4e04ed9cb3b0ea29ff",
+      "templates/airflow/starhub_factory/__init__.py": "7f28cc30211d05bb7d890712bd4e3cce1351a436eca643e53ff3ef7a0fc805f9",
+      "templates/airflow/starhub_factory/contract.py": "396067bfaafeaa0012a0b75f91e361aa99e8cba63b1199f41ff143bca2455cee",
+      "templates/airflow/starhub_factory/operators.py": "6afbff18702a200fbf6ec4e042f0607d8d905c830b7182e5ffb8abf1e85a7a5b",
+      "templates/airflow/starhub_monthly_timetable.py": "3131ee670348b248a7dfc0f7497d2aed9fed23ba3ee6ec881ae8c05a01c51953",
+      "templates/airflow/starhub_runtime/__init__.py": "dff3d79e659639c53e4c9420bd4cc75697c58e898a10c4e0f9f361c4489635b4",
+      "templates/airflow/starhub_runtime/cdc_core/__init__.py": "cd0d4f769110882e96d34487b11c122567de57b96e403181939c2b4d59dc3d02",
+      "templates/airflow/starhub_runtime/contracts.py": "35944e5522576d4939134e7e01f77eff59af331c4236a07813370bfd9b136117",
+      "templates/airflow/starhub_runtime/execution.py": "9fdf90e998b0c9942a5cd5c17cf49b2979a34c34b114189fc4fe9149bf5b9cff",
+      "templates/airflow/starhub_runtime/recovery.py": "efee5d84c56b2a6c1f26973c94c221ac550e110200cd62af10a0c4701e26fd47",
+      "templates/airflow/starhub_runtime/remote.py": "4f8b152111ec490f2d7a18f48c6c770f3e54890e1578905d0bffc8dd4f686148",
+      "templates/airflow/starhub_runtime/sql.py": "e0430aedc5011a2a228c7e7d88c894e8ad45139f3048680466e34e6cc5050caa",
+      "templates/airflow/tests/fakes.py": "9ec8276ddf788eabe1bc10ca6e7dda511c21eee07813110477f9f3f6cc6529bf",
+      "templates/airflow/tests/test_delivery_fixes.py": "acb83b182cae207e7a35b1aeb4272090e7acddb9edbaf44e3c0807e396fea123",
+      "templates/airflow/tests/test_round2_fixes.py": "c545a87834a89e63ea3b2f178e50aa5ea1b40228e35174451758477264fe642b",
+      "templates/airflow/validate_starhub_airflow.py": "473a9bd7e4bbd2cb3d78e7bce72dbed4315e865f9d7889a9f81cba4183408f0a",
+      "templates/airflow/validate_starhub_bundle.py": "07b99eb8fc7ac160189e5dc03ec6beda2c37ad28c1c03a95db3818f68cd10b91",
+      "templates/airflow/validate_starhub_spark.py": "3bba8eb35dff198af98f464391df03bbcb4335a93620b794e8caf0363f02abe2",
+      "templates/databricks/starhub_job.py": "e739a63f38e9c247e480225b049b834cd2d519b9f97f94be0ca94895f9556355"
+    },
+    "latest_delivery_review": {
+      "round": 3,
+      "recorded_at_utc": "2026-12-29T10:50:45.564027+00:00",
+      "status": "BLOCKED",
+      "confirmed_findings": 2,
+      "severity_counts": {
+        "P1": 1,
+        "P2": 1
+      },
+      "report": "star-hub-manager/docs/starhub_dag_delivery_review_round3.md",
+      "reproduction_script": "star-hub-manager/docs/starhub_dag_delivery_review_round3_repro.py",
+      "reproduction_evidence": "star-hub-manager/docs/starhub_dag_delivery_review_round3_evidence.json",
+      "reproductions": "ALL_FOUR_DEFECT_SCENARIOS_REPRODUCED",
+      "assertion_meaning": "Passing assertions mean the defects were reproduced",
+      "regression_tests": {
+        "runtime_passed": 112,
+        "manager_config_release_passed": 62,
+        "frontend_node_passed": 23,
+        "airflow_dag_variants": 14,
+        "month_end_boundary_checks": 1458,
+        "fresh_process_deserialized_dags": 14
+      },
+      "prior_checks_not_repeated": [
+        "manager_full_suite_668_passed_6_skipped_956_subtests",
+        "frontend_type_check_and_production_build",
+        "spark_9_cases"
+      ],
+      "airflow_evidence": "star-hub-manager/docs/starhub_dag_delivery_review_round3_airflow.json",
+      "network_attempts": 0,
+      "production_sources_changed_during_review": false,
+      "findings": [
+        {
+          "id": 1,
+          "severity": "P1",
+          "summary": "Missing completed.json and receipt.json cause an old execution to reacquire a completed target lease and rewind latest.",
+          "source": "templates/airflow/starhub_runtime/execution.py:367",
+          "status": "UNFIXED"
+        },
+        {
+          "id": 2,
+          "severity": "P2",
+          "summary": "Malformed initial historical JSON probes bypass HistoricalExecutionUnconfirmed diagnostics.",
+          "source": "templates/airflow/starhub_runtime/execution.py:365",
+          "status": "UNFIXED"
+        }
+      ],
+      "artifact_sha256": {
+        "star-hub-manager/docs/starhub_dag_delivery_review_round3.md": "6a6d99231f0e9b72cb6a4ce6c14bf9d60f7f1596e89ed8c6e5a44512a7cd9fa0",
+        "star-hub-manager/docs/starhub_dag_delivery_review_round3_repro.py": "af831ebd77c0dec8c4833fde21ef65f28d061393622198339fecb45bfbd6f437",
+        "star-hub-manager/docs/starhub_dag_delivery_review_round3_evidence.json": "83ab1a7c6a9d3c8f3396a16dcb9d0d92527934dbc50f26ea1ee8c062b959d403",
+        "star-hub-manager/docs/starhub_dag_delivery_review_round3_airflow.json": "8467a6727865623a90b324218bc8f1241ff19ed737e2b8ac364d8282144bcc14"
+      }
+    }
+  },
+  "round3_checks_reused_not_repeated": {
+    "manager": {
+      "passed": 668,
+      "skipped": 6,
+      "subtests_passed": 956
+    },
+    "frontend": {
+      "node_tests_passed": 23,
+      "type_check": "PASS",
+      "production_build": "PASS"
+    },
+    "spark_cases_passed": 9,
+    "workflow_yaml_and_embedded_python": "PASS"
+  },
+  "spark_rerun_in_round3_fixes": false,
+  "pr_document_formatting": {
+    "recorded_at_utc": "2026-12-29T11:10:06.098334+00:00",
+    "scope": "MARKDOWN_HARD_BREAK_AND_EOF_FORMATTING_ONLY_NO_PRODUCTION_CHANGE",
+    "before_sha256": {
+      "starhub_dag_api_change_plan.md": "aa55f307f72a1abd542534b4e19ac4fc2a36c18c5b9aac5211ea25451d0b9a52",
+      "starhub_dag_async_release_and_audit_impl.md": "89d6d97471f6b610658b8e184d0403139a2face0b58f68cca4ad6fb53de16c9e",
+      "starhub_dag_db_migration_plan.md": "c867e131d0ff160f464d957b8c7b37e0770669ff274a5cf177f4992d9f31c715",
+      "starhub_dag_design_index.md": "9914f4130e3d303282469e44c29fe2737b22464753cd86274b08b573153f7530",
+      "starhub_dag_publish_and_audit_plan.md": "392eeccd9b3333d08350917cac4293c9376155ed8974897ba25fa0e848f404e6",
+      "starhub_dag_release_runbook.md": "03ac579e2215c033a431a196a790853ad28f51cd26087d58ed6241b9883991e4",
+      "starhub_dag_runtime_config_contract.md": "ad3365995eb745211a1b8192f3d28b7e2d800774f66fe1f8e96ac6e167953975"
+    },
+    "after_sha256": {
+      "starhub_dag_api_change_plan.md": "2c2d6ee5441e571dad39ed7bb5c69f5ced70a8d53568027e07eb7861fbd81432",
+      "starhub_dag_async_release_and_audit_impl.md": "380652ec9a240682833071e5cecba00259a434c898beb413e6a0b2913183b3b1",
+      "starhub_dag_db_migration_plan.md": "2ee9d729119b0537dee459e51155c37839cba0c44884ec04ba2b6bd2894a905a",
+      "starhub_dag_design_index.md": "66ed49df1363420755cef24635ecc6741532effe3b940045185647a421d966fb",
+      "starhub_dag_publish_and_audit_plan.md": "6342efdef964822261aae5906ff28ad0ba912697d3bda37fdf518213bc985b93",
+      "starhub_dag_release_runbook.md": "6b4e01a9ce5eb0ec1892d521059c2d0b1cfb377b28f9c9d162fe63b2c6464f82",
+      "starhub_dag_runtime_config_contract.md": "afec0b08855c04f5df221d92e4093981cc011e6409e6e47bb06aa47b6c309785"
+    }
+  }
+}

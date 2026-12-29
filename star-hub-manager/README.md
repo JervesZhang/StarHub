@@ -36,6 +36,24 @@ python run.py
 
 Airflow 对接 AWS MWAA Airflow 3.3.1：Manager 用 IAM 调用 `create_web_login_token`，再 `POST /pluginsv2/aws_mwaa/login` 换 JWT，随后访问 `/api/v2`。自建环境仍可用 `POST /auth/token`。Airflow / S3 / Databricks / 湖仓引擎未配置时，相关查询返回 503，不会假装 DAG 已运行。
 
+## DAG 发布现状与设计文档
+
+已实现 **异步配置发布 → S3 不可变版本/current 条件写入 → Airflow 精确版本确认 → 恢复/暂停 → 状态观测** 的控制面链路，以及独立事务 API/组件审计。已补齐五类内置运行适配器、代码制品发布/回滚、前端期望/发布/实际状态与审计查询。真实环境尚未验收，不能把本地测试等同于已部署。详见 [实现状态与验收边界](docs/starhub_dag_implementation_status.md)。
+
+原始设计与迁移上下文见：
+
+- [`D:\program\personal\StarHub\star-hub-manager\docs\starhub_dag_design_index.md`](D:\program\personal\StarHub\star-hub-manager\docs\starhub_dag_design_index.md)
+
+当前设计基线包括：
+
+1. 发布走**异步**。
+2. 数据模型**一步到位拆分**。
+3. **CDC / JDBC / API 一起做**。
+4. **统一审计一起做**。
+5. MWAA DAG 配置路径前缀采用 **`starhub/dags/`**。
+
+设计文档保留原始决策；当前可用能力、已知限制与上线前检查以实现状态文档为准。发布受理为 HTTP 202，不等于后台任务已成功。已有库需先手工执行审核后的 `sql/mysql_alter_starhub_dag_release.sql`，启动不自动补表。
+
 当前 AWS 身份模型分两层：
 
 - **Manager 运行身份**：来自部署环境默认 AWS 凭证，例如 EKS ServiceAccount IAM Role / EC2 Instance Role。当前用于调用 MWAA `create_web_login_token`，以及对登记的 S3 `role_arn` 执行 `sts:AssumeRole`。
@@ -54,4 +72,4 @@ Airflow 对接 AWS MWAA Airflow 3.3.1：Manager 用 IAM 调用 `create_web_login
 
 见前端 PRD §8。不暴露 `/api/v1/dataphin/*`。CDC 内部仍使用 `cdc_*` 表；海外任务使用 `hub_*` 表。
 
-
+本次研发交付、会话同步与验证结果见 [交付清单](docs/starhub_dag_delivery_checklist.md)；固定 Job、部署 manifest、权限和恢复步骤见 [部署手册](../templates/airflow/STARHUB_DEPLOYMENT.md)。

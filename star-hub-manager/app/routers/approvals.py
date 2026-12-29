@@ -460,7 +460,11 @@ async def approve_request(
             async with httpx.AsyncClient(
                 transport=transport, base_url="http://approval.local"
             ) as client:
-                with approval_execution(claimed.requester):
+                from app.audit_context import audit_scope, context
+                with approval_execution(claimed.requester), audit_scope(
+                    **{**context(), "approval_id": approval_id, "caller_type": "approval",
+                       "requester": claimed.requester, "reviewer": admin.username}
+                ):
                     response = await client.request(
                         claimed.request_method,
                         claimed.url,
@@ -475,7 +479,8 @@ async def approve_request(
             result: Any = response.json()
         except ValueError:
             result = response.text[:4000] if response.text else None
-        succeeded = 200 <= response.status_code < 300 and response.status_code != 202
+        awaiting_approval = isinstance(result, dict) and isinstance(result.get("detail"), dict) and result["detail"].get("code") == "approval_required"
+        succeeded = 200 <= response.status_code < 300 and not awaiting_approval
         payload = await run_in_threadpool(
             _complete_approval_execution,
             db,
