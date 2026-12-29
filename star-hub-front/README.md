@@ -18,9 +18,12 @@ pnpm dev
 ## 构建
 
 ```sh
-pnpm type-check
 pnpm build
 ```
+
+`build` 先运行 Vite，生成自动导入和组件类型声明，再执行 TypeScript 类型检查；任一步失败都会使构建失败。首次克隆时使用这个完整流程，避免并行类型检查早于声明生成。声明文件仍由插件生成并保持 Git 忽略。
+
+声明已生成后，可用 `pnpm type-check` 单独检查类型。
 
 ## 部署
 
