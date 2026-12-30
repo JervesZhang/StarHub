@@ -35,7 +35,7 @@ export function colType(c: ColLike): string {
     if (length != null) return `${base}(${length})`
     return base
   }
-  // 仓内列：优先归一化类型（去掉整型显示宽度），原始值在 type / column_type。
+  // 仓内列优先使用 Unity Catalog 的展示类型。
   const normalized = asText(rec.type_normalized)
   if (normalized) return normalized
   return asText(rec.type, rec.column_type, rec.data_type)

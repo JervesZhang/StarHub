@@ -72,7 +72,7 @@ def applied_version(note):
 
 def warehouse_history(db, layer, instance, schema, table=None, *, evolved_only=True,
                       from_ts=None, to_ts=None, limit=100, offset=0):
-    from app.services.schema_query import warehouse_table_name, dwd_warehouse_table_name
+    from app.services import ods_names
     from app.config import get_settings
     from app.serialize import dt_iso
     if layer not in {"ods", "dwd"}:
@@ -89,14 +89,14 @@ def warehouse_history(db, layer, instance, schema, table=None, *, evolved_only=T
                     applied_version=version, applied_to_ods=version is not None,
                     evolve_note=row["schema_evolve_note"], warehouse_db=get_settings().databricks_binlog_schema)
         if layer != "dwd":
-            base["warehouse_table"] = warehouse_table_name(layer, instance, schema, row["table_name"])
+            base["warehouse_table"] = ods_names.cdc_binlog_ods(schema, row["table_name"], instance)
             items.append(base)
         else:
             for config in configs:
                 if config.src_table != row["table_name"]:
                     continue
                 items.append(dict(base, table_mode=config.table_mode, warehouse_db=config.business_db,
-                    warehouse_table=dwd_warehouse_table_name(instance, schema, config.src_table, config.table_mode),
+                    warehouse_table=ods_names.cdc_warehouse_ods(schema, config.src_table, instance, config.table_mode),
                     # Audit of the retained target, not an eligibility/load gate.
                     applied_to_dwd=version is not None and _complete_success(config) and config.evolved_version >= version,
                     evolved_version=config.evolved_version, last_evolved_at=dt_iso(config.last_evolved_at)))
@@ -129,7 +129,4 @@ def attach_success(db, items, layer, instance, schema, *, include_columns=False)
             item["evolved_primary_keys"] = config["evolved_primary_keys"]
             if with_columns:
                 item["target_columns"] = config["target_columns_json"]
-                item["registry"] = [dict(column_name=c["column_name"], sr_type=c["target_type"],
-                    column_comment=c["column_comment"], ordinal=n + 1) for n, c in
-                    enumerate(config["target_columns_json"] or [])]
     return items

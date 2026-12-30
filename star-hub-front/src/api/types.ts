@@ -1049,12 +1049,6 @@ export interface WarehouseColumn {
   [k: string]: unknown
 }
 
-export interface StructField {
-  name: string
-  type: string
-  type_normalized?: string
-}
-
 export interface WarehouseLatestItem {
   layer: WarehouseLayer
   src_instance: string
@@ -1069,14 +1063,12 @@ export interface WarehouseLatestItem {
   columns: WarehouseColumn[]
   table_mode?: string
   enabled?: boolean
-  struct_fields?: StructField[]
-  registry?: {
+  target_columns?: {
     column_name: string
-    sr_type: string
-    ordinal: number | null
+    target_type: string
+    source_type: string
     column_comment: string
-    updated_at: string | null
-  }[]
+  }[] | null
 }
 
 export interface WarehouseLatestResp {

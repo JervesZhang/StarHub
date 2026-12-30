@@ -698,12 +698,45 @@ def test_warehouse_latest_uses_mysql_snapshot_and_unity_catalog(db, monkeypatch,
     assert detailed[0]["exists"] is True
     assert [c["name"] for c in detailed[0]["columns"]] == ["id", "created_at"]
     assert detailed[0]["target_columns"] == TARGET
+    assert "registry" not in detailed[0]
 
     response = router.get_warehouse_latest(
         layer=layer, instance="i1", schema="db", table="t1",
         mode="hi" if layer == "dwd" else None, include_columns=False, db=db,
     )
     assert response["count"] == 1 and response["items"][0]["exists"] is True
+
+
+def test_catalog_types_preserve_timestamp_semantics_and_nested_fields():
+    from app.services.schema_query import _uc_columns
+
+    nested = "array<struct<orderId:bigint,amount:decimal(18,2)>>"
+    columns = _uc_columns([
+        {"col_name": "ts", "data_type": "timestamp_ntz"},
+        {"col_name": "orders", "data_type": nested},
+        {"col_name": "price", "data_type": "decimal(18,2)"},
+    ])
+    assert [col["type_normalized"] for col in columns] == ["TIMESTAMP_NTZ", nested, "DECIMAL(18,2)"]
+
+
+@pytest.mark.parametrize("layer", ["ods", "dwd"])
+def test_warehouse_queries_use_dag_table_names(db, monkeypatch, layer):
+    from app.services import databricks_client, ods_names, schema_query
+
+    table, (config,) = onboard(db, modes=("hi",))
+    table.table_name = config.src_table = "orders_"
+    db.commit()
+    meta.ingest_source_events(db, [replace(source_event(), table_name="orders_")])
+    db.commit()
+    monkeypatch.setattr(databricks_client, "require_warehouse", lambda: None)
+    exists = Mock(return_value=False)
+    monkeypatch.setattr(databricks_client, "table_exists", exists)
+    expected = (ods_names.cdc_binlog_ods("db", "orders_", "i1") if layer == "ods"
+                else ods_names.cdc_warehouse_ods("db", "orders_", "i1", "hi"))
+    items = schema_query.warehouse_latest(layer, "i1", "db", db=db)
+    assert items[0]["warehouse_table"] == exists.call_args.args[2] == expected
+    _, history = schema_query.warehouse_history(layer, "i1", "db", evolved_only=False, db=db)
+    assert history[0]["warehouse_table"] == expected
 
 
 def test_warehouse_latest_lists_unbuilt_onboarded_tables_without_404(db, monkeypatch):

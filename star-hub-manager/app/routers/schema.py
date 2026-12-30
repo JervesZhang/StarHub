@@ -370,10 +370,10 @@ def get_warehouse_latest(
     include_columns: bool | None = Query(None),
     db: Session = Depends(get_db),
 ):
-    """ods/dwd 最新仓内 Schema（控制面 MySQL 权威）。
-    ODS 以 cdc_table、DWD 以 cdc_dwd_table 列出行；exists/columns 取自本层完整成功快照（target_columns_json），不读 StarRocks。
+    """ods/dwd 最新仓内 Schema。
+    ODS 以 cdc_table、DWD 以 cdc_dwd_table 列出行。Unity Catalog 提供 exists 和 columns，MySQL 保存已核验的 target_columns。
     DWD 表名 ods_cdc_{schema}__{table}_{instance}_{mode}，单表默认 mode=hi；库级含 enabled。
-    不带 table 时默认不回 columns / registry（仓内结构列表）；带 table 时默认带列（列详情 / 对照）。
+    不带 table 时默认返回空的 columns 并省略 target_columns，带 table 时默认带列。
     单表仅在控制面无配置行时 404；exists=false（未建表）仍返回项，供抽屉空态。"""
     try:
         items = warehouse_latest(
