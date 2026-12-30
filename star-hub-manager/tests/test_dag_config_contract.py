@@ -129,11 +129,17 @@ def test_factory_builds_stable_paused_dags_with_importable_operator(monkeypatch,
     class Operator:
         def __init__(self, **kwargs):
             self.kwargs = kwargs
+            self.task_id = kwargs["task_id"]
+            self.upstream_task_ids = set()
             built[-1].tasks.append(self)
+        def __rshift__(self, other):
+            other.upstream_task_ids.add(self.task_id)
+            return other
     modules = {name: types.ModuleType(name) for name in (
         "airflow", "airflow.sdk", "airflow.timetables", "airflow.timetables.interval", "pendulum")}
     modules["airflow.sdk"].DAG = Dag
     modules["airflow.sdk"].BaseOperator = Operator
+    modules["airflow.sdk"].BaseSensorOperator = Operator
     modules["airflow.timetables.interval"].CronDataIntervalTimetable = lambda cron, **kw: (cron, kw)
     modules["pendulum"].datetime = lambda *args, **kw: (args, kw)
     for name, module in modules.items():
@@ -156,7 +162,9 @@ def test_factory_builds_stable_paused_dags_with_importable_operator(monkeypatch,
     dag = dags[c["dag_id"]]
     assert dag.kwargs["is_paused_upon_creation"] is True
     assert dag.kwargs["catchup"] is False and dag.kwargs["max_active_runs"] == 1
-    operator = dag.tasks[0]
+    assert {op.task_id for op in dag.tasks} == {"jdbc_extract", "ods_load"}
+    operator = next(op for op in dag.tasks if op.task_id == "ods_load")
+    assert operator.upstream_task_ids == {"jdbc_extract"}
     assert operator.__class__.__module__ == "starhub_factory.operators"
     assert operator.execute({}) == {"published": True}
     operator.config = copy.deepcopy(c)
