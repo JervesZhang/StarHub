@@ -114,7 +114,12 @@ def validate_deployment(value):
             raise ValueError("fixed credential-free JDBC URL required")
         if binding.get("timezone") not in {"UTC", "Asia/Shanghai", "Asia/Singapore", "Asia/Tokyo"}:
             raise ValueError("fixed non-DST JDBC session timezone required")
-        secret_reference(binding.get("user_secret")); secret_reference(binding.get("password_secret"))
+        if not re.fullmatch(r"[A-Za-z0-9_.-]{1,128}", binding.get("connection_id", "")):
+            raise ValueError("fixed Airflow JDBC connection required")
+        if re.search(r"(?i)[?&](sslMode=(?!VERIFY_IDENTITY(?:&|$))|useSSL=false|verifyServerCertificate=false)", url):
+            raise ValueError("JDBC TLS verification required")
+        if "user_secret" in binding or "password_secret" in binding:
+            raise ValueError("JDBC credentials belong in the Airflow connection")
     for instance, binding in cdc_sources.items():
         identifier(instance)
         if not isinstance(binding.get("databases"), list) or not binding["databases"]:
@@ -177,6 +182,8 @@ def validate_runtime_config(config, deployment):
         landing = deployment["landings"].get(extras.get("s3_source"))
         if not landing:
             raise ValueError("landing source not allowlisted")
+        if config["ingest_type"] == "jdbc" and "starhub-jdbc" not in landing["producers"]:
+            raise ValueError("JDBC producer not allowlisted")
         path = prefix(source.get("landing_path"))
         if not path.startswith(prefix(landing["prefix"])):
             raise ValueError("landing path escapes source prefix")

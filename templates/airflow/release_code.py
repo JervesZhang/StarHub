@@ -19,7 +19,7 @@ ROOT = Path(__file__).resolve().parents[2]
 PREFIX = "starhub/dags/"
 CORE = ("contracts.py", "schema_ingestion.py", "schema_evolve.py", "loading_sql.py")
 FACTORY = ("__init__.py", "contract.py", "operators.py")
-RUNTIME = ("__init__.py", "contracts.py", "execution.py", "remote.py", "sql.py", "recovery.py", "cdc_core/__init__.py")
+RUNTIME = ("__init__.py", "contracts.py", "execution.py", "remote.py", "jdbc.py", "sql.py", "recovery.py", "cdc_core/__init__.py")
 
 
 def build(spec, output, revision):

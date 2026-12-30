@@ -84,8 +84,12 @@ def build_dags(configs: list[dict], adapters: dict, *, runtime_module: str = "")
                           "retries": retry["retries"],
                           "retry_delay": timedelta(seconds=retry["retry_delay_sec"])},
         ) as dag:
-            StarHubRuntimeOperator(task_id=config["run_kind"], config=config,
+            load = StarHubRuntimeOperator(task_id=config["run_kind"], config=config,
                             runtime_module=runtime_module,
                             pool=runtime.get("pool", "starhub_default"))
+            if config["ingest_type"] == "jdbc":
+                extract = StarHubRuntimeOperator(task_id="jdbc_extract", config=config, runtime_module=runtime_module,
+                                                pool=runtime.get("pool", "starhub_default"))
+                extract >> load
         dags[config["dag_id"]] = dag
     return dags

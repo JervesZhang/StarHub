@@ -23,7 +23,12 @@ def clients(config):
     spec = deployment()
     s3 = MemoryS3()
     storage = Storage(s3, spec["execution_bucket"], spec["execution_prefix"])
-    if config["ingest_type"] != "jdbc" and not (config["ingest_type"] == "cdc" and config["run_kind"] == "ods_load"):
+    if config["ingest_type"] == "jdbc":
+        from starhub_runtime.jdbc import publish
+        for offset in (0, 1, -1):
+            ctx = {k: v + timedelta(hours=offset) for k, v in context().items()}
+            publish(config, interval_for(config, ctx), spec, storage, lambda *_: [])
+    elif not (config["ingest_type"] == "cdc" and config["run_kind"] == "ods_load"):
         path = config["source"]["landing_path"]
         if config["run_kind"] == "binlog_load":
             path += config["source"]["table"] + "/"
@@ -306,6 +311,26 @@ def test_closed_partition_cannot_be_replaced(mutation):
     assert not values[2].tokens
 
 
+@pytest.mark.parametrize("empty", [True, False])
+def test_airflow_jdbc_reuses_closed_partition_across_releases(empty):
+    from starhub_runtime.jdbc import publish
+    c = configs()[3]
+    spec = deployment()
+    storage = Storage(MemoryS3(), spec["execution_bucket"], spec["execution_prefix"])
+    interval = interval_for(c, context())
+    identity = publish(c, interval, spec, storage, lambda *_: [] if empty else [b"data"])
+    spec["timeout_seconds"] += 1
+    c["publish_version"] += 1
+    fail = lambda *_: pytest.fail("must not extract again")
+    assert publish(c, interval, spec, storage, fail) == identity
+    from starhub_runtime.execution import freeze_inputs
+    frozen = freeze_inputs(c, interval, spec, storage, "another")
+    assert frozen["marker"]["file_count"] == (0 if empty else 1)
+    c["source"]["extract"]["source_table"] = "other"
+    with pytest.raises(RuntimeFailure, match="incompatible"):
+        publish(c, interval, spec, storage, fail)
+
+
 def test_missing_inventory_never_reaches_load():
     c = configs()[-1]
     values = clients(c)
@@ -315,5 +340,15 @@ def test_missing_inventory_never_reaches_load():
     del marker["inventory_sha256"]
     objects[key] = canonical(marker)
     with pytest.raises(RuntimeFailure, match="inventory_sha256"):
+        run(c, values)
+    assert not values[2].tokens
+
+
+def test_jdbc_ods_requires_landing_before_submit():
+    c = configs()[3]
+    values = clients(c)
+    part = interval_for(c, context())["partition_key"]
+    del values[1].client.objects["landing-test", c["source"]["landing_path"] + part + "/done.json"]
+    with pytest.raises(InputPending):
         run(c, values)
     assert not values[2].tokens

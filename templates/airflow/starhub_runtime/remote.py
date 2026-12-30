@@ -11,11 +11,10 @@ from datetime import datetime, timedelta
 import hashlib
 import json
 from urllib.parse import urlsplit
-from zoneinfo import ZoneInfo
 
 from .contracts import RuntimeFailure, canonical, digest, validate_runtime_config
 from .execution import MAX_OBJECT, require_daily_binlog, source_hour_receipt, verify_job
-from .sql import jdbc_query, registered_columns, warehouse_query
+from .sql import registered_columns, warehouse_query
 from .cdc_core.contracts import decoded, ident, literal, source_lock, table
 from .cdc_core.schema_ingestion import KEY_WHERE, ingest_events, parse_records
 from .cdc_core.schema_evolve import (DWD_SYSTEM_COLUMNS, SYSTEM_COLUMNS, DeltaTarget, capture,
@@ -254,33 +253,12 @@ class RemoteRunner:
         return {"committed": True, "commit_id": str(commit_version), "kind": "delta", "source_version": version,
                 "source_proofs_sha256": proof_digest}, {"schema_verified": True, "checks_passed": True, "row_count": count}
 
-    def materialized_extract(self, config):
-        path = f"s3://{self.storage.bucket}/{self.storage.root}runs/{self.request['base']}/jdbc-snapshot"
-        marker, _ = self.storage.get("runs/" + self.request["base"] + "/jdbc-snapshot.json")
-        if marker:
-            return self.spark.read.format("delta").option("versionAsOf", marker["version"]).load(path)
-        binding = self.spec["jdbc_sources"][config["source"]["source_ref"]]
-        query = jdbc_query(config, self.request["interval"], binding)
-        offset = datetime.fromisoformat(self.request["interval"]["start"]).astimezone(ZoneInfo(binding["timezone"])).strftime("%z")
-        session_init = "SET time_zone = " + literal(offset[:3] + ":" + offset[3:])
-        jdbc = (self.spark.read.format("jdbc").option("url", binding["url"])
-                .option("driver", binding.get("driver", "com.mysql.cj.jdbc.Driver"))
-                .option("user", self.secret(binding["user_secret"]))
-                .option("password", self.secret(binding["password_secret"]))
-                .option("sessionInitStatement", session_init)
-                .option("dbtable", "(" + query + ") AS starhub_extract").load())
-        self.guard()
-        (jdbc.write.format("delta").mode("overwrite").option("txnAppId", self.request["base"] + ":extract")
-         .option("txnVersion", "1").save(path))
-        self.storage.immutable("runs/" + self.request["base"] + "/jdbc-snapshot.json", {"version": 0, "query_sha256": hashlib.sha256(query.encode()).hexdigest()})
-        return self.spark.read.format("delta").option("versionAsOf", 0).load(path)
-
     def collect_or_jdbc(self, config):
         from pyspark.sql import functions as F, types as T
         columns = registered_columns(config)
         fields = [T.StructField(c["column_name"], T._parse_datatype_string(c["target_type"]), c["nullable"]) for c in columns]
-        frames = ([self.materialized_extract(config)] if config["ingest_type"] == "jdbc" else
-                  [self.spark.read.parquet(item["uri"]) for item in self.request["inputs"]["files"] if self.frozen_bytes(item)])
+        inputs = self.request["inputs"]
+        frames = [self.spark.read.parquet(item["uri"]) for item in inputs["files"] if self.frozen_bytes(item)]
         frame = self.spark.createDataFrame([], T.StructType(fields))
         for data in frames:
             if set(data.columns) != {c["column_name"] for c in columns}:
@@ -323,7 +301,7 @@ class RemoteRunner:
         count = self.spark.sql(f"SELECT * FROM {table(fqn)} VERSION AS OF {commit_version} WHERE {predicate}").count()
         if count != frame.count():
             raise RuntimeFailure("published row count differs from frozen input")
-        return {"committed": True, "commit_id": str(commit_version), "kind": "delta"}, {"schema_verified": True, "checks_passed": True, "row_count": count}
+        return {"committed": True, "commit_id": str(commit_version), "kind": "delta", "inputs_sha256": digest(inputs)}, {"schema_verified": True, "checks_passed": True, "row_count": count}
 
     def run(self, request, *, run_id, task_run_id, job_id):
         config = request["config"]
