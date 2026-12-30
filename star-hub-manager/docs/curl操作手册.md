@@ -1,5 +1,7 @@
 # cdc-manager curl 操作手册（ECS）
 
+> 本文仅供查阅旧版 CDC 控制台。StarHub 已移除 Dataphin 调度、手动 finalize 和删除加载记录接口。当前接口及鉴权要求见[后端接口文档](后端接口文档.md)。
+
 前端未就绪时，在 **ECS Linux** 上用 `curl` 操作控制面。本文按日常接入顺序给出可复制命令。API 总表见 [README](../README.md)。
 
 服务默认 `http://127.0.0.1:8080`。从其他机器调用时把 `BASE` 改成 ECS 内网地址。安全组只放行 VPC，不要把 `8080` 开到公网。

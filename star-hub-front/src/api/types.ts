@@ -42,8 +42,6 @@ export interface RolePermissions {
 export type ConnectorRole = 'source' | 'source_instance' | 'sink' | 'schema_sink' | 'source_init'
 export type SourceConnectorMode = 'schema' | 'instance'
 export type DwdTableMode = 'cur' | 'chain' | 'hi' | 'di' | 'hf' | 'df'
-export type LoadLayer = 'binlog' | 'ods'
-export type LoadStatus = 'ok' | 'failed' | 'skipped'
 /** stg 仅存量仓内表；新链路默认 ods */
 export type WarehouseLayer = 'stg' | 'ods' | 'dwd'
 
@@ -559,35 +557,6 @@ export interface Instance {
   instance_source_server_id: number | null
 }
 
-export interface SchemaRow {
-  instance_name: string
-  schema_name: string
-  server_id: number
-  init_server_id: number
-  enabled: boolean
-  source_connector_mode: SourceConnectorMode
-  created_by: string
-  created_by_display_name?: string
-  updated_by: string
-  updated_by_display_name?: string
-  created_at: string | null
-  updated_at: string | null
-}
-
-export interface TableRow {
-  instance_name: string
-  schema_name: string
-  table_name: string
-  enabled: boolean
-  created_at: string | null
-  updated_at: string | null
-}
-
-export interface InstanceDetail extends Instance {
-  schemas: SchemaRow[]
-  tables: TableRow[]
-}
-
 export interface ConnectorStatus {
   connector_name: string
   connector_state: string
@@ -651,15 +620,6 @@ export interface ReadinessItem {
   check_count: number | null
   notes: string | null
   snapshot_in_progress?: boolean
-}
-
-export interface SnapshotResp {
-  ok?: boolean
-  queued?: boolean
-  onboard_task?: OnboardTask
-  queued_tables?: string[]
-  tables?: string[]
-  error?: string
 }
 
 /** 库级初始化轮次（init connector 快照进行中）。 */
@@ -880,21 +840,6 @@ export interface IngestVolume {
   partition_timezone: string
   total_rows: number
   points: IngestVolumePoint[]
-}
-
-export interface DwdStatsItem {
-  instance: string
-  schema: string
-  enabled: number
-  disabled: number
-  total: number
-}
-
-export interface DwdStats {
-  count: number
-  enabled: number
-  disabled: number
-  items: DwdStatsItem[]
 }
 
 export interface MysqlDatabaseItem {
@@ -1188,25 +1133,6 @@ export interface WarehouseHistoryResp {
   items: WarehouseHistoryItem[]
 }
 
-export interface Task {
-  instance: string
-  schema: string
-  sid: number
-  n: number
-  enabled: boolean
-  run: string
-  landing: string
-  created: string | null
-  updated: string | null
-  createdBy: string
-  updatedBy: string
-  connectorsHealthy: boolean
-  healthNotes: string | null
-  schemaSinkFail: boolean
-  sourceMode: SourceConnectorMode
-  sourceConnectorName: string
-}
-
 export interface OnboardTask {
   id: number
   instance_name: string
@@ -1231,143 +1157,6 @@ export interface OnboardTaskResp {
   offset: number
   queued_tables: string[]
   items: OnboardTask[]
-}
-
-export interface SchemaCreateBody {
-  schema_name: string
-  source_connector_mode: SourceConnectorMode
-  tables: string[]
-  skip_init_tables?: string[]
-  ods_tables?: DwdTableCreateBody[]
-}
-
-export interface SchemaCreateResult {
-  instance: string
-  schema: string
-  server_id?: number
-  init_server_id?: number
-  source_connector_mode?: SourceConnectorMode
-  source_connector_name?: string
-  tables?: string[]
-  connectors?: string[]
-  schema_sink_reused?: boolean
-  ods_created?: number
-  ods_tables?: DwdTable[]
-}
-
-export type DataphinTaskKind =
-  | 'schema_ingestion'
-  | 'schema_evolve'
-  | 'stg_load'
-  | 'ods_load'
-  | 'dwd_load'
-  | 'dwd_readiness'
-
-export type DataphinTaskStatus = 'pending' | 'running' | 'succeeded' | 'failed' | 'cancelled'
-export type DataphinOpsStatus = 'published' | 'paused' | 'unpublished'
-
-export interface DataphinTaskParam {
-  Key?: string
-  Value?: string
-  Description?: string
-  key?: string
-  value?: string
-  description?: string
-}
-
-export interface DataphinTask {
-  id: number
-  task_name: string
-  task_kind: DataphinTaskKind | string
-  src_instance: string
-  src_schema: string | null
-  src_table: string | null
-  table_mode: string | null
-  directory: string
-  template_name: string
-  schedule_template: string
-  params: DataphinTaskParam[]
-  upstreams: string[]
-  status: DataphinTaskStatus | string
-  ops_status?: DataphinOpsStatus | string | null
-  ops_synced_at?: string | null
-  file_id: number | string | null
-  node_id: string | null
-  submit_id: string | number | null
-  ops_url: string | null
-  instance_url?: string | null
-  create_url?: string | null
-  error_message: string | null
-  operator: string
-  operator_display_name?: string
-  created_at: string | null
-  updated_at: string | null
-  finished_at: string | null
-}
-
-export interface DataphinConsole {
-  base: string | null
-  project_id: number | null
-  tenant_id: number | null
-  env: string
-  ingestion_dir: string
-  readiness_dir: string
-}
-
-export interface DataphinTaskListResp {
-  enabled: boolean
-  create_enabled?: boolean
-  missing_templates?: string[]
-  count: number
-  limit: number
-  offset: number
-  items: DataphinTask[]
-  console?: DataphinConsole | null
-}
-
-export interface DataphinCreateUrlResp {
-  directory: string
-  directory_file_id: string | null
-  create_url: string | null
-}
-
-export interface DataphinSyncItem {
-  task_name: string
-  task_kind: string
-  src_instance: string
-  src_schema: string | null
-  action: string
-  file_id?: number | string | null
-  node_id?: string | null
-  error?: string | null
-}
-
-export interface DataphinSyncResp {
-  dry_run: boolean
-  enqueue_missing?: boolean
-  expected: number
-  imported: number
-  updated: number
-  skipped: number
-  missing: number
-  enqueued?: number
-  skipped_running?: number
-  skipped_cancelled?: number
-  already_queued?: number
-  items: DataphinSyncItem[]
-}
-
-export interface DataphinReadinessOpsSyncResp {
-  instance: string
-  schema: string
-  count: number
-  published: number
-  paused: number
-  unpublished: number
-  imported?: number
-  updated?: number
-  skipped?: number
-  missing?: number
 }
 
 export interface DwdTableCreateBody {

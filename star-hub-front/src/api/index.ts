@@ -6,19 +6,11 @@ import type {
   AlertRow,
   AuditResp,
   Connector,
-  DataphinTask,
-  DataphinTaskListResp,
-  DataphinCreateUrlResp,
-  DataphinSyncResp,
-  DataphinReadinessOpsSyncResp,
-  DwdStats,
   DwdTable,
   DwdTableCreateBody,
   DwdTableUpdateBody,
-  SourceConnectorMode,
   HealthResult,
   Instance,
-  InstanceDetail,
   InventoryInstance,
   IngestVolume,
   LoadRecordResp,
@@ -35,10 +27,6 @@ import type {
   OnboardTaskResp,
   ReadinessResp,
   SchemaReadinessResp,
-  SchemaCreateBody,
-  SchemaCreateResult,
-  SchemaRow,
-  Task,
   Template,
   UserRole,
   PermissionResource,
@@ -82,10 +70,7 @@ import type {
   DoneQuery,
   JobQuery,
   RunQuery,
-  TaskQuery,
 } from '@/api/query-types'
-import { connectorRunState, schemaLanding, schemaRun } from '@/utils/status'
-import { previousHourKey } from '@/utils/time'
 
 export type {
   AlertQuery,
@@ -96,7 +81,6 @@ export type {
   JobQuery,
   ReadinessQuery,
   RunQuery,
-  TaskQuery,
 } from '@/api/query-types'
 
 export * from '@/api/types'
@@ -145,11 +129,6 @@ export async function getInstances(): Promise<Instance[]> {
   return data
 }
 
-export async function getInstance(name: string): Promise<InstanceDetail> {
-  const { data } = await http.get<InstanceDetail>(`/api/v1/instances/${seg(name)}`)
-  return data
-}
-
 export async function createInstance(body: {
   name: string
   db_host: string
@@ -171,16 +150,6 @@ export async function updateInstance(
 
 export async function deleteInstance(name: string): Promise<void> {
   await http.delete(`/api/v1/instances/${seg(name)}`)
-}
-
-export async function getSchemas(instance: string): Promise<SchemaRow[]> {
-  const { data } = await http.get<SchemaRow[]>(`/api/v1/instances/${seg(instance)}/schemas`)
-  return data
-}
-
-export async function createTask(inst: string, body: SchemaCreateBody): Promise<SchemaCreateResult> {
-  const { data } = await http.post<SchemaCreateResult>(`/api/v1/instances/${seg(inst)}/schemas`, body)
-  return data
 }
 
 export async function patchTaskTables(
@@ -238,20 +207,6 @@ export async function disableTask(inst: string, schema: string): Promise<Release
   return data
 }
 
-export async function enableTask(
-  inst: string,
-  schema: string,
-  tables: string[],
-  odsTables: DwdTableCreateBody[] = [],
-  sourceConnectorMode: SourceConnectorMode = 'schema',
-): Promise<SchemaCreateResult> {
-  const { data } = await http.post<SchemaCreateResult>(
-    `/api/v1/instances/${seg(inst)}/schemas/${seg(schema)}/enable`,
-    { tables, ods_tables: odsTables, source_connector_mode: sourceConnectorMode },
-  )
-  return data
-}
-
 export async function triggerSnapshot(
   inst: string,
   schema: string,
@@ -275,11 +230,6 @@ export async function getDwdTables(inst: string, schema: string, table?: string)
   const { data } = await http.get<DwdTable[]>(`/api/v1/instances/${seg(inst)}/schemas/${seg(schema)}/dwd-tables`, {
     params: { table: table || undefined },
   })
-  return data
-}
-
-export async function createDwdTable(inst: string, schema: string, body: DwdTableCreateBody): Promise<DwdTable> {
-  const { data } = await http.post<DwdTable>(`/api/v1/instances/${seg(inst)}/schemas/${seg(schema)}/dwd-tables`, body)
   return data
 }
 
@@ -311,179 +261,6 @@ export async function updateDwdTable(
 
 export async function deleteDwdTable(inst: string, schema: string, table: string, mode: string): Promise<void> {
   await http.delete(`/api/v1/instances/${seg(inst)}/schemas/${seg(schema)}/dwd-tables/${seg(table)}/${seg(mode)}`)
-}
-
-// ── Dataphin ──────────────────────────────────────────────────────────────────
-
-export async function getDataphinTasks(params?: {
-  instance?: string
-  schema?: string
-  status?: string
-  ops_status?: string
-  kind?: string
-  limit?: number
-  offset?: number
-}): Promise<DataphinTaskListResp> {
-  const { data } = await http.get<DataphinTaskListResp>('/api/v1/dataphin/tasks', {
-    params: {
-      instance: params?.instance || undefined,
-      schema: params?.schema || undefined,
-      status: params?.status || undefined,
-      ops_status: params?.ops_status || undefined,
-      kind: params?.kind || undefined,
-      limit: params?.limit ?? 50,
-      offset: params?.offset ?? 0,
-    },
-  })
-  return {
-    enabled: !!data.enabled,
-    create_enabled: !!data.create_enabled,
-    missing_templates: data.missing_templates ?? [],
-    count: data.count ?? data.items?.length ?? 0,
-    limit: data.limit ?? params?.limit ?? 50,
-    offset: data.offset ?? params?.offset ?? 0,
-    items: (data.items ?? []).map(withOperatorDisplay),
-    console: data.console ?? null,
-  }
-}
-
-/** 库级任务；后端在 instance+schema 时附带该实例 schema_ingestion。 */
-export async function getDataphinTasksForSchema(
-  instance: string,
-  schema: string,
-  extra?: { status?: string; kind?: string; limit?: number },
-): Promise<DataphinTaskListResp> {
-  return getDataphinTasks({
-    instance,
-    schema,
-    status: extra?.status,
-    kind: extra?.kind,
-    limit: extra?.limit ?? 200,
-    offset: 0,
-  })
-}
-
-export async function getDataphinCreateUrl(directory: string): Promise<DataphinCreateUrlResp> {
-  const { data } = await http.get<DataphinCreateUrlResp>('/api/v1/dataphin/create-url', {
-    params: { directory },
-  })
-  return {
-    directory: data.directory,
-    directory_file_id: data.directory_file_id ?? null,
-    create_url: data.create_url ?? null,
-  }
-}
-
-export async function syncDataphinTaskOps(taskId: number): Promise<DataphinTask> {
-  const { data } = await http.post<DataphinTask>(`/api/v1/dataphin/tasks/${taskId}/sync-ops`)
-  return withOperatorDisplay(data)
-}
-
-/** 已发布/暂停节点入队重新提交发布（返回 pending）；未发布节点补发待发布记录。 */
-export async function publishDataphinTask(taskId: number): Promise<DataphinTask> {
-  const { data } = await http.post<DataphinTask>(`/api/v1/dataphin/tasks/${taskId}/publish`)
-  return withOperatorDisplay(data)
-}
-
-export async function offlineDataphinTask(taskId: number): Promise<DataphinTask> {
-  const { data } = await http.post<DataphinTask>(`/api/v1/dataphin/tasks/${taskId}/offline`)
-  return withOperatorDisplay(data)
-}
-
-export async function offlineDataphinReadiness(body: {
-  instance: string
-  schema_name: string
-  table: string
-  mode: string
-}): Promise<DataphinTask | { ok: boolean; offline?: boolean }> {
-  const { data } = await http.post<DataphinTask | { ok: boolean; offline?: boolean }>(
-    '/api/v1/dataphin/readiness/offline',
-    body,
-  )
-  return 'operator' in data ? withOperatorDisplay(data) : data
-}
-
-export async function publishDataphinReadiness(body: {
-  instance: string
-  schema_name: string
-  table: string
-  mode: string
-}): Promise<DataphinTask> {
-  const { data } = await http.post<DataphinTask>('/api/v1/dataphin/readiness/publish', body)
-  return withOperatorDisplay(data)
-}
-
-export async function syncDataphinReadinessOps(body: {
-  instance: string
-  schema_name: string
-  tables?: { table: string; mode: string }[]
-}): Promise<DataphinReadinessOpsSyncResp> {
-  const { data } = await http.post<DataphinReadinessOpsSyncResp>(
-    '/api/v1/dataphin/readiness/sync-ops',
-    body,
-    { timeout: 300000 },
-  )
-  return data
-}
-
-export async function syncDataphinPipelineOps(body: {
-  instance: string
-  schema_name: string
-}): Promise<{
-  instance: string
-  schema: string
-  count: number
-  published: number
-  paused: number
-  unpublished: number
-}> {
-  const { data } = await http.post<{
-    instance: string
-    schema: string
-    count: number
-    published: number
-    paused: number
-    unpublished: number
-  }>('/api/v1/dataphin/tasks/sync-ops', body)
-  return data
-}
-
-export async function syncDataphinTasks(body?: {
-  instance?: string
-  schema_name?: string
-  dry_run?: boolean
-  include_readiness?: boolean
-  enqueue_missing?: boolean
-}): Promise<DataphinSyncResp> {
-  const { data } = await http.post<DataphinSyncResp>(
-    '/api/v1/dataphin/tasks/sync',
-    {
-      instance: body?.instance || undefined,
-      schema_name: body?.schema_name || undefined,
-      dry_run: !!body?.dry_run,
-      include_readiness: body?.include_readiness ?? true,
-      enqueue_missing: !!body?.enqueue_missing,
-    },
-    { timeout: 300000 },
-  )
-  return data
-}
-
-/** failed / cancelled 任务复位 pending，等待后台按计算模板创建-提交-发布。 */
-export async function retryDataphinTask(taskId: number): Promise<DataphinTask> {
-  const { data } = await http.post<DataphinTask>(`/api/v1/dataphin/tasks/${taskId}/retry`)
-  return withOperatorDisplay(data)
-}
-
-/** 入队创建或重新发布 DWD 就绪任务（复用 FileId，不删节点）。 */
-export async function createDataphinReadiness(body: {
-  instance: string
-  schema_name: string
-  table: string
-  mode: string
-}): Promise<DataphinTask> {
-  const { data } = await http.post<DataphinTask>('/api/v1/dataphin/readiness/create', body)
-  return withOperatorDisplay(data)
 }
 
 // ── Connectors ────────────────────────────────────────────────────────────────
@@ -689,14 +466,6 @@ export async function getIngestVolume(params: {
       job_id: params.job_id || undefined,
     },
   })
-  return data
-}
-
-export async function getDwdStats(params?: {
-  instance?: string
-  schema?: string
-}): Promise<DwdStats> {
-  const { data } = await http.get<DwdStats>('/api/v1/status/dwd-stats', { params })
   return data
 }
 
@@ -982,48 +751,6 @@ export async function getUsers(): Promise<UserRow[]> {
 export async function updateUserRole(username: string, role: UserRole): Promise<UserRow> {
   const { data } = await http.patch<UserRow>(`/api/v1/users/${seg(username)}/role`, { role })
   return data
-}
-
-// ── Assembled tasks ───────────────────────────────────────────────────────────
-
-export async function getTasks(query?: TaskQuery, tz = 'Asia/Shanghai'): Promise<Task[]> {
-  const hour = query?.biz_hour_key || previousHourKey(tz)
-  const inv = await getInventoryPreferHour({
-    instance: query?.inst || undefined,
-    biz_hour_key: hour,
-  })
-  const tasks: Task[] = []
-  for (const inst of inv) {
-    const sinkFail = inst.schema_sink.some((c) => connectorRunState(c) === 'FAILED')
-    for (const sch of inst.schemas) {
-      tasks.push({
-        instance: inst.instance,
-        schema: sch.schema_name,
-        sid: sch.source_server_id ?? sch.server_id,
-        n: sch.tables.filter((t) => t.enabled).length,
-        enabled: sch.enabled,
-        run: schemaRun(sch),
-        landing: schemaLanding(sch),
-        created: sch.created_at,
-        updated: sch.updated_at,
-        createdBy: sch.created_by_display_name || sch.created_by || '—',
-        updatedBy: sch.updated_by_display_name || sch.updated_by || '—',
-        connectorsHealthy: sch.connectors_healthy,
-        healthNotes: sch.health_notes,
-        schemaSinkFail: sinkFail,
-        sourceMode: sch.source_connector_mode,
-        sourceConnectorName: sch.source_connector_name,
-      })
-    }
-  }
-  let rows = tasks
-  if (query?.q) {
-    const q = query.q.toLowerCase()
-    rows = rows.filter((t) => `${t.schema} ${t.instance}`.toLowerCase().includes(q))
-  }
-  if (query?.run) rows = rows.filter((t) => t.run === query.run)
-  if (query?.unready) rows = rows.filter((t) => t.enabled && t.landing !== '已落地')
-  return rows
 }
 
 function asItems<T>(data: T[] | { items?: T[] } | null | undefined): T[] {

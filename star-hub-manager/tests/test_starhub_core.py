@@ -258,6 +258,22 @@ def test_cdc_snapshot_requires_explicit_tables_on_both_routes():
                 trigger.reset_mock()
 
 
+def test_cdc_readiness_and_loads_exclude_retired_operations():
+    from app.db import Base
+    from app.main import app
+
+    paths = app.openapi()["paths"]
+    assert "post" in paths["/api/v1/status/readiness/evaluate"]
+    assert "get" in paths["/api/v1/status/load-records"]
+    assert "cdc_dataphin_task" not in Base.metadata.tables
+    for path, operations in paths.items():
+        assert not path.startswith("/api/v1/dataphin/")
+        if path.startswith("/api/v1/status/readiness/"):
+            assert not path.endswith("/finalize")
+        if path.startswith("/api/v1/status/load-records"):
+            assert "delete" not in operations
+
+
 def test_jdbc_manual_extraction_route_is_removed():
     from fastapi import FastAPI
     from fastapi.testclient import TestClient

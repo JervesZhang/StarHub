@@ -801,7 +801,7 @@ def test_warehouse_latest_uses_mysql_success_snapshot_not_starrocks(db, monkeypa
     def forbidden(*_args, **_kwargs):
         raise AssertionError("warehouse schema APIs must not request StarRocks")
 
-    for name in ("connect", "fetchall", "fetchall_many", "executemany"):
+    for name in ("connect", "fetchall", "fetchall_many", "iter_batches"):
         monkeypatch.setattr(starrocks, name, forbidden)
     monkeypatch.setattr(databricks_client, "require_warehouse", lambda engine=None: None)
     monkeypatch.setattr(databricks_client, "table_exists", lambda *args, **kwargs: True)
@@ -877,7 +877,7 @@ def test_mysql_metadata_reads_never_request_starrocks_for_empty_or_unready_state
         raise AssertionError("source schema metadata must not request StarRocks or live source")
 
     monkeypatch.setattr(query, "_connect_source", forbidden)
-    for name in ("connect", "fetchall", "fetchall_many", "executemany"):
+    for name in ("connect", "fetchall", "fetchall_many", "iter_batches"):
         monkeypatch.setattr(starrocks, name, forbidden)
     selected = "absent" if state == "missing_table" else "t1"
     items = query.mysql_latest("i1", "db", selected, db=db, include_columns=include_columns, onboarded_only=True)

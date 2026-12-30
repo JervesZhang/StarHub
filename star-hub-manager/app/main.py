@@ -99,10 +99,6 @@ def _run_onboard_tasks() -> None:
         db.close()
 
 
-def _run_dataphin_tasks() -> None:
-    return
-
-
 def _run_offsets() -> None:
     db = session_factory()()
     try:

@@ -6,8 +6,7 @@ from typing import Any
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from app.queries import get_by_business_key
-from app.models import CdcDwdTable, CdcLoadRecord, CdcPartitionReadiness, HubJob, HubLoadRecord
+from app.models import CdcDwdTable, CdcLoadRecord, HubJob, HubLoadRecord
 from app.services.cache import cache
 from app.soft_delete import not_deleted
 from app.tz import hour_key_range, partition_hour_key, partition_tz_name
@@ -568,56 +567,3 @@ def query_ingest_volume(
         ),
         "points": points,
     }
-
-
-def delete_load_record(
-    db: Session,
-    *,
-    instance: str,
-    schema: str,
-    table: str,
-    layer: str,
-    biz_hour_key: str,
-) -> str:
-    """删除一条加载记录，解除 Dataphin 重跑 skip。不删仓内数据。
-
-    删 layer=ods 时同时解开该小时 Signal③（ods_consumed / is_ready），
-    landing_ready 保留，避免强制重跑窗口下游仍视为分区就绪。
-    """
-    from app.serialize import dt_iso
-    from app.services.catalog import audit
-
-    instance = require_ident(instance, "instance")
-    schema = require_ident(schema, "schema")
-    table = require_ident(table, "table")
-    layer = _require_layer(layer)
-    require_hour_key(biz_hour_key)
-    row = get_by_business_key(db, CdcLoadRecord, (instance, schema, table, layer, biz_hour_key))
-    if row is None:
-        raise KeyError(
-            f"load record not found: {instance}.{schema}.{table}.{layer}.{biz_hour_key}"
-        )
-    target = f"{instance}.{schema}.{table}.{layer}.{biz_hour_key}"
-    audit(
-        db,
-        "delete_load_record",
-        target,
-        {
-            "status": row.status,
-            "clear_mode": row.clear_mode,
-            "rows_hint": row.rows_hint,
-            "message": row.message,
-            "loaded_at": dt_iso(row.loaded_at),
-        },
-    )
-    db.delete(row)
-    if layer == "ods":
-        from app.services.readiness import reset_ods_signal3
-        from app.services.starrocks_sync import sync_readiness_batch
-
-        ready = get_by_business_key(db, CdcPartitionReadiness, (instance, schema, table, biz_hour_key))
-        if ready is not None:
-            reset_ods_signal3(ready)
-            db.flush()
-            sync_readiness_batch([ready])
-    return target

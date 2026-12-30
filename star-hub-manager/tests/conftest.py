@@ -19,15 +19,6 @@ from sqlalchemy import BigInteger
 from sqlalchemy.dialects.mysql import TINYINT
 from sqlalchemy.ext.compiler import compiles
 
-collect_ignore = [
-    "test_dataphin_basic.py",
-    "test_dataphin_tasks.py",
-    "test_dataphin_republish.py",
-    "test_dataphin_failure_retry.py",
-    "test_dataphin_readiness_schedule_check.py",
-    "test_republish_dataphin_readiness.py",
-]
-
 
 @pytest.fixture(autouse=True)
 def _starhub_cdc_defaults(monkeypatch):

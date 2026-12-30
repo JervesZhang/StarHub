@@ -539,63 +539,6 @@ class CdcSchemaOnboardTask(Base):
     finished_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
 
 
-class CdcDataphinTask(Base):
-    """Dataphin 任务队列：新增库 / 新增 DWD 表时入队，后台按依赖顺序创建-提交-发布。"""
-
-    __tablename__ = "cdc_dataphin_task"
-    __table_args__ = (
-        UniqueConstraint("task_name", name="uk_task_name"),
-        {
-            "comment": "Dataphin 任务队列：新增库/新增 DWD 表入队，后台创建-提交-发布",
-        },
-    )
-
-    id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
-    task_name: Mapped[str] = mapped_column(String(256), comment="Dataphin 任务名（唯一）")
-    task_kind: Mapped[str] = mapped_column(
-        String(32),
-        comment="schema_ingestion|schema_evolve|ods_load|dwd_load|dwd_readiness（stg_load 仅存量）",
-    )
-    src_instance: Mapped[str] = mapped_column(String(64), comment="源实例")
-    src_schema: Mapped[str | None] = mapped_column(
-        String(128), nullable=True, comment="源库（实例级任务为空）"
-    )
-    src_table: Mapped[str | None] = mapped_column(
-        String(128), nullable=True, comment="源表（仅 dwd_readiness）"
-    )
-    table_mode: Mapped[str | None] = mapped_column(
-        String(8), nullable=True, comment="DWD 形态（仅 dwd_readiness）"
-    )
-    directory: Mapped[str] = mapped_column(String(256), comment="菜单树目录")
-    template_name: Mapped[str] = mapped_column(String(64), comment="离线计算模板名")
-    schedule_template: Mapped[str] = mapped_column(
-        String(64), comment="调度模板名（后台固化 cron）"
-    )
-    params_json: Mapped[dict | None] = mapped_column(
-        JSON, nullable=True, comment="模板参数（bizdate/bizhour 后台固化）"
-    )
-    upstream_json: Mapped[list | None] = mapped_column(
-        JSON, nullable=True, comment="上游任务名列表（同周期依赖）"
-    )
-    status: Mapped[str] = mapped_column(
-        String(16), default="pending", comment="pending|running|succeeded|failed|cancelled"
-    )
-    ops_status: Mapped[str | None] = mapped_column(
-        String(16), nullable=True, comment="Dataphin 运维 published|paused|unpublished"
-    )
-    ops_synced_at: Mapped[datetime | None] = mapped_column(
-        DateTime, nullable=True, comment="最近一次从 Dataphin 刷新运维状态 UTC"
-    )
-    file_id: Mapped[int | None] = mapped_column(BigInteger, nullable=True, comment="Dataphin FileId")
-    node_id: Mapped[str | None] = mapped_column(String(64), nullable=True, comment="Dataphin NodeId")
-    submit_id: Mapped[int | None] = mapped_column(BigInteger, nullable=True, comment="待发布记录 Id")
-    error_message: Mapped[str | None] = mapped_column(String(1024), nullable=True)
-    operator: Mapped[str] = mapped_column(String(64), default="")
-    created_at: Mapped[datetime] = mapped_column(DateTime)
-    updated_at: Mapped[datetime] = mapped_column(DateTime)
-    finished_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
-
-
 class CdcAlert(Base):
     """告警内容及飞书机器人投递结果。"""
 

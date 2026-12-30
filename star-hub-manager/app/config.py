@@ -177,18 +177,6 @@ class Settings(BaseSettings):
     def dwd_business_dbs(self) -> str:
         return self.warehouse_schemas
 
-    @property
-    def starrocks_sync_readiness(self) -> bool:
-        return False
-
-    @property
-    def dataphin_enabled(self) -> bool:
-        return False
-
-    @property
-    def dataphin_task_interval_sec(self) -> int:
-        return 30
-
     @model_validator(mode="after")
     def validate_starhub_defaults(self) -> "Settings":
         if not (self.partition_timezone or "").strip():
@@ -208,4 +196,3 @@ class Settings(BaseSettings):
 @lru_cache
 def get_settings() -> Settings:
     return Settings()
-

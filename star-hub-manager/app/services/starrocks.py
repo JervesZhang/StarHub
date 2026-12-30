@@ -22,11 +22,6 @@ def enabled() -> bool:
     return bool(get_settings().starrocks_host)
 
 
-def readiness_sync_enabled() -> bool:
-    """就绪副本写入与 Schema 查询分开：未建 ods_cdc_partition_readiness 时不要开。"""
-    return enabled() and get_settings().starrocks_sync_readiness
-
-
 def require_enabled() -> None:
     if not enabled():
         raise StarRocksNotConfigured("STARROCKS_HOST is not configured")
@@ -116,19 +111,6 @@ def iter_batches(
             if len(rows) < batch_size:
                 break
             offset += batch_size
-    except StarRocksNotConfigured:
-        raise
-    except Exception as exc:
-        raise StarRocksQueryError(str(exc)) from exc
-
-
-def executemany(sql: str, seq_of_params: Sequence[Sequence[Any]]) -> None:
-    if not seq_of_params:
-        return
-    try:
-        with connect() as conn:
-            with conn.cursor() as cur:
-                cur.executemany(sql, list(seq_of_params))
     except StarRocksNotConfigured:
         raise
     except Exception as exc:

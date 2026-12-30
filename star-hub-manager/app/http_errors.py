@@ -11,7 +11,6 @@ from app.exceptions import (
     AirflowError,
     ConflictError,
     DatabricksError,
-    DataphinError,
     DependencyNotConfigured,
     DownstreamRefError,
     ErpNotConfiguredError,
@@ -109,11 +108,6 @@ def http_from_exc(exc: Exception) -> HTTPException:
         return HTTPException(status_code=code, detail=exc_detail(exc))
     if isinstance(exc, ConnectError):
         return HTTPException(status_code=_connect_http_status(exc), detail=exc_detail(exc))
-    if isinstance(exc, DataphinError):
-        detail = exc_detail(exc).lower()
-        code = 503 if "not configured" in detail or "not installed" in detail else _upstream_status(exc)
-        LOG.warning("dataphin upstream %s: %s", code, exc)
-        return HTTPException(status_code=code, detail=exc_detail(exc))
     if isinstance(exc, (StarRocksQueryError, SourceMysqlError, KafkaTopicError)):
         code = _upstream_status(exc)
         LOG.warning("upstream %s: %s", code, exc)

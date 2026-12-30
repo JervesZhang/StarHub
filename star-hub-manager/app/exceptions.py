@@ -24,10 +24,6 @@ class KafkaTopicError(RuntimeError):
     """
 
 
-class DataphinError(RuntimeError):
-    """Dataphin OpenAPI 调用失败（配置缺失 / SDK 未安装 / 远端报错）。"""
-
-
 class DependencyNotConfigured(RuntimeError):
     """Airflow / S3 / Databricks / SQL Engine 等依赖未配置，对应 HTTP 503。"""
 

@@ -320,30 +320,6 @@ class Signal3OdsConsumedTest(unittest.TestCase):
         )
         self.assertEqual(self._call(load_ods=rec), 1)
 
-    def test_reset_ods_signal3_clears_latch(self):
-        from app.services.readiness import reset_ods_signal3
-
-        row = SimpleNamespace(
-            ods_consumed=1,
-            is_ready=1,
-            ready_at=self.ready_at,
-            last_ods_ingest_ts=self.ready_at,
-            ods_row_count=9,
-            landing_ready=1,
-            check_ts=None,
-        )
-        reset_ods_signal3(row)
-        self.assertEqual(row.ods_consumed, 0)
-        self.assertEqual(row.is_ready, 0)
-        self.assertIsNone(row.ready_at)
-        self.assertIsNone(row.last_ods_ingest_ts)
-        self.assertIsNone(row.ods_row_count)
-        self.assertEqual(row.landing_ready, 1)
-        self.assertIsNotNone(row.check_ts)
-
-
-
-
 class ReadinessOutTest(unittest.TestCase):
     def test_landed_masks_stale_signal1(self):
         row = _existing(landing_ready=1)
