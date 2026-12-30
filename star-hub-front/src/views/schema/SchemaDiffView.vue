@@ -4,7 +4,7 @@ import { useRoute, useRouter } from 'vue-router'
 import { getMysqlLatest, getWarehouseLatest, ApiError } from '@/api/index'
 import type { MysqlColumn, WarehouseColumn, WarehouseLatestResp } from '@/api/types'
 import { useAppStore } from '@/stores/app'
-import { colType, colName, colComment, ODS_BINLOG_TECH_COLUMNS, dwdTechColumns } from '@/utils/columns'
+import { colType, colName, colComment, ODS_BINLOG_TECH_COLUMNS, warehouseTechColumns } from '@/utils/columns'
 import { handleApiError } from '@/utils/error'
 import { tablePagination } from '@/utils/pagination'
 
@@ -40,19 +40,22 @@ async function safeWarehouse(layer: 'ods' | 'dwd'): Promise<WarehouseLatestResp 
 }
 
 async function load() {
+  const gen = ++loadGen
+  odsExists.value = false
+  dwdExists.value = false
   if (!filter.inst || !filter.schema || !filter.table) {
+    loading.value = false
     sourceCols.value = []
     odsCols.value = []
     dwdCols.value = []
     return
   }
-  const gen = ++loadGen
   const inst = filter.inst
   const schema = filter.schema
   const table = filter.table
   loading.value = true
   try {
-    const showDwd = true
+    const showDwd = showDwdCol.value
     const mysqlP = getMysqlLatest({
       instance: inst,
       schema,
@@ -120,8 +123,8 @@ const diffColumns = computed(() => {
     { title: '源类型', key: 'src', width: 180 },
     { title: '注释', key: 'comment', width: 160 },
     { title: 'CDC（Binlog）类型', key: 'ods', width: 200 },
-    { title: 'CDC（ODS）类型', key: 'dwd', width: 200 },
   ]
+  if (showDwdCol.value) cols.push({ title: 'CDC（ODS）类型', key: 'dwd', width: 200 })
   return cols
 })
 
@@ -159,7 +162,7 @@ const techRows = computed(() => {
     }
   }
   if (showDwdCol.value && dwdExists.value) {
-    for (const n of dwdTechColumns(filter.mode)) {
+    for (const n of warehouseTechColumns(filter.mode)) {
       if (!sourceNames.value.has(n)) names.add(n)
     }
   }
@@ -173,7 +176,7 @@ async function applyRouteQuery() {
   filter.table = String(q.table || '')
   filter.mode = String(q.mode || 'hi')
   returnLayer.value = q.layer === 'dwd' ? 'dwd' : 'ods'
-  if (filter.inst && filter.schema && filter.table) await load()
+  await load()
 }
 
 onMounted(async () => {
@@ -203,7 +206,7 @@ function goBack() {
 function goHistory() {
   router.push({
     path: '/schema/history',
-    query: { instance: filter.inst, schema: filter.schema, table: filter.table, tab: 'wh' },
+    query: { instance: filter.inst, schema: filter.schema, table: filter.table, tab: 'wh', layer: returnLayer.value },
   })
 }
 

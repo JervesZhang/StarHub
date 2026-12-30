@@ -15,13 +15,13 @@
 #   MYSQL_LOGIN_PATH=cdcdiag \
 #   INTERVAL_SEC=5 \
 #   QUERY_TIMEOUT_SEC=5 \
-#   LOG_DIR=/opt/cdc-manager/logs \
+#   LOG_DIR=/opt/star-hub-manager/logs \
 #   ./monitor_mysql_binlog_dump.sh \
-#   >/opt/cdc-manager/logs/binlog-dump-monitor.out 2>&1 &
-# echo $! > /opt/cdc-manager/logs/binlog-dump-monitor.pid
+#   >/opt/star-hub-manager/logs/binlog-dump-monitor.out 2>&1 &
+# echo $! > /opt/star-hub-manager/logs/binlog-dump-monitor.pid
 #===============================================
-# kill "$(cat /opt/cdc-manager/logs//mysql-binlog-dump-monitor.pid)"
-# rm -f /opt/cdc-manager/logs//mysql-binlog-dump-monitor.pid
+# kill "$(cat /opt/star-hub-manager/logs//mysql-binlog-dump-monitor.pid)"
+# rm -f /opt/star-hub-manager/logs//mysql-binlog-dump-monitor.pid
 #===============================================
 
 set -u

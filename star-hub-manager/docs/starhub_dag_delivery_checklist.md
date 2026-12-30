@@ -17,7 +17,7 @@
 
 | 范围 | 最终交付与验证 |
 | --- | --- |
-| 模型与 DDL | hub_job_dag 为权威；完整新库/升级/回填脚本。未执行真实 DDL。 |
+| 模型与 DDL | hub_job_dag 为权威；统一使用 [mysql_schema.sql](../sql/mysql_schema.sql) 初始化。未执行真实 DDL。 |
 | Manager 控制面 | 202 受理、持久化任务、所有权/独立心跳、退避重试、版本预留、不可变 S3 版本/current CAS、精确版本/active/cron/pause 确认、共享停用和定期同步；全量回归通过。 |
 | 统一审计 | 入口、审批、后台 trace/request/身份关联，任务持久化 audit context；SDK 请求编号/重试、组件身份、资源、SQL 摘要、脱敏错误和独立事务；RBAC 查询与前端入口。 |
 | 五类运行面 | CDC Schema/MySQL、Binlog/Delta、数仓六模式、JDBC 和 API；冻结输入、固定 Workspace/Metastore/Job/Git、登记 Schema、源会话增量窗口、字段映射、真实提交/质量、KMS receipt/artifact 和签名小时索引。 |
@@ -33,7 +33,7 @@
 
 | 检查 | 实际结果 | 范围 |
 | --- | --- | --- |
-| Manager 全量 pytest | **668 passed、6 skipped、956 subtests passed** | 外部组件模拟；6 项真实 MySQL 验收因未配置跳过；含发布前 cron、月末与旧日期迁移回归。 |
+| Manager 全量 pytest | **668 passed、6 skipped、956 subtests passed** | 外部组件模拟；6 项真实 MySQL 验收因未配置跳过；含发布前 cron、月末日期校验回归。 |
 | 运行包/恢复/代码发布 pytest | **156 passed** | 含本轮新增 44 项历史标记缺失、JSON 损坏、租约获取竞态及原 run 恢复；保留此前流程与完整回滚/插件制品回归。 |
 | 前端 Node 测试 | **23 passed** | 含已受理/实际状态、轮询终态、真实 API 错误摘要及月调度。 |
 | Vue/TypeScript + Vite | **通过** | 本地依赖下类型检查和生产构建。 |
@@ -45,6 +45,6 @@
 
 ## 真实环境后续事项
 
-本轮两项本地问题及回归已完成。真实环境仍待提供/执行：数据库迁移、审核 manifest、固定 Job/Git/Secrets/Compute/JDBC driver、AWS/UC/MySQL 权限与网络、供应商 BOM、实际 CI 运行、S3/MWAA 部署及匹配月末插件安装，以及五类真实数据提交、重试、共享停用和恢复/回滚演练。`plugins.zip` 按版本上传，需通过 MWAA 插件机制配置，代码发布工具不自动更新环境。上述事项尚未执行，不能据本地结果宣称已生产上线。
+本轮两项本地问题及回归已完成。真实环境仍待提供/执行：数据库初始化、审核 manifest、固定 Job/Git/Secrets/Compute/JDBC driver、AWS/UC/MySQL 权限与网络、供应商 BOM、实际 CI 运行、S3/MWAA 部署及匹配月末插件安装，以及五类真实数据提交、重试、共享停用和恢复/回滚演练。`plugins.zip` 按版本上传，需通过 MWAA 插件机制配置，代码发布工具不自动更新环境。上述事项尚未执行，不能据本地结果宣称已生产上线。
 
 海外 CDC `templates/databricks/overseas_cdc/cloud_runtime.py` 未修改，继续 UNWIRED。跨组件事务、审计 best effort、暂停不取消在途 DagRun 等运行边界见实现状态；不通过修改状态或移除门禁制造成功。

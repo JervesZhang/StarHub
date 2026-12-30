@@ -43,7 +43,7 @@ def allocate_server_id(
 ) -> int:
     """Return the stable, globally allocated server id for one source connector.
 
-    ``preferred_id`` is used only while registering legacy assignments. The
+    ``preferred_id`` checks the allocation against an existing connector assignment. The
     allocation table is the source of uniqueness for schema incremental,
     instance incremental, and schema initialization connectors.
     """

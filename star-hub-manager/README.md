@@ -10,12 +10,9 @@ StarHub 海外接入控制面。每个数据中心独立部署、独立配置。
 
 ```bash
 mysql < sql/mysql_schema.sql
-# 已有 CDC 元数据库升级：
-# mysql < sql/mysql_alter_starhub.sql
-# mysql < sql/mysql_alter_prd_v241.sql
-# 已有 StarHub 库升级到 PRD v2.41：
-# mysql < sql/mysql_alter_prd_v241.sql
 ```
+
+唯一初始化入口为 [mysql_schema.sql](sql/mysql_schema.sql)，包含控制面表、索引、内置角色、初始权限和 5 个 Connector 模板。更改 Kafka Connector 模板后运行 `python scripts/gen_template_seed.py` 刷新文件内的种子数据。
 
 库名默认 `starhub_metadata`。控制面 `DATETIME` 存 UTC；API 绝对时间按 `PARTITION_TIMEZONE`（默认 `Asia/Singapore`）输出带偏移量的 ISO8601。
 
@@ -30,7 +27,7 @@ copy .env.example .env
 python run.py
 ```
 
-默认监听 `0.0.0.0:8080`，可用 `STARHUB_MANAGER_PORT` 覆盖。健康检查 `GET /health` 返回 `{status, timezone, region, env}`；Airflow / S3 / Databricks 仅在实际探测后才出现对应字段。
+默认监听 `0.0.0.0:8080`，可用 `STARHUB_MANAGER_HOST`、`STARHUB_MANAGER_PORT` 覆盖。健康检查 `GET /health` 返回 `{status, timezone, region, env}`；Airflow / S3 / Databricks 仅在实际探测后才出现对应字段。
 
 一个 Manager 只配置一个 S3 源，由管理员或数据治理登记。当前数据中心全部集成任务写入该 S3，接入请求不可指定 bucket。`POST /api/v1/jobs` 提交后进入 `pending_approval` → `enabled`。Connector 与 DAG 仅在接入审批通过后创建。全部任务入湖，不登记 `done_ready`。一期不做数据标注。
 
@@ -40,9 +37,7 @@ Airflow 对接 AWS MWAA Airflow 3.3.1：Manager 用 IAM 调用 `create_web_login
 
 已实现 **异步配置发布 → S3 不可变版本/current 条件写入 → Airflow 精确版本确认 → 恢复/暂停 → 状态观测** 的控制面链路，以及独立事务 API/组件审计。已补齐五类内置运行适配器、代码制品发布/回滚、前端期望/发布/实际状态与审计查询。真实环境尚未验收，不能把本地测试等同于已部署。详见 [实现状态与验收边界](docs/starhub_dag_implementation_status.md)。
 
-原始设计与迁移上下文见：
-
-- [`D:\program\personal\StarHub\star-hub-manager\docs\starhub_dag_design_index.md`](D:\program\personal\StarHub\star-hub-manager\docs\starhub_dag_design_index.md)
+[DAG 发布与审计设计索引](docs/starhub_dag_design_index.md)
 
 当前设计基线包括：
 
@@ -52,7 +47,7 @@ Airflow 对接 AWS MWAA Airflow 3.3.1：Manager 用 IAM 调用 `create_web_login
 4. **统一审计一起做**。
 5. MWAA DAG 配置路径前缀采用 **`starhub/dags/`**。
 
-设计文档保留原始决策；当前可用能力、已知限制与上线前检查以实现状态文档为准。发布受理为 HTTP 202，不等于后台任务已成功。已有库需先手工执行审核后的 `sql/mysql_alter_starhub_dag_release.sql`，启动不自动补表。
+设计文档保留原始决策；当前可用能力、已知限制与上线前检查以实现状态文档为准。发布受理为 HTTP 202，不等于后台任务已成功。服务启动不自动建表。
 
 当前 AWS 身份模型分两层：
 
@@ -63,7 +58,7 @@ Airflow 对接 AWS MWAA Airflow 3.3.1：Manager 用 IAM 调用 `create_web_login
 
 ## 部署提示
 
-- **EKS 部署**：当前部署清单 [`D:\program\personal\StarHub\docs\eks\cdc-manager.yaml`](D:\program\personal\StarHub\docs\eks\cdc-manager.yaml) 使用 `serviceAccountName: cdc-manager`。建议将 Manager 运行身份绑定到该 ServiceAccount，方式可选 IRSA 或 EKS Pod Identity。
+- **EKS 部署**：将 Manager 运行身份绑定到 StarHub 工作负载实际使用的 ServiceAccount，可选 IRSA 或 EKS Pod Identity。
 - **EC2 / 虚机部署**：建议将 Manager 运行身份绑定到 Instance Profile，由进程直接使用实例默认 AWS 凭证。
 - **S3 权限边界**：不要把业务 Landing 的读写权限直接堆到 Manager 运行身份上。当前实现已经支持在 S3 源中登记独立的 `role_arn`，由运行身份先 `AssumeRole` 到 Manager S3 Role，再访问 Landing。
 - **排障口径**：若 MWAA 登录失败，先查运行身份是否正确下发；若 S3 探测失败，先查运行身份是否具备 `sts:AssumeRole`，再查 Manager S3 Role 的 Bucket / Object 权限。

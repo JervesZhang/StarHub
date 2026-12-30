@@ -7,10 +7,10 @@
 适用范围：`/api/v1/jobs`、`/api/v1/dags`、`/api/v1/runs`、审计查询接口、异步发布任务查询接口。<br>
 关联文档：
 
-- [`D:\program\personal\StarHub\star-hub-manager\docs\starhub_dag_publish_and_audit_plan.md`](D:\program\personal\StarHub\star-hub-manager\docs\starhub_dag_publish_and_audit_plan.md)
-- [`D:\program\personal\StarHub\star-hub-manager\docs\starhub_dag_db_migration_plan.md`](D:\program\personal\StarHub\star-hub-manager\docs\starhub_dag_db_migration_plan.md)
-- [`D:\program\personal\StarHub\star-hub-manager\docs\starhub_dag_async_release_and_audit_impl.md`](D:\program\personal\StarHub\star-hub-manager\docs\starhub_dag_async_release_and_audit_impl.md)
-- [`D:\program\personal\StarHub\star-hub-manager\docs\starhub_dag_runtime_config_contract.md`](D:\program\personal\StarHub\star-hub-manager\docs\starhub_dag_runtime_config_contract.md)
+- [starhub_dag_publish_and_audit_plan.md](starhub_dag_publish_and_audit_plan.md)
+- [数据库表结构设计](starhub_dag_db_design.md)
+- [starhub_dag_async_release_and_audit_impl.md](starhub_dag_async_release_and_audit_impl.md)
+- [starhub_dag_runtime_config_contract.md](starhub_dag_runtime_config_contract.md)
 
 ---
 
@@ -76,7 +76,7 @@
 | `PUT /api/v1/jobs/{job_id}/schedule` | 同步改调度 | 受理异步调度同步任务 |
 | `GET /api/v1/jobs` | 只看业务状态 | 同时展示发布状态与 Airflow 实际状态 |
 | `GET /api/v1/dags` | DAG 登记列表 | DAG 实体 + 发布状态 + 版本信息 |
-| `GET /api/v1/audit` | 旧 CDC 审计 | 保留为 legacy 或兼容视图 |
+| `GET /api/v1/audit` | 旧 CDC 审计 | 查询业务审计 |
 
 ---
 
@@ -469,23 +469,9 @@
 
 当前 [`/api/v1/audit`](D:\program\personal\StarHub\star-hub-manager\app\routers\audit.py) 查询的是 `cdc_audit_log`。
 
-建议两种方案二选一：
-
-### 方案 A：保留为 legacy
-
-- `/api/v1/audit` 继续查询 `cdc_audit_log`
-- 新增：
-  - `/api/v1/audit/api`
-  - `/api/v1/audit/component-calls`
-
-### 方案 B：升级 `/api/v1/audit`
-
-- `/api/v1/audit` 改查 `hub_api_audit_log`
-- 旧 CDC 审计迁移到 `/api/v1/audit/legacy`
-
-**建议采用方案 A**，风险更小。
-
----
+- `/api/v1/audit` 查询业务审计。
+- `/api/v1/audit/api` 查询接口请求。
+- `/api/v1/audit/component-calls` 查询外部组件调用。
 
 ## 9.2 新增 `GET /api/v1/audit/api`
 
@@ -603,7 +589,7 @@
 
 ## 12. 对现有文档的更新建议
 
-当前 [`D:\program\personal\StarHub\star-hub-manager\docs\后端接口文档.md`](D:\program\personal\StarHub\star-hub-manager\docs\后端接口文档.md) 中以下内容需要后续同步修订：
+当前 [后端接口文档.md](后端接口文档.md) 中以下内容需要后续同步修订：
 
 1. `publish / enable / disable / schedule` 的同步描述
 2. `/api/v1/dags` 的字段说明

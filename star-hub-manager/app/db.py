@@ -7,7 +7,7 @@ from sqlalchemy.orm import DeclarativeBase, Session, sessionmaker
 from app.config import get_settings
 
 
-LOG = logging.getLogger("cdc-manager.db")
+LOG = logging.getLogger("star-hub-manager.db")
 _EXTERNAL_ROLLBACK_ENABLED = "external_rollback_enabled"
 _EXTERNAL_ROLLBACK_ACTIONS = "external_rollback_actions"
 

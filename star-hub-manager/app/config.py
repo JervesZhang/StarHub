@@ -108,8 +108,6 @@ class Settings(BaseSettings):
     feishu_webhook_url: str = ""
     feishu_webhook_secret: str = ""
     feishu_webhook_timeout_sec: float = 5.0
-    alert_webhook_url: str = ""
-    alert_webhook_timeout_sec: float = 5.0
     # IANA：海外默认 Asia/Singapore。须与 Sink timezone、S3 hr= 一致。
     partition_timezone: str = "Asia/Singapore"
     catalog_cache_ttl_sec: int = 30
@@ -137,58 +135,6 @@ class Settings(BaseSettings):
     erp_login_rate_limit: int = 30
     erp_login_rate_window_sec: float = 60.0
 
-    @property
-    def oss_workspace_name(self) -> str:
-        return self.workspace_name
-
-    @property
-    def oss_bucket(self) -> str:
-        return ""
-
-    @property
-    def oss_endpoint(self) -> str:
-        return ""
-
-    @property
-    def oss_region(self) -> str:
-        return self.aws_region
-
-    @property
-    def starrocks_host(self) -> str:
-        return ""
-
-    @property
-    def starrocks_port(self) -> int:
-        return 9030
-
-    @property
-    def starrocks_user(self) -> str:
-        return ""
-
-    @property
-    def starrocks_password(self) -> str:
-        return ""
-
-    @property
-    def starrocks_db(self) -> str:
-        return self.databricks_ods_schema
-
-    @property
-    def dwd_business_dbs(self) -> str:
-        return self.warehouse_schemas
-
-    @property
-    def starrocks_sync_readiness(self) -> bool:
-        return False
-
-    @property
-    def dataphin_enabled(self) -> bool:
-        return False
-
-    @property
-    def dataphin_task_interval_sec(self) -> int:
-        return 30
-
     @model_validator(mode="after")
     def validate_starhub_defaults(self) -> "Settings":
         if not (self.partition_timezone or "").strip():
@@ -208,4 +154,3 @@ class Settings(BaseSettings):
 @lru_cache
 def get_settings() -> Settings:
     return Settings()
-

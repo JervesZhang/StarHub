@@ -1,11 +1,3 @@
-export interface TaskQuery {
-  q?: string
-  inst?: string
-  run?: string
-  unready?: boolean
-  biz_hour_key?: string
-}
-
 export interface JobQuery {
   q?: string
   ingest_type?: string

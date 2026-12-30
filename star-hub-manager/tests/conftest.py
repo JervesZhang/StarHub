@@ -12,52 +12,17 @@ MySQL 专有的 `INSERT ... ON DUPLICATE KEY UPDATE` 无法在 sqlite 上执行�
 
 from __future__ import annotations
 
-from types import SimpleNamespace
-
 import pytest
 from sqlalchemy import BigInteger
 from sqlalchemy.dialects.mysql import TINYINT
 from sqlalchemy.ext.compiler import compiles
 
-collect_ignore = [
-    "test_dataphin_basic.py",
-    "test_dataphin_tasks.py",
-    "test_dataphin_republish.py",
-    "test_dataphin_failure_retry.py",
-    "test_dataphin_readiness_schedule_check.py",
-    "test_republish_dataphin_readiness.py",
-]
-
 
 @pytest.fixture(autouse=True)
-def _starhub_cdc_defaults(monkeypatch):
-    """CDC 单测不依赖已登记 S3 源与 hub_dag 表。"""
-    fake = SimpleNamespace(name="landing", bucket="bucket", region="ap-southeast-1")
+def _disable_external_audit(monkeypatch):
     # Unit tests must never write audit records to a configured deployment DB.
     monkeypatch.setattr("app.services.audit.write_event", lambda *args, **kwargs: None)
     monkeypatch.setattr("app.audit_middleware.write_event", lambda *args, **kwargs: None)
-    monkeypatch.setattr("app.services.cdc_job_config.refresh_cdc_job", lambda *args, **kwargs: None)
-    monkeypatch.setattr("app.services.cdc_job_config.lock_cdc_job_for_edit", lambda *args, **kwargs: None)
-    monkeypatch.setattr(
-        "app.services.s3_sources.resolve_cdc_source",
-        lambda *args, **kwargs: fake,
-    )
-    monkeypatch.setattr(
-        "app.services.dag_registry.register_dags",
-        lambda *args, **kwargs: [],
-    )
-    monkeypatch.setattr(
-        "app.services.dag_registry.replace_job_dags",
-        lambda *args, **kwargs: [],
-    )
-    monkeypatch.setattr(
-        "app.services.dag_registry.pause_job_dags",
-        lambda *args, **kwargs: None,
-    )
-    monkeypatch.setattr(
-        "app.services.dag_registry.pause_dag",
-        lambda *args, **kwargs: None,
-    )
 
 
 @compiles(TINYINT, "sqlite")

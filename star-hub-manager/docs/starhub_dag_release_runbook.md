@@ -7,11 +7,11 @@
 适用范围：StarHub Manager DAG 异步发布链路、MWAA DAG 配置目录、统一审计链路。<br>
 关联文档：
 
-- [`D:\program\personal\StarHub\star-hub-manager\docs\starhub_dag_publish_and_audit_plan.md`](D:\program\personal\StarHub\star-hub-manager\docs\starhub_dag_publish_and_audit_plan.md)
-- [`D:\program\personal\StarHub\star-hub-manager\docs\starhub_dag_db_migration_plan.md`](D:\program\personal\StarHub\star-hub-manager\docs\starhub_dag_db_migration_plan.md)
-- [`D:\program\personal\StarHub\star-hub-manager\docs\starhub_dag_async_release_and_audit_impl.md`](D:\program\personal\StarHub\star-hub-manager\docs\starhub_dag_async_release_and_audit_impl.md)
-- [`D:\program\personal\StarHub\star-hub-manager\docs\starhub_dag_runtime_config_contract.md`](D:\program\personal\StarHub\star-hub-manager\docs\starhub_dag_runtime_config_contract.md)
-- [`D:\program\personal\StarHub\star-hub-manager\docs\starhub_dag_api_change_plan.md`](D:\program\personal\StarHub\star-hub-manager\docs\starhub_dag_api_change_plan.md)
+- [starhub_dag_publish_and_audit_plan.md](starhub_dag_publish_and_audit_plan.md)
+- [数据库表结构设计](starhub_dag_db_design.md)
+- [starhub_dag_async_release_and_audit_impl.md](starhub_dag_async_release_and_audit_impl.md)
+- [starhub_dag_runtime_config_contract.md](starhub_dag_runtime_config_contract.md)
+- [starhub_dag_api_change_plan.md](starhub_dag_api_change_plan.md)
 
 ---
 

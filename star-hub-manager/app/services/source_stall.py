@@ -49,7 +49,7 @@ from app.services.connect_offsets import binlog_file_purged
 from app.services.connector_ops import STATE_RUNNING
 from app.tz import now_utc_naive
 
-LOG = logging.getLogger("cdc-manager.source-stall")
+LOG = logging.getLogger("star-hub-manager.source-stall")
 
 
 _ALERTED_CAP = "cap"

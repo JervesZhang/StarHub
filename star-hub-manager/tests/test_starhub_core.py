@@ -258,6 +258,62 @@ def test_cdc_snapshot_requires_explicit_tables_on_both_routes():
                 trigger.reset_mock()
 
 
+def test_scheduled_schema_run_uses_same_partition_in_list_detail_and_console(monkeypatch):
+    from unittest.mock import Mock
+    from zoneinfo import ZoneInfo
+    from app.routers import starhub
+    from app.services.console import _run_for_partition
+
+    monkeypatch.setattr("app.tz.partition_tz", lambda: ZoneInfo("Asia/Singapore"))
+    dag = {"job_id": "mysql_a.orders", "dag_id": "mysql_a.schema", "run_kind": "schema_load"}
+    run = {
+        "dag_run_id": "scheduled_1", "state": "success", "conf": {},
+        "data_interval_start": "2026-12-29T16:05:00Z",
+        "logical_date": "2026-12-29T17:05:00Z",
+    }
+    client = starhub.airflow_client
+    monkeypatch.setattr(client, "require_configured", lambda: None)
+    monkeypatch.setattr(client, "list_dag_runs", lambda dag_id: [run])
+    monkeypatch.setattr(client, "get_dag_run", lambda dag_id, run_id: run)
+    monkeypatch.setattr(client, "list_task_instances", lambda dag_id, run_id: [])
+    monkeypatch.setattr(client, "ops_url", lambda *args: None)
+    monkeypatch.setattr(starhub.dag_registry, "list_dags", lambda db, job_id: [dag])
+    db = Mock()
+    db.scalar.return_value = "schema_load"
+    row = starhub.list_runs(dag["job_id"], None, "schema_load", None, db)["items"][0]
+    detail = starhub.get_run(dag["dag_id"], run["dag_run_id"], db)
+    for item in (row, detail):
+        assert item["schema_hour"] == item["partition_key"] == "2026123000"
+    assert _run_for_partition([run], "2026123000", None, "schema_load") is run
+
+
+def test_schema_backfill_and_missing_run_intervals():
+    from app.routers.starhub import _run_partition
+    from app.services.console import _run_for_partition
+
+    run = {"conf": {"schema_hour": "2026122901", "hour": "2026122902"}}
+    assert _run_partition(run, "schema_load")["partition_key"] == "2026122901"
+    assert _run_partition(run, "binlog_load")["partition_key"] == "2026122902"
+    assert _run_for_partition([run], "2026122902", None, "schema_load") is None
+    assert _run_partition({"data_interval_start": "invalid"}, "schema_load")["schema_hour"] is None
+
+
+def test_cdc_readiness_and_loads_exclude_retired_operations():
+    from app.db import Base
+    from app.main import app
+
+    paths = app.openapi()["paths"]
+    assert "post" in paths["/api/v1/status/readiness/evaluate"]
+    assert "get" in paths["/api/v1/status/load-records"]
+    assert "cdc_dataphin_task" not in Base.metadata.tables
+    for path, operations in paths.items():
+        assert not path.startswith("/api/v1/dataphin/")
+        if path.startswith("/api/v1/status/readiness/"):
+            assert not path.endswith("/finalize")
+        if path.startswith("/api/v1/status/load-records"):
+            assert "delete" not in operations
+
+
 def test_jdbc_manual_extraction_route_is_removed():
     from fastapi import FastAPI
     from fastapi.testclient import TestClient

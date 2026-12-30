@@ -120,7 +120,7 @@ def _validate_skip_init_tables(value: list[str], selected: list[str]) -> list[st
 
 
 class CdcTableSelection(BaseModel):
-    """本次接入的增量表及免全量初始化的子集，旧请求默认全部初始化。"""
+    """本次接入的增量表及免全量初始化的子集，默认全部初始化。"""
 
     tables: list[str] = Field(min_length=1)
     skip_init_tables: list[str] = Field(default_factory=list)
@@ -143,12 +143,8 @@ class SchemaCreate(CdcTableSelection):
     kafka_hosts: str | None = None
     topic_partitions: int = Field(default=1, ge=1, le=1024)
     topic_replication: int | None = Field(default=None, ge=1, le=16)
-    oss_endpoint: str | None = None
-    oss_bucket: str | None = None
-    oss_region: str | None = None
     workspace_name: str | None = None
     s3_source: str | None = None
-    create_lake: bool = True
 
     @field_validator("ods_tables")
     @classmethod
@@ -186,12 +182,8 @@ class SchemaEnable(CdcTableSelection):
     kafka_hosts: str | None = None
     topic_partitions: int = Field(default=1, ge=1, le=1024)
     topic_replication: int | None = Field(default=None, ge=1, le=16)
-    oss_endpoint: str | None = None
-    oss_bucket: str | None = None
-    oss_region: str | None = None
     workspace_name: str | None = None
     s3_source: str | None = None
-    create_lake: bool = True
 
     @field_validator("ods_tables")
     @classmethod
@@ -250,12 +242,6 @@ class TemplateUpdate(BaseModel):
     remark: str | None = Field(default=None, max_length=256)
 
 
-class FinalizeReadiness(BaseModel):
-    last_stg_ingest_ts: str | None = None
-    last_ods_ingest_ts: str | None = None
-    ods_consumed: bool = True
-
-
 class DwdTableUpdate(BaseModel):
     business_db: str | None = Field(default=None, pattern=IDENT_PATTERN)
     pk_columns: list[str] | None = Field(default=None, min_length=1)
@@ -276,46 +262,3 @@ class DwdTableUpdate(BaseModel):
         if value is None:
             return None
         return _unique_idents(value, "track_columns", allow_empty=True)
-
-
-class DataphinSyncBody(BaseModel):
-    instance: str | None = None
-    schema_name: str | None = None
-    dry_run: bool = False
-    include_readiness: bool = True
-    enqueue_missing: bool = False
-
-    @field_validator("instance", "schema_name")
-    @classmethod
-    def ident_or_none(cls, value: str | None) -> str | None:
-        if value is None:
-            return None
-        text = _reject_blank(value)
-        if text is None:
-            return None
-        if not _IDENT_RE.match(text):
-            raise ValueError(f"invalid ident: {value!r}")
-        return text
-
-
-class DataphinReadinessBody(BaseModel):
-    instance: str = Field(pattern=IDENT_PATTERN)
-    schema_name: str = Field(pattern=IDENT_PATTERN)
-    table: str = Field(pattern=IDENT_PATTERN)
-    mode: str = Field(pattern=IDENT_PATTERN)
-
-
-class DataphinSchemaSyncBody(BaseModel):
-    instance: str = Field(pattern=IDENT_PATTERN)
-    schema_name: str = Field(pattern=IDENT_PATTERN)
-
-
-class DataphinReadinessTableRef(BaseModel):
-    table: str = Field(pattern=IDENT_PATTERN)
-    mode: str = Field(pattern=IDENT_PATTERN)
-
-
-class DataphinReadinessSyncBody(BaseModel):
-    instance: str = Field(pattern=IDENT_PATTERN)
-    schema_name: str = Field(pattern=IDENT_PATTERN)
-    tables: list[DataphinReadinessTableRef] | None = None

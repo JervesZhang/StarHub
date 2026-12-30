@@ -20,7 +20,7 @@ export const CONNECTOR_ACTION_LABEL: Record<ConnectorAction, string> = {
   delete: '删除',
 }
 
-/** 与 cdc-manager/app/services/connector_ops.py 保持一致；优先用 status.allowed_actions。 */
+/** 与 star-hub-manager/app/services/connector_ops.py 保持一致；优先用 status.allowed_actions。 */
 const CONNECTOR_ACTIONS_BY_STATE: Record<string, ConnectorAction[]> = {
   RUNNING: ['pause', 'stop', 'restart', 'delete'],
   PAUSED: ['resume', 'stop', 'restart', 'delete'],
@@ -232,10 +232,6 @@ export function dwdWarehouseTable(schema: string, table: string, instance: strin
   return `${DWD_TABLE_PREFIX}_${schema}__${table}_${instance}_${mode}`
 }
 
-export function stgOdsTable(layer: string, schema: string, table: string, instance: string) {
-  return `${layer}_${schema}__${table}_${instance}_hi`
-}
-
 export const DWD_MODES = ['cur', 'chain', 'hi', 'di', 'hf', 'df'] as const
 
 export function defaultLiveNumber(mode: string): number | null {
@@ -243,8 +239,6 @@ export function defaultLiveNumber(mode: string): number | null {
   if (mode === 'di' || mode === 'df') return 90
   return null
 }
-
-export const LOAD_LAYERS = ['', 'binlog', 'ods'] as const
 
 export function loadLayerLabel(layer: string): string {
   if (layer === 'binlog') return 'Binlog'

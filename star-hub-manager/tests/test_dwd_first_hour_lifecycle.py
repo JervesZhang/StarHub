@@ -11,7 +11,7 @@ from sqlalchemy import create_engine, select
 from sqlalchemy.orm import Session
 
 from app.exceptions import ConflictError
-from app.models import CdcConnector, CdcDwdTable, CdcSchema, CdcTable, HubS3Source, HubJobDag
+from app.models import CdcConnector, CdcDwdTable, CdcSchema, CdcTable, HubS3Source, HubJob, HubJobDag
 from app.schemas import DwdTableCreate, DwdTableUpdate, SchemaCreate, SchemaEnable
 from app.services import catalog, dwd_tables, init_connector, onboard_tasks
 from app import tz
@@ -27,7 +27,7 @@ LATER = "2026120717"
 class DwdFirstHourLifecycleTest(unittest.TestCase):
     def setUp(self):
         self.engine = create_engine("sqlite:///:memory:")
-        for model in (CdcSchema, CdcTable, CdcDwdTable, CdcConnector, HubS3Source, HubJobDag):
+        for model in (CdcSchema, CdcTable, CdcDwdTable, CdcConnector, HubS3Source, HubJob, HubJobDag):
             model.__table__.create(self.engine)
         # Production sessions also disable autoflush.
         self.db = Session(self.engine, autoflush=False)
@@ -400,7 +400,7 @@ class DwdFirstHourLifecycleTest(unittest.TestCase):
                 rows = [self.dwd(mode, table=name, hour=LATER if mode == "di" else OLD) for mode in MODES]
                 tables = [name, "incremental"] if operation == "create" else [name]
                 skip = ["incremental"] if operation == "create" else [name]
-                kwargs = dict(tables=tables, skip_init_tables=skip, kafka_hosts="kafka:9092", oss_endpoint="oss.example", oss_bucket="bucket", oss_region="region")
+                kwargs = dict(tables=tables, skip_init_tables=skip, kafka_hosts="kafka:9092")
                 body = SchemaEnable(**kwargs) if operation == "enable" else SchemaCreate(schema_name="db", **kwargs)
                 with ExitStack() as stack:
                     stack.enter_context(patch.object(catalog, "get_instance", return_value=SimpleNamespace(name="i1", db_host="mysql", db_port=3306, db_user="cdc", db_password="secret")))

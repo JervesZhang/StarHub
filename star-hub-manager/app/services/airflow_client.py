@@ -7,6 +7,7 @@ import json
 import logging
 import threading
 import time
+from datetime import datetime
 from typing import Any
 from urllib.parse import quote
 
@@ -15,6 +16,7 @@ import httpx
 from app.config import get_settings
 from app.exceptions import AirflowError, DependencyNotConfigured
 from app.services.audit import audited, component_call
+from app.tz import partition_hour_key
 
 LOG = logging.getLogger("star-hub-manager.airflow")
 
@@ -266,6 +268,23 @@ def probe() -> dict[str, Any]:
     version = request("GET", f"{_API_PREFIX}/version", auth=False)
     _ensure_token()
     return {"ok": True, "health": health, "version": version}
+
+
+def schema_run_hour(run: dict[str, Any]) -> str | None:
+    """补跑优先用指定小时。定时运行按 StarHub interval_for 的分区时区取区间起点。"""
+    conf = run.get("conf") or {}
+    explicit = conf.get("schema_hour") or conf.get("partition_key") or conf.get("hour")
+    if explicit:
+        return str(explicit)
+    for field in ("data_interval_start", "logical_date", "execution_date"):
+        raw = run.get(field)
+        if raw:
+            try:
+                start = datetime.fromisoformat(str(raw).replace("Z", "+00:00"))
+            except ValueError:
+                continue
+            return partition_hour_key(start)
+    return None
 
 
 def list_dag_runs(dag_id: str, *, limit: int = 50) -> list[dict[str, Any]]:

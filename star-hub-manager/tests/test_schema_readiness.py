@@ -2,10 +2,8 @@
 
 from __future__ import annotations
 
-import importlib.util
 import unittest
 from datetime import datetime, timedelta, timezone
-from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 
@@ -31,26 +29,6 @@ def _existing(*, is_ready: int):
         check_count=3,
         notes=None,
     )
-
-
-def _load_ingestion_module():
-    import sys
-
-    path = (
-        Path(__file__).resolve().parents[2]
-        / "templates"
-        / "dataphin"
-        / "cdc_schema_ingestion"
-        / "cdc_schema_ingestion_template.py"
-    )
-    name = "cdc_schema_ingestion_ut"
-    spec = importlib.util.spec_from_file_location(name, path)
-    mod = importlib.util.module_from_spec(spec)
-    assert spec.loader is not None
-    # dataclass 解析注解时要从 sys.modules 取模块命名空间。
-    sys.modules[name] = mod
-    spec.loader.exec_module(mod)
-    return mod
 
 
 class SchemaComputeRowTest(unittest.TestCase):
@@ -132,44 +110,6 @@ class SchemaComputeRowTest(unittest.TestCase):
         out = self._row(offset_rows=[stale, fresh], binlog_since=floor)
         self.assertEqual(out["is_ready"], 1)
         self.assertEqual(out["consumer_progressed"], 1)
-
-
-class SchemaWaitRetryTest(unittest.TestCase):
-    def test_wait_retries_mysql_error_then_succeeds(self):
-        mod = _load_ingestion_module()
-        cfg = SimpleNamespace(
-            instance_name="i012",
-            biz_hour_key="2026082712",
-            readiness_poll_interval_sec=1,
-            readiness_wait_timeout_sec=10,
-        )
-        calls = {"n": 0}
-
-        def flaky_query(_cfg):
-            calls["n"] += 1
-            if calls["n"] == 1:
-                raise RuntimeError("transient")
-            return True, "ready"
-
-        with patch.object(mod, "query_schema_ready", side_effect=flaky_query), \
-                patch.object(mod.time, "sleep") as sleep:
-            mod.wait_schema_ready(cfg)
-        self.assertEqual(calls["n"], 2)
-        sleep.assert_called_once()
-
-    def test_wait_timeout_includes_last_detail(self):
-        mod = _load_ingestion_module()
-        cfg = SimpleNamespace(
-            instance_name="i012",
-            biz_hour_key="2026082712",
-            readiness_poll_interval_sec=5,
-            readiness_wait_timeout_sec=1,
-        )
-        with patch.object(
-            mod, "query_schema_ready", return_value=(False, "row_missing")
-        ), patch.object(mod.time, "sleep"):
-            with self.assertRaisesRegex(RuntimeError, "last=row_missing"):
-                mod.wait_schema_ready(cfg)
 
 
 if __name__ == "__main__":

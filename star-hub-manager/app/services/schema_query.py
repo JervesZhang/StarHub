@@ -16,169 +16,13 @@ from app.models import CdcDwdTable, CdcTable
 from app.serialize import dt_iso
 from app.services.cache import CachedInstance, cache
 from app.services.dwd_tables import DWD_MODES, list_dwd_tables
-from app.services.schema_metadata import _complete_success
+from app.services import ods_names
 from app.soft_delete import not_deleted
 from app.validate import require_ident, require_mysql_name
 
-LOG = logging.getLogger("cdc-manager.schema")
-# layer=stg：仅查存量仓内表；新链路不再建 / 演进 stg_*
-Layer = Literal["stg", "ods"]
-WarehouseLayer = Literal["stg", "ods", "dwd"]
-# 业务侧 DWD 物理表前缀。不用 ods_：会与落地 ODS、lute_edw 历史采集表撞名。
-DWD_TABLE_PREFIX = "ods_cdc"
+LOG = logging.getLogger("star-hub-manager.schema")
+WarehouseLayer = Literal["ods", "dwd"]
 _IN_CHUNK = 100
-
-# information_schema.column_type 会带 MySQL display width（BIGINT(20)/INT(11)/TINYINT(4)），
-# StarRocks 整型无此语义，与无宽度形式视为同一类型，供源/仓对照比对。
-_SR_INT_WIDEN_RANK = frozenset(
-    {"TINYINT", "SMALLINT", "MEDIUMINT", "INT", "INTEGER", "BIGINT", "LARGEINT"}
-)
-_SR_TYPE_RE = re.compile(
-    r"^([a-z]+)(?:\((\d+)(?:,\s*(\d+))?\))?",
-    re.IGNORECASE,
-)
-
-
-def normalize_sr_type(type_str: str | None) -> str:
-    """归一化 StarRocks/information_schema 类型：整型去掉显示宽度、别名统一。
-
-    - BIGINT(20)/INT(11)/TINYINT(4)/LARGEINT(40) → 去掉显示宽度；
-    - `bigint(20) unsigned`（StarRocks 对 LARGEINT 的 MySQL 兼容报法）→ LARGEINT；
-    - MEDIUMINT/INTEGER 等归一为 INT（与模板 map_mysql_to_sr 的保守子集一致）；
-    - STRING 与 VARCHAR(65533) 语义等价，统一为 STRING；
-    - 非整型（DECIMAL(p,s)/VARCHAR(n) 等）精度/长度保留。
-    返回大写基类型（带精度），空串原样返回。
-    """
-    raw = (type_str or "").strip()
-    if not raw:
-        return ""
-    unsigned = bool(re.search(r"\bUNSIGNED\b", raw, flags=re.IGNORECASE))
-    # 类型内部可能含空白（如 decimal(12, 4)）；去掉全部空白再解析，避免按空白截断丢精度。
-    compact = "".join(raw.split())
-    m = _SR_TYPE_RE.match(compact)
-    if not m:
-        return compact.upper()
-    base = m.group(1).upper()
-    if base == "INTEGER":
-        base = "INT"
-    if unsigned:
-        if base == "TINYINT":
-            return "SMALLINT"
-        if base in ("SMALLINT", "MEDIUMINT"):
-            return "INT"
-        if base == "INT":
-            return "BIGINT"
-        if base == "BIGINT":
-            return "LARGEINT"
-        if base in ("FLOAT", "DOUBLE", "REAL"):
-            return "DOUBLE"
-    if base in _SR_INT_WIDEN_RANK:
-        return base
-    p = m.group(2)
-    s = m.group(3)
-    # StarRocks STRING ≡ VARCHAR(65533)；information_schema 对 STRING 列常报 varchar(65533)。
-    if base == "STRING" or (base == "VARCHAR" and p == "65533"):
-        return "STRING"
-    if s:
-        return f"{base}({p},{s})"
-    if p:
-        return f"{base}({p})"
-    return base
-
-
-def warehouse_table_name(layer: Layer, instance: str, schema: str, table: str) -> str:
-    return f"{layer}_{schema}__{table}_{instance}_hi"
-
-
-def dwd_warehouse_table_name(instance: str, schema: str, table: str, mode: str) -> str:
-    return f"{DWD_TABLE_PREFIX}_{schema}__{table}_{instance}_{mode}"
-
-
-def parse_src_table(warehouse_table: str, layer: Layer, instance: str, schema: str) -> str | None:
-    prefix = f"{layer}_{schema}__"
-    suffix = f"_{instance}_hi"
-    low = warehouse_table.lower()
-    if low.startswith(prefix.lower()) and low.endswith(suffix.lower()):
-        mid = warehouse_table[len(prefix) : len(warehouse_table) - len(suffix)]
-        return mid or None
-    return None
-
-
-def _extract_struct_type_body(type_str: str) -> str:
-    """从 information_schema.column_type（struct<...>）取出内部字段列表。"""
-    m = re.search(r"struct\s*<", type_str or "", flags=re.IGNORECASE)
-    if not m:
-        return ""
-    start = m.end()
-    depth = 1
-    i = start
-    raw = type_str
-    while i < len(raw) and depth:
-        ch = raw[i]
-        if ch == "<":
-            depth += 1
-        elif ch == ">":
-            depth -= 1
-        i += 1
-    if depth != 0:
-        return ""
-    return raw[start : i - 1]
-
-
-def _split_struct_fields(body: str) -> list[tuple[str, str]]:
-    """解析 `id bigint(20), amount decimal(12, 4), ...`。"""
-    parts: list[str] = []
-    buf: list[str] = []
-    depth_angle = 0
-    depth_paren = 0
-    for ch in body:
-        if ch == "<":
-            depth_angle += 1
-            buf.append(ch)
-        elif ch == ">":
-            depth_angle -= 1
-            buf.append(ch)
-        elif ch == "(":
-            depth_paren += 1
-            buf.append(ch)
-        elif ch == ")":
-            depth_paren -= 1
-            buf.append(ch)
-        elif ch == "," and depth_angle == 0 and depth_paren == 0:
-            parts.append("".join(buf).strip())
-            buf = []
-        else:
-            buf.append(ch)
-    tail = "".join(buf).strip()
-    if tail:
-        parts.append(tail)
-    out: list[tuple[str, str]] = []
-    for raw in parts:
-        item = raw.strip().rstrip(",")
-        if not item:
-            continue
-        if item.startswith("`"):
-            end = item.find("`", 1)
-            if end < 0:
-                continue
-            name = item[1:end]
-            typ = item[end + 1 :].strip()
-        else:
-            bits = item.split(None, 1)
-            if len(bits) < 2:
-                continue
-            name, typ = bits[0], bits[1]
-        typ = re.sub(r"\s+", " ", typ).strip()
-        if not name or not typ:
-            continue
-        out.append((name, typ))
-    return out
-
-
-def parse_struct_fields(type_str: str | None) -> list[dict[str, str]]:
-    body = _extract_struct_type_body(type_str or "")
-    return [{"name": n, "type": t} for n, t in _split_struct_fields(body)]
-
 
 def _parse_json(value: Any) -> Any:
     if value is None or value == "":
@@ -192,7 +36,7 @@ def _parse_json(value: Any) -> Any:
 
 
 def _as_iso(value: Any) -> str | None:
-    """StarRocks/MySQL 返回时间（naive 视为 UTC）→ 分区时区 ISO8601（带偏移量）。"""
+    """MySQL 返回时间（naive 视为 UTC）→ 分区时区 ISO8601（带偏移量）。"""
     if value is None:
         return None
     if isinstance(value, datetime):
@@ -713,15 +557,15 @@ def mysql_history_page(
 
 
 def warehouse_database_options() -> dict[str, Any]:
-    """DWD 目标库（business_db）下拉候选：以 DWD_BUSINESS_DBS 为准，顺序即下拉顺序（第一项为默认）；未配置则回退默认库。"""
+    """DWD 目标库（business_db）下拉候选：以 WAREHOUSE_SCHEMAS 为准，顺序即下拉顺序（第一项为默认）；未配置则回退默认库。"""
     settings = get_settings()
-    fallback_db = require_ident(settings.starrocks_db, "starrocks_db")
+    fallback_db = require_ident(settings.databricks_ods_schema, "databricks_ods_schema")
     names: list[str] = []
-    for raw in (settings.dwd_business_dbs or "").split(","):
+    for raw in (settings.warehouse_schemas or "").split(","):
         name = raw.strip()
         if not name:
             continue
-        name = require_ident(name, "dwd_business_dbs")
+        name = require_ident(name, "warehouse_schemas")
         if name not in names:
             names.append(name)
     if not names:
@@ -740,7 +584,7 @@ def _normalize_warehouse_layer(layer: str | None) -> WarehouseLayer | None:
     if layer is None or not str(layer).strip():
         return None
     value = str(layer).strip().lower()
-    if value not in ("stg", "ods", "dwd"):
+    if value not in ("ods", "dwd"):
         raise ValueError(f"illegal layer: {layer}")
     return value  # type: ignore[return-value]
 
@@ -830,30 +674,6 @@ def _want_columns(include_columns: bool | None, table: str | None) -> bool:
     return bool(table) if include_columns is None else include_columns
 
 
-def _columns_from_target(target_columns: list | None) -> list[dict[str, Any]]:
-    """将 MySQL 已核验 target_columns_json 投影为仓内列详情 shape。"""
-    if not target_columns:
-        return []
-    items: list[dict[str, Any]] = []
-    for n, col in enumerate(target_columns):
-        type_raw = str(col.get("target_type") or "")
-        items.append(
-            {
-                "name": col["column_name"],
-                "type": type_raw,
-                "type_normalized": normalize_sr_type(type_raw),
-                "data_type": type_raw,
-                "nullable": True,
-                "default": None,
-                "ordinal": n + 1,
-                "comment": col.get("column_comment") or "",
-                "column_key": "",
-                "extra": "",
-            }
-        )
-    return items
-
-
 def _list_ods_tables(
     db: Session, instance: str, schema: str, table: str | None = None
 ) -> list[CdcTable]:
@@ -871,19 +691,16 @@ def _list_ods_tables(
     return list(rows)
 
 
-def dwd_latest(
+def _dwd_items(
     instance: str,
     schema: str,
     table: str | None = None,
     *,
     mode: str | None = None,
-    include_columns: bool | None = None,
     db: Session,
 ) -> list[dict[str, Any]]:
-    """数仓 ODS 最新态：以 cdc_dwd_table 为权威，exists/columns 来自 MySQL 成功快照。"""
     require_ident(instance, "instance")
     require_ident(schema, "schema")
-    want_cols = _want_columns(include_columns, table)
     if mode:
         mode = mode.strip().lower()
         if mode not in DWD_MODES:
@@ -896,8 +713,7 @@ def dwd_latest(
         rows = [r for r in rows if r.table_mode == mode]
     items: list[dict[str, Any]] = []
     for row in rows:
-        exists = False
-        name = dwd_warehouse_table_name(instance, schema, row.src_table, row.table_mode)
+        name = ods_names.cdc_warehouse_ods(schema, row.src_table, instance, row.table_mode)
         items.append(
             {
                 "layer": "dwd",
@@ -907,13 +723,7 @@ def dwd_latest(
                 "src_table": row.src_table,
                 "warehouse_db": require_ident(row.business_db, "business_db"),
                 "warehouse_table": name,
-                "exists": exists,
                 "enabled": bool(row.enabled),
-                "columns": (
-                    _columns_from_target(row.target_columns_json)
-                    if want_cols and exists
-                    else []
-                ),
             }
         )
     return items
@@ -925,12 +735,13 @@ def _uc_columns(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
         name = row.get("col_name") or row.get("column_name") or row.get("name")
         if not name or str(name).startswith("#"):
             continue
-        type_raw = str(row.get("data_type") or row.get("type") or "")
+        type_raw = str(row.get("data_type") or row.get("type") or "").strip()
+        # 嵌套类型中的字段名保留 Unity Catalog 原始大小写。
         items.append(
             {
                 "name": name,
                 "type": type_raw,
-                "type_normalized": normalize_sr_type(type_raw),
+                "type_normalized": type_raw if "<" in type_raw else type_raw.upper(),
                 "data_type": type_raw,
                 "nullable": True,
                 "default": None,
@@ -975,52 +786,31 @@ def warehouse_latest(
     """仓内 latest：控制面列出已接入表，建模与列来自 Databricks Unity Catalog。"""
     want_cols = _want_columns(include_columns, table)
     if layer == "dwd":
-        items = dwd_latest(
-            instance, schema, table, mode=mode, include_columns=want_cols, db=db
-        )
+        items = _dwd_items(instance, schema, table, mode=mode, db=db)
         from app.services.schema_metadata_query import attach_success
 
         items = attach_success(
             db, items, layer, instance, schema, include_columns=want_cols
         )
         return _overlay_unity_catalog(items, want_cols=want_cols)
-    if layer not in ("stg", "ods"):
+    if layer != "ods":
         raise ValueError(f"illegal layer: {layer}")
     require_ident(instance, "instance")
     require_ident(schema, "schema")
-    sr_db = require_ident(get_settings().starrocks_db, "starrocks_db")
-    if layer == "stg":
-        if not table:
-            return []
-        require_ident(table, "table")
-        return [
-            {
-                "layer": "stg",
-                "src_instance": instance,
-                "src_schema": schema,
-                "src_table": table,
-                "warehouse_db": sr_db,
-                "warehouse_table": warehouse_table_name("stg", instance, schema, table),
-                "exists": False,
-                "columns": [],
-                "struct_fields": [],
-            }
-        ]
+    binlog_db = require_ident(get_settings().databricks_binlog_schema, "databricks_binlog_schema")
     rows = _list_ods_tables(db, instance, schema, table=table)
     items: list[dict[str, Any]] = []
     for row in rows:
-        name = warehouse_table_name("ods", instance, schema, row.table_name)
+        name = ods_names.cdc_binlog_ods(schema, row.table_name, instance)
         items.append(
             {
                 "layer": "ods",
                 "src_instance": instance,
                 "src_schema": schema,
                 "src_table": row.table_name,
-                "warehouse_db": sr_db,
+                "warehouse_db": binlog_db,
                 "warehouse_table": name,
-                "exists": False,
                 "enabled": bool(row.enabled),
-                "columns": [],
             }
         )
     from app.services.schema_metadata_query import attach_success

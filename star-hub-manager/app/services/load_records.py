@@ -6,8 +6,7 @@ from typing import Any
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from app.queries import get_by_business_key
-from app.models import CdcDwdTable, CdcLoadRecord, CdcPartitionReadiness, HubJob, HubLoadRecord
+from app.models import CdcDwdTable, CdcLoadRecord, HubJob, HubLoadRecord
 from app.services.cache import cache
 from app.soft_delete import not_deleted
 from app.tz import hour_key_range, partition_hour_key, partition_tz_name
@@ -22,69 +21,12 @@ MAX_INGEST_VOLUME_HOURS = MAX_INGEST_VOLUME_DAYS * 24
 INGEST_VOLUME_HOUR_GRAIN_MAX = 168
 
 _VALID_STATUS = frozenset({"ok", "failed", "skipped"})
-_VALID_LAYER = frozenset(
-    {"stg", "ods", "binlog", "dwd_cur", "dwd_chain", "dwd_hi", "dwd_di", "dwd_hf", "dwd_df"}
-)
 _STARHUB_LAYER = frozenset({"binlog", "ods"})
 _INGEST_TYPES = frozenset({"cdc", "jdbc", "api"})
 
 
-def _require_layer(layer: str) -> str:
-    value = (layer or "").strip().lower()
-    if value not in _VALID_LAYER:
-        raise ValueError(f"illegal layer: {layer!r}")
-    return value
-
-
-def query_load_records(
-    db: Session,
-    *,
-    instance: str | None = None,
-    schema: str | None = None,
-    table: str | None = None,
-    layer: str | None = None,
-    biz_hour_key: str | None = None,
-    hour_keys: list[str] | None = None,
-    status: str | None = None,
-    limit: int = 200,
-    offset: int = 0,
-) -> tuple[list[CdcLoadRecord], int]:
-    q = select(CdcLoadRecord)
-    filters = []
-    if instance:
-        require_ident(instance, "instance")
-        filters.append(CdcLoadRecord.src_instance == instance)
-    if schema:
-        require_ident(schema, "schema")
-        filters.append(CdcLoadRecord.src_schema == schema)
-    if table:
-        require_ident(table, "table")
-        filters.append(CdcLoadRecord.src_table == table)
-    if layer:
-        filters.append(CdcLoadRecord.layer == _require_layer(layer))
-    keys = [require_hour_key(k) for k in (hour_keys or [])]
-    if not keys and biz_hour_key:
-        keys = [require_hour_key(biz_hour_key)]
-    if len(keys) == 1:
-        filters.append(CdcLoadRecord.biz_hour_key == keys[0])
-    elif keys:
-        filters.append(CdcLoadRecord.biz_hour_key.in_(keys))
-    if status:
-        status = status.strip().lower()
-        if status not in _VALID_STATUS:
-            raise ValueError(f"illegal status: {status!r}")
-        filters.append(CdcLoadRecord.status == status)
-    for f in filters:
-        q = q.where(f)
-    total = db.scalar(select(func.count()).select_from(q.subquery())) or 0
-    rows = db.scalars(
-        q.order_by(CdcLoadRecord.loaded_at.desc()).limit(limit).offset(offset)
-    ).all()
-    return list(rows), total
-
-
 def _map_cdc_layer(layer: str) -> str | None:
-    """CDC 加载层映射：ods→binlog，dwd_*→ods；stg 不进入只读账本。"""
+    """CDC 加载层映射：ods→binlog，dwd_*→ods。"""
     value = (layer or "").strip().lower()
     if value == "ods":
         return "binlog"
@@ -251,7 +193,6 @@ def summarize_load_records(
 
     源表责任口径与 ODS 任务、落地闸门一致：first_hour_key 为空或 <= biz_hour_key。
     DWD 配置还必须在目标小时结束前已创建；当前小时新增配置不计入上一小时分母。
-    layers.stg / stg_ok 仍返回，仅给存量加载记录。
     接入更晚的表（含当前小时新接入）不计入分母。
     """
     require_hour_key(biz_hour_key)
@@ -287,9 +228,7 @@ def summarize_load_records(
         skipped = sum(1 for r in rows if r.status == "skipped")
         return {"ok": ok, "failed": failed, "skipped": skipped, "total": len(rows)}
 
-    stg = _bucket([r for r in records if r.layer == "stg"])
     ods = _bucket([r for r in records if r.layer == "ods"])
-    stg["enabled"] = enabled_n
     ods["enabled"] = enabled_n
 
     dwd_q = select(CdcDwdTable).where(not_deleted(CdcDwdTable), CdcDwdTable.enabled == 1)
@@ -324,10 +263,6 @@ def summarize_load_records(
                 "instance": t.instance_name,
                 "schema": t.schema_name,
                 "enabled_tables": 0,
-                "stg_ok": 0,
-                "stg_failed": 0,
-                "stg_skipped": 0,
-                "stg_total": 0,
                 "ods_ok": 0,
                 "ods_failed": 0,
                 "ods_skipped": 0,
@@ -354,7 +289,7 @@ def summarize_load_records(
         if item is None:
             continue
         layer = str(r.layer or "")
-        if layer in ("stg", "ods"):
+        if layer == "ods":
             item[f"{layer}_{r.status}"] += 1
             item[f"{layer}_total"] += 1
         elif layer.startswith("dwd_") and _dwd_key(r) in dwd_enabled_keys:
@@ -375,7 +310,7 @@ def summarize_load_records(
         "biz_hour_key": biz_hour_key,
         "partition_timezone": partition_tz_name(),
         "enabled_tables": enabled_n,
-        "layers": {"stg": stg, "ods": ods, "dwd": dwd, "binlog": ods, "warehouse": dwd},
+        "layers": {"ods": ods, "dwd": dwd, "binlog": ods, "warehouse": dwd},
         "by_schema": [by_schema[k] for k in sorted(by_schema)],
     }
 
@@ -568,56 +503,3 @@ def query_ingest_volume(
         ),
         "points": points,
     }
-
-
-def delete_load_record(
-    db: Session,
-    *,
-    instance: str,
-    schema: str,
-    table: str,
-    layer: str,
-    biz_hour_key: str,
-) -> str:
-    """删除一条加载记录，解除 Dataphin 重跑 skip。不删仓内数据。
-
-    删 layer=ods 时同时解开该小时 Signal③（ods_consumed / is_ready），
-    landing_ready 保留，避免强制重跑窗口下游仍视为分区就绪。
-    """
-    from app.serialize import dt_iso
-    from app.services.catalog import audit
-
-    instance = require_ident(instance, "instance")
-    schema = require_ident(schema, "schema")
-    table = require_ident(table, "table")
-    layer = _require_layer(layer)
-    require_hour_key(biz_hour_key)
-    row = get_by_business_key(db, CdcLoadRecord, (instance, schema, table, layer, biz_hour_key))
-    if row is None:
-        raise KeyError(
-            f"load record not found: {instance}.{schema}.{table}.{layer}.{biz_hour_key}"
-        )
-    target = f"{instance}.{schema}.{table}.{layer}.{biz_hour_key}"
-    audit(
-        db,
-        "delete_load_record",
-        target,
-        {
-            "status": row.status,
-            "clear_mode": row.clear_mode,
-            "rows_hint": row.rows_hint,
-            "message": row.message,
-            "loaded_at": dt_iso(row.loaded_at),
-        },
-    )
-    db.delete(row)
-    if layer == "ods":
-        from app.services.readiness import reset_ods_signal3
-        from app.services.starrocks_sync import sync_readiness_batch
-
-        ready = get_by_business_key(db, CdcPartitionReadiness, (instance, schema, table, biz_hour_key))
-        if ready is not None:
-            reset_ods_signal3(ready)
-            db.flush()
-            sync_readiness_batch([ready])
-    return target

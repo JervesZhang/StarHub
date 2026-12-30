@@ -205,13 +205,13 @@ class StaleSampleWarningTest(unittest.TestCase):
         _WARNED_STALE.discard(self.NAME)
 
     def test_warned_once_until_freshness_recovers(self):
-        with self.assertLogs("cdc-manager.source-stall", level="WARNING") as captured:
+        with self.assertLogs("star-hub-manager.source-stall", level="WARNING") as captured:
             _warn_stale_sample(self.NAME, _NOW)
             _warn_stale_sample(self.NAME, _NOW)
         self.assertEqual(1, len(captured.output))
         # 样本恢复新鲜后移除标记，使下一次停摆能再次提示。
         _WARNED_STALE.discard(self.NAME)
-        with self.assertLogs("cdc-manager.source-stall", level="WARNING") as again:
+        with self.assertLogs("star-hub-manager.source-stall", level="WARNING") as again:
             _warn_stale_sample(self.NAME, _NOW)
         self.assertEqual(1, len(again.output))
 

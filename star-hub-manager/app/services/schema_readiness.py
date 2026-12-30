@@ -38,7 +38,7 @@ from app.templating import SCHEMA_SINK_OFFSET_SCHEMA, SCHEMA_SINK_OFFSET_TABLE
 from app.tz import hour_end_utc_naive, now_utc_naive
 from app.validate import require_hour_key, require_ident
 
-LOG = logging.getLogger("cdc-manager.schema-readiness")
+LOG = logging.getLogger("star-hub-manager.schema-readiness")
 
 _UPSERT_CHUNK = 50
 _WM_NOTE_PREFIX = "binlog_not_caught_up:"

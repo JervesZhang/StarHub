@@ -1,5 +1,4 @@
 """Offline transaction and lifecycle tests; not a live MySQL/warehouse acceptance test."""
-import json
 from dataclasses import replace
 from datetime import datetime, timedelta
 from unittest.mock import Mock
@@ -551,110 +550,6 @@ def test_audit_only_does_not_mark_disabled_or_invalid_success(db):
     assert meta.audit_aligned_history(db) == 0
 
 
-def test_import_is_idempotent_preserves_audit_and_never_guesses_latest(db):
-    from app.services.schema_metadata_import import import_export
-    row = dict(event_id="old", instance_name="i1", database_name="db", table_name="t1",
-               event_ts=NOW, ddl_type="ALTER", columns_json=COLS, primary_keys=["id"],
-               table_comment="", source_file="mysql-bin.9", source_pos=10, ingested_at=NOW,
-               schema_evolved=1, schema_evolved_at=NOW, schema_evolve_note={"status": "legacy"})
-    export = dict(history=[dict(row, id=999)], latest=[dict(row, id=888)], registry=[{}])
-    result = import_export(db, export, now=NOW)
-    assert result["history_inserted"] == result["latest_inserted"] == 1
-    assert result["batches_committed"] == 0 and result["commit_every"] is None
-    history = db.scalar(select(CdcSchemaHistory))
-    latest = db.scalar(select(CdcSchemaLatest))
-    assert history.id != 999 and latest.id != 888 and latest.version == 1
-    assert history.schema_evolved == 1 and history.schema_evolve_note == {"status": "legacy"}
-    assert import_export(db, export)["history_existing"] == 1
-    history.schema_evolve_note = {"status": "applied_latest", "applied_version": 1}
-    db.flush()
-    import_export(db, export)
-    assert history.schema_evolve_note["applied_version"] == 1
-    skipped = import_export(db, {"latest": [dict(row, table_name="unknown", source_file=None)]})
-    assert skipped["latest_skipped"] and skipped["latest_inserted"] == 0
-    with pytest.raises(ValueError, match="cannot overwrite"):
-        import_export(db, {"latest": [dict(row, source_pos=11)]})
-
-
-def test_import_commit_every_persists_batches(db):
-    from app.services.schema_metadata_import import import_export
-    rows = [
-        dict(event_id=f"e{i}", instance_name="i1", database_name="db", table_name=f"t{i}",
-             event_ts=NOW, ddl_type="ALTER", columns_json=COLS, primary_keys=["id"],
-             table_comment="", source_file="mysql-bin.9", source_pos=10 + i, ingested_at=NOW)
-        for i in range(3)
-    ]
-    export = dict(history=rows, latest=rows, registry=[])
-    report = import_export(db, export, now=NOW, commit_every=2)
-    assert report["history_inserted"] == 3 and report["latest_inserted"] == 3
-    assert report["batches_committed"] == 3  # 2 + 2 + 2(final partial of history+latest mix)
-    assert db.scalars(select(CdcSchemaHistory)).all()
-    assert len(db.scalars(select(CdcSchemaLatest)).all()) == 3
-
-
-def test_export_legacy_starrocks_recovers_latest_coords_and_imports(db, monkeypatch, tmp_path):
-    from app.services import schema_metadata_export as exporter
-    from app.services.schema_metadata_import import import_export
-
-    history_raw = [dict(
-        event_id="e1", instance_name="i1", database_name="db", table_name="t1",
-        event_ts=NOW, ddl_type="ALTER", ddl_sql=None, table_comment="",
-        primary_keys=json.dumps(["id"]), columns_json=json.dumps(COLS),
-        source_file="mysql-bin.000010", source_pos=20,
-        schema_evolved=1, schema_evolved_at=NOW,
-        schema_evolve_note=json.dumps({"status": "legacy"}),
-        comment_synced=0, comment_synced_at=None, comment_sync_note=None,
-        ingested_at=NOW,
-    )]
-    latest_raw = [dict(
-        instance_name="i1", database_name="db", table_name="t1", event_id="e1",
-        event_ts=NOW, ddl_type="ALTER", table_comment="",
-        primary_keys=json.dumps(["id"]), columns_json=json.dumps(COLS),
-    )]
-    def fake_batches(sql, args=None, *, batch_size=500, read_timeout=300):
-        if "mysql_schema_history" in sql:
-            return [history_raw]
-        if "mysql_schema_latest" in sql:
-            return [latest_raw]
-        raise AssertionError(sql)
-
-    monkeypatch.setattr(exporter.starrocks, "iter_batches", fake_batches)
-    payload = exporter.export_legacy_starrocks_metadata(meta_db="ingestion_cdc")
-    assert payload["export_report"]["history_count"] == 1
-    assert payload["export_report"]["latest_count"] == 1
-    assert payload["export_report"]["registry_count"] == 0
-    assert payload["registry"] == []
-    assert not payload["export_report"]["latest_warnings"]
-    assert payload["latest"][0]["source_file"] == "mysql-bin.000010"
-    assert payload["latest"][0]["source_pos"] == 20
-    assert payload["history"][0]["event_ts"].endswith("Z")
-    assert isinstance(payload["history"][0]["columns_json"], list)
-    report = import_export(db, dict(history=payload["history"], latest=payload["latest"]))
-    assert report["history_inserted"] == report["latest_inserted"] == 1
-
-    out = tmp_path / "reviewed-export.json"
-    streamed = exporter.export_legacy_starrocks_metadata_to_path(out, meta_db="ingestion_cdc")
-    assert streamed["history_count"] == streamed["latest_count"] == 1
-    assert streamed["registry_count"] == 0
-    assert out.is_file() and out.stat().st_size > 0
-    file_report = import_export(db, out)
-    assert file_report["history_existing"] == file_report["latest_existing"] == 1
-    assert file_report["registry_reference_only"] == 0
-
-    # Missing history match for latest.event_id → warning, still exportable for review.
-    def missing_history_batches(sql, args=None, *, batch_size=500, read_timeout=300):
-        if "mysql_schema_history" in sql:
-            return []
-        if "mysql_schema_latest" in sql:
-            return [[dict(latest_raw[0], event_id="missing")]]
-        raise AssertionError(sql)
-
-    monkeypatch.setattr(exporter.starrocks, "iter_batches", missing_history_batches)
-    bad = exporter.export_legacy_starrocks_metadata()
-    assert bad["export_report"]["latest_warnings"][0]["reason"] == "history_event_missing_for_coordinates"
-    assert bad["latest"][0]["source_file"] is None
-
-
 def test_mysql_query_has_no_history_dependency_and_mode_audit_is_version_based(db):
     from app.services import schema_metadata_query as query
     table, modes = onboard(db, modes=("cur",))
@@ -721,13 +616,10 @@ def test_database_level_projections_do_not_select_large_json(db):
 
 def test_mysql_routes_do_not_fallback_to_legacy_metadata_or_source(db, monkeypatch):
     from app.services import schema_query as service
-    from app.services import starrocks
     from app.routers import schema as router
     onboard(db,modes=("cur",))
     meta.ingest_source_events(db,[source_event()]);db.commit()
     publish_binlog(db)
-    monkeypatch.setattr(starrocks, "fetchall", Mock(side_effect=AssertionError("legacy metadata read")))
-    monkeypatch.setattr(starrocks, "fetchall_many", Mock(side_effect=AssertionError("legacy metadata batch read")))
     monkeypatch.setattr(service.cache,"get_catalog",Mock(side_effect=AssertionError("source fallback")))
     response = router.get_mysql_latest(instance="i1",schema="db",table="t1",
                                        include_columns=True,onboarded_only=False,db=db)
@@ -753,16 +645,7 @@ def test_warehouse_publication_rechecks_captured_target_identity(db, field, valu
     assert modes[0].evolved_version == 0
 
 
-def test_raw_stg_never_receives_binlog_success_metadata():
-    from app.services.schema_metadata_query import attach_success
-    items = [dict(layer="stg", src_table="t1", columns=[])]
-    db = Mock()
-    assert attach_success(db, items, "stg", "i1", "db", include_columns=True) == items
-    db.execute.assert_not_called()
-    assert "evolved_version" not in items[0] and "target_columns" not in items[0]
-
-
-@pytest.mark.parametrize("layer,include_columns", [("ods", True), ("ods", False), ("stg", True)])
+@pytest.mark.parametrize("layer,include_columns", [("ods", True), ("ods", False)])
 def test_warehouse_latest_only_projects_requested_success_details(db, monkeypatch, layer, include_columns):
     from app.services import schema_query as service, schema_metadata_query as query
     from app.services import databricks_client
@@ -774,18 +657,13 @@ def test_warehouse_latest_only_projects_requested_success_details(db, monkeypatc
     items = service.warehouse_latest(layer, "i1", "db", "t1", include_columns=include_columns, db=db)
     assert items[0]["layer"] == layer
     assert items[0]["exists"] is False
-    if layer == "ods":
-        assert projection.call_args.kwargs["include_columns"] is include_columns
-        assert items[0]["enabled"] is True
-    else:
-        projection.assert_not_called()
-        assert items[0]["columns"] == []
+    assert projection.call_args.kwargs["include_columns"] is include_columns
+    assert items[0]["enabled"] is True
 
 
 @pytest.mark.parametrize("layer", ["ods", "dwd"])
-def test_warehouse_latest_uses_mysql_success_snapshot_not_starrocks(db, monkeypatch, layer):
+def test_warehouse_latest_uses_mysql_snapshot_and_unity_catalog(db, monkeypatch, layer):
     from app.services import schema_query as service
-    from app.services import starrocks
     from app.routers import schema as router
     from app.services import databricks_client
 
@@ -798,11 +676,6 @@ def test_warehouse_latest_uses_mysql_success_snapshot_not_starrocks(db, monkeypa
         meta.publish_warehouse_success(db, work, TARGET, structure_verified=True, comments_verified=True, now=NOW)
         db.commit()
 
-    def forbidden(*_args, **_kwargs):
-        raise AssertionError("warehouse schema APIs must not request StarRocks")
-
-    for name in ("connect", "fetchall", "fetchall_many", "executemany"):
-        monkeypatch.setattr(starrocks, name, forbidden)
     monkeypatch.setattr(databricks_client, "require_warehouse", lambda engine=None: None)
     monkeypatch.setattr(databricks_client, "table_exists", lambda *args, **kwargs: True)
     monkeypatch.setattr(
@@ -825,6 +698,7 @@ def test_warehouse_latest_uses_mysql_success_snapshot_not_starrocks(db, monkeypa
     assert detailed[0]["exists"] is True
     assert [c["name"] for c in detailed[0]["columns"]] == ["id", "created_at"]
     assert detailed[0]["target_columns"] == TARGET
+    assert "registry" not in detailed[0]
 
     response = router.get_warehouse_latest(
         layer=layer, instance="i1", schema="db", table="t1",
@@ -833,15 +707,44 @@ def test_warehouse_latest_uses_mysql_success_snapshot_not_starrocks(db, monkeypa
     assert response["count"] == 1 and response["items"][0]["exists"] is True
 
 
+def test_catalog_types_preserve_timestamp_semantics_and_nested_fields():
+    from app.services.schema_query import _uc_columns
+
+    nested = "array<struct<orderId:bigint,amount:decimal(18,2)>>"
+    columns = _uc_columns([
+        {"col_name": "ts", "data_type": "timestamp_ntz"},
+        {"col_name": "orders", "data_type": nested},
+        {"col_name": "price", "data_type": "decimal(18,2)"},
+    ])
+    assert [col["type_normalized"] for col in columns] == ["TIMESTAMP_NTZ", nested, "DECIMAL(18,2)"]
+
+
+@pytest.mark.parametrize("layer", ["ods", "dwd"])
+def test_warehouse_queries_use_dag_table_names(db, monkeypatch, layer):
+    from app.services import databricks_client, ods_names, schema_query
+
+    table, (config,) = onboard(db, modes=("hi",))
+    table.table_name = config.src_table = "orders_"
+    db.commit()
+    meta.ingest_source_events(db, [replace(source_event(), table_name="orders_")])
+    db.commit()
+    monkeypatch.setattr(databricks_client, "require_warehouse", lambda: None)
+    exists = Mock(return_value=False)
+    monkeypatch.setattr(databricks_client, "table_exists", exists)
+    expected = (ods_names.cdc_binlog_ods("db", "orders_", "i1") if layer == "ods"
+                else ods_names.cdc_warehouse_ods("db", "orders_", "i1", "hi"))
+    items = schema_query.warehouse_latest(layer, "i1", "db", db=db)
+    assert items[0]["warehouse_table"] == exists.call_args.args[2] == expected
+    _, history = schema_query.warehouse_history(layer, "i1", "db", evolved_only=False, db=db)
+    assert history[0]["warehouse_table"] == expected
+
+
 def test_warehouse_latest_lists_unbuilt_onboarded_tables_without_404(db, monkeypatch):
     from app.services import schema_query as service
-    from app.services import starrocks
     from app.routers import schema as router
     from app.services import databricks_client
 
     onboard(db, modes=("hi",))
-    for name in ("connect", "fetchall", "fetchall_many"):
-        monkeypatch.setattr(starrocks, name, Mock(side_effect=AssertionError("no StarRocks")))
     monkeypatch.setattr(databricks_client, "require_warehouse", lambda engine=None: None)
     monkeypatch.setattr(databricks_client, "table_exists", lambda *args, **kwargs: False)
 
@@ -859,9 +762,8 @@ def test_warehouse_latest_lists_unbuilt_onboarded_tables_without_404(db, monkeyp
 
 @pytest.mark.parametrize("state", ["ready", "no_snapshot", "missing_table", "disabled"])
 @pytest.mark.parametrize("include_columns", [False, True])
-def test_mysql_metadata_reads_never_request_starrocks_for_empty_or_unready_state(db, monkeypatch, state, include_columns):
+def test_mysql_metadata_reads_never_request_live_source(db, monkeypatch, state, include_columns):
     from app.services import schema_query as query
-    from app.services import starrocks
 
     table, _ = onboard(db, modes=("cur",))
     if state != "no_snapshot":
@@ -874,11 +776,9 @@ def test_mysql_metadata_reads_never_request_starrocks_for_empty_or_unready_state
 
     def forbidden(*args, **kwargs):
         requests.append((args, kwargs))
-        raise AssertionError("source schema metadata must not request StarRocks or live source")
+        raise AssertionError("source schema metadata must not request live source")
 
     monkeypatch.setattr(query, "_connect_source", forbidden)
-    for name in ("connect", "fetchall", "fetchall_many", "executemany"):
-        monkeypatch.setattr(starrocks, name, forbidden)
     selected = "absent" if state == "missing_table" else "t1"
     items = query.mysql_latest("i1", "db", selected, db=db, include_columns=include_columns, onboarded_only=True)
     count, history = query.mysql_history_page("i1", "db", selected, db=db)
@@ -892,23 +792,16 @@ def test_mysql_metadata_reads_never_request_starrocks_for_empty_or_unready_state
     assert requests == []
 
 
-def test_control_plane_query_error_does_not_trigger_starrocks_fallback(db, monkeypatch):
+def test_control_plane_query_error_is_propagated(db, monkeypatch):
     from sqlalchemy.exc import OperationalError
     from app.services import schema_metadata_query as metadata_query, schema_query as query
-    from app.services import starrocks
 
     onboard(db, modes=("cur",))
     error = OperationalError("SELECT cdc_schema_latest", {}, RuntimeError("control plane unavailable"))
     monkeypatch.setattr(metadata_query, "source_latest_rows", Mock(side_effect=error))
-    single = Mock(side_effect=AssertionError("StarRocks fallback"))
-    batch = Mock(side_effect=AssertionError("StarRocks fallback"))
-    monkeypatch.setattr(starrocks, "fetchall", single)
-    monkeypatch.setattr(starrocks, "fetchall_many", batch)
     with pytest.raises(OperationalError) as raised:
         query.mysql_latest("i1", "db", "t1", db=db)
     assert raised.value is error
-    single.assert_not_called()
-    batch.assert_not_called()
 
 
 
@@ -931,3 +824,21 @@ def test_comment_verification_failure_does_not_block_schema_publication_or_load(
         meta.publish_warehouse_success(db, mode_work, targets, structure_verified=True, comments_verified=False, now=NOW)
         db.commit()
         assert meta.warehouse_load_ready(mode, table, latest)
+
+
+@pytest.mark.parametrize("ddl,expected", [
+    ("ALTER TABLE t COMMENT 'RENAME TABLE old TO new'", True),
+    ("ALTER TABLE t ADD COLUMN x VARCHAR(30) DEFAULT 'RENAME TO u'", True),
+    ("ALTER TABLE t /* RENAME TABLE t TO u */ ADD COLUMN x INT", True),
+    ("ALTER TABLE t ADD COLUMN x INT -- RENAME TABLE t TO u\n", True),
+    ("ALTER TABLE t ADD COLUMN x INT # RENAME TABLE t TO u\n", True),
+    ("ALTER TABLE t RENAME /* comment */ COLUMN x TO y", True),
+    ("ALTER TABLE t RENAME /* comment */ INDEX x TO y", True),
+    ("ALTER TABLE t RENAME /* comment */ TO u", False),
+    ("RENAME /* comment */ TABLE t TO u", False),
+    ("ALTER TABLE t /*!80000 RENAME TO u */", False),
+    ("CREATE TABLE t (x INT COMMENT 'RENAME TABLE old TO new')", True),
+    ("ALTER TABLE t ADD COLUMN \x60RENAME TABLE\x60 INT", True),
+])
+def test_ddl_classification_ignores_literals_and_non_executable_comments(ddl, expected):
+    assert meta.valid_source_event_type("ALTER", ddl) is expected

@@ -33,9 +33,7 @@ def _existing(*, landing_ready: int):
         ods_consumed=0,
         is_ready=0,
         ready_at=None,
-        last_stg_ingest_ts=None,
         last_ods_ingest_ts=None,
-        stg_row_count=None,
         ods_row_count=None,
         check_count=4,
         consumer_progressed=0,
@@ -50,8 +48,6 @@ def _existing(*, landing_ready: int):
         partition_dt=None,
         partition_hr=None,
         connector_healthy=1,
-        last_oss_modified_ts=None,
-        oss_object_count=None,
         quiet_window_sec=300,
         check_ts=None,
     )
@@ -106,7 +102,6 @@ class ComputeRowLatchTest(unittest.TestCase):
             health_notes="",
             offset_rows=self.lag_rows,
             existing=_existing(landing_ready=1),
-            load_stg=None,
             load_ods=None,
             first_hour_key=None,
             gate=self.BLOCKED_GATE,
@@ -319,30 +314,6 @@ class Signal3OdsConsumedTest(unittest.TestCase):
             loaded_at=self.ready_at.replace(tzinfo=timezone.utc),
         )
         self.assertEqual(self._call(load_ods=rec), 1)
-
-    def test_reset_ods_signal3_clears_latch(self):
-        from app.services.readiness import reset_ods_signal3
-
-        row = SimpleNamespace(
-            ods_consumed=1,
-            is_ready=1,
-            ready_at=self.ready_at,
-            last_ods_ingest_ts=self.ready_at,
-            ods_row_count=9,
-            landing_ready=1,
-            check_ts=None,
-        )
-        reset_ods_signal3(row)
-        self.assertEqual(row.ods_consumed, 0)
-        self.assertEqual(row.is_ready, 0)
-        self.assertIsNone(row.ready_at)
-        self.assertIsNone(row.last_ods_ingest_ts)
-        self.assertIsNone(row.ods_row_count)
-        self.assertEqual(row.landing_ready, 1)
-        self.assertIsNotNone(row.check_ts)
-
-
-
 
 class ReadinessOutTest(unittest.TestCase):
     def test_landed_masks_stale_signal1(self):

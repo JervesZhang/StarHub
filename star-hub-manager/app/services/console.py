@@ -10,7 +10,7 @@ from sqlalchemy.orm import Session
 
 from app.config import get_settings
 from app.models import CdcConnector, CdcConnectorStatus, HubDoneObservation, HubJob, HubLoadRecord
-from app.services.airflow_client import configured, list_dag_runs
+from app.services.airflow_client import configured, list_dag_runs, schema_run_hour
 from app.services.connector_ops import (
     STATE_FAILED,
     STATE_PAUSED,
@@ -136,9 +136,13 @@ def _run_for_partition(
     runs: list[dict[str, Any]],
     partition_key: str,
     job: HubJob | None,
+    run_kind: str | None = None,
 ) -> dict[str, Any] | None:
     for run in runs:
-        if partition_key in _run_partition_keys(run, job):
+        if run_kind == "schema_load":
+            if schema_run_hour(run) == partition_key:
+                return run
+        elif partition_key in _run_partition_keys(run, job):
             return run
     return None
 
@@ -243,7 +247,7 @@ def console_summary(db: Session) -> dict[str, Any]:
             except Exception:
                 runs = []
             latest = runs[0] if runs else None
-            previous_run = _run_for_partition(runs, partition_key, job)
+            previous_run = _run_for_partition(runs, partition_key, job, dag.get("run_kind"))
             mapped = _map_run_state((previous_run or {}).get("state") if previous_run else None)
             dag_summary[mapped] += 1
             if dag.get("run_kind") in _ODS_RUN_KINDS:

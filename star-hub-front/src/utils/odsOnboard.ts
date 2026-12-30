@@ -29,10 +29,6 @@ export const ODS_ONBOARD_MODE_OPTIONS = [
 
 export const DWD_MODE_OPTIONS = DWD_MODES.map((m) => ({ value: m, label: m }))
 
-export function defaultBizDb(dbs: string[], fallback: string): string {
-  return dbs[0] || fallback
-}
-
 export function newOdsRowCfg(business_db: string, mode: OdsOnboardMode = 'di', pk = ''): OdsRowCfg {
   return {
     fullInit: true,

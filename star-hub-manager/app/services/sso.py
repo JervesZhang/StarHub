@@ -30,7 +30,7 @@ from app.exceptions import (
 from app.models import CdcUser
 from app.services.erp import ErpConnector
 
-LOG = logging.getLogger("cdc-manager.sso")
+LOG = logging.getLogger("star-hub-manager.sso")
 
 _JWT_SEGMENTS = 3
 _USERNAME_RE = re.compile(r"^[A-Za-z0-9_]+$")

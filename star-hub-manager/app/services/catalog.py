@@ -50,7 +50,6 @@ from app.services.onboard_tasks import (
     task_out,
     task_tables,
 )
-from app.services import dataphin_tasks
 from app.services.dwd_tables import advance_dwd_first_hour_keys
 from app.services.server_ids import (
     ROLE_SOURCE_INIT,
@@ -77,7 +76,7 @@ from app.templating import (
     SOURCE_MODE_INSTANCE,
     effective_source_name,
     instance_source_name,
-    source_name,
+    schema_source_name,
     table_include_list,
     topic_prefix,
 )
@@ -94,7 +93,7 @@ from app.soft_delete import (
 )
 from app.tz import now_utc_naive, partition_hour_key, partition_tz_name
 
-LOG = logging.getLogger("cdc-manager.catalog")
+LOG = logging.getLogger("star-hub-manager.catalog")
 
 # Debezium Source 表清单配置键
 DATABASE_INCLUDE_LIST_KEY = "database.include.list"
@@ -227,7 +226,7 @@ def _normalize_source_config(
             f"{instance_name}.{schema_name}"
         )
     expected_name = (
-        source_name(instance_name, schema_name)
+        schema_source_name(instance_name, schema_name)
         if role == ROLE_SOURCE_SCHEMA
         else init_source_name(instance_name, schema_name)
     )
@@ -616,8 +615,6 @@ def _upsert_schema(
             "db_user": inst.db_user,
             "db_password": inst.db_password,
             "db_server_id": str(server_id),
-            "table_name_1": tables[0],
-            "table_name_2": tables[1] if len(tables) > 1 else tables[0],
             "table_include_list": table_include_list(target, tables),
             "kafka_hosts": kafka_hosts,
             "topic_partitions_num": str(body.topic_partitions),
@@ -746,7 +743,6 @@ def _upsert_schema(
             except Exception:
                 LOG.exception("rollback shared source config failed: %s", src_name)
         raise
-    # 追加 Dataphin 任务：库级 evolve/ods/dwd；实例第一库时追加实例级 schema ingestion。
     from app.services.dag_registry import replace_job_dags
     from app.services.ods_names import cdc_dags
 
@@ -763,7 +759,6 @@ def _upsert_schema(
         dwd_modes,
     )
     replace_job_dags(db, f"{instance_name}.{target}", specs, {"frequency": "hourly"})
-    dataphin_rows = []
     audit(
         db,
         "enable_schema" if reenable else "create_schema",
@@ -777,7 +772,6 @@ def _upsert_schema(
             "topics": topics_result,
             "init_tables": init_tables,
             "onboard_task_id": onboard_task.id if onboard_task else None,
-            "dataphin_task_ids": [],
             "reenable": reenable,
         },
     )
@@ -1140,7 +1134,7 @@ def _purge_schema_connectors(names: list[tuple[str, bool]]) -> None:
 def disable_schema(
     db: Session, instance: str, schema: str, *, invalidate: bool = True
 ) -> None:
-    """停用库：清空接入表、删除库级 Connector、下线库级 Dataphin 任务。
+    """停用库：清空接入表、删除库级 Connector。
 
     目录行保留（enabled=0）供列表展示与「启用」；接入表软删、Connector 软删并
     删除 Connect 侧实体，故「启用」必须重新走新建接入流程主动选表。
@@ -1226,8 +1220,7 @@ def enable_schema(
     """启用已停用库：直接复用新建接入流程，按模板重建库级 Connector。
 
     停用已删除接入表与 Source / Sink，故启用等价于重新接入：重新选表 → 预建业务
-    Topic → 重建 Connector → 按表选择是否全量初始化（位点重新开始）。Dataphin 库级任务
-    目录行在停用时仅下线、未删除，启用后由控制台同步复用，不重复创建。
+    Topic → 重建 Connector → 按表选择是否全量初始化（位点重新开始）。
     仅对「目录行存在且 enabled=0」的库生效（不存在 404、已启用 409），不会把
     未知库当作新库拉起。
     """

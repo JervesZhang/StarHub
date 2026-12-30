@@ -2,16 +2,16 @@
 
 > 研发交付更新：Manager 控制面、统一审计、五类内置运行适配器、前端状态与审计查询、代码发布/回滚和 CI 门禁均已实现。下文保留原始设计背景；最终行为、验证结果与真实环境边界见 [交付清单](starhub_dag_delivery_checklist.md)、[实现状态](starhub_dag_implementation_status.md) 和 [部署手册](../../templates/airflow/STARHUB_DEPLOYMENT.md)。
 
-> 第二轮整改补充：月调度普通日期与倒数第 N 天均限制 1–27；新增 `schedule.month_day_mode=day|from_end`，默认 day。示例 `run_at="2 02:30"`、`month_day_mode="from_end"` 对应观测 cron `30 2 L-1 * *`，由注册的月末 timetable 执行。所有新配置在发布前校验 frequency/run_at/mode 与 cron 一致。字段例子、历史迁移及 MWAA 匹配插件前提见 [整改交付](starhub_dag_round2_fixes.md)。
+> 第二轮整改补充：月调度普通日期与倒数第 N 天均限制 1–27；新增 `schedule.month_day_mode=day|from_end`，默认 day。示例 `run_at="2 02:30"`、`month_day_mode="from_end"` 对应观测 cron `30 2 L-1 * *`，由注册的月末 timetable 执行。所有新配置在发布前校验 frequency/run_at/mode 与 cron 一致。字段例子及 MWAA 匹配插件前提见 [整改交付](starhub_dag_round2_fixes.md)。
 
 日期：2026-12-29（Asia/Singapore）<br>
 状态：已实现 v1 校验器、Factory 本地加载和五类运行适配器；真实环境验收待执行。<br>
 适用范围：StarHub Manager 生成的 DAG 配置 JSON、MWAA DAG Factory 读取的本地配置目录。<br>
 关联文档：
 
-- [`D:\program\personal\StarHub\star-hub-manager\docs\starhub_dag_publish_and_audit_plan.md`](D:\program\personal\StarHub\star-hub-manager\docs\starhub_dag_publish_and_audit_plan.md)
-- [`D:\program\personal\StarHub\star-hub-manager\docs\starhub_dag_db_migration_plan.md`](D:\program\personal\StarHub\star-hub-manager\docs\starhub_dag_db_migration_plan.md)
-- [`D:\program\personal\StarHub\star-hub-manager\docs\starhub_dag_async_release_and_audit_impl.md`](D:\program\personal\StarHub\star-hub-manager\docs\starhub_dag_async_release_and_audit_impl.md)
+- [starhub_dag_publish_and_audit_plan.md](starhub_dag_publish_and_audit_plan.md)
+- [数据库表结构设计](starhub_dag_db_design.md)
+- [starhub_dag_async_release_and_audit_impl.md](starhub_dag_async_release_and_audit_impl.md)
 
 ---
 

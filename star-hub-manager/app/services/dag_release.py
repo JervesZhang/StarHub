@@ -168,7 +168,7 @@ def _refresh_cdc(db: Session, task, job: HubJob) -> None:
         tables=payload.get("tables", []), skip_init_tables=payload.get("skip_init_tables", []),
         source_connector_mode=payload.get("source_connector_mode") or "schema",
         ods_tables=payload.get("ods_tables") or payload.get("dwd_tables") or [],
-        s3_source=job.s3_source, create_lake=True,
+        s3_source=job.s3_source,
     )
     # Retrying after S3/parse failure must not rebuild connectors a second time.
     if not (task.result_json or {}).get("cdc_enabled"):

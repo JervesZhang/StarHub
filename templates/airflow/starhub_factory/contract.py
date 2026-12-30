@@ -21,7 +21,7 @@ def normalize_cron(value):
     return " ".join(value.upper().split()) if isinstance(value, str) else None
 
 
-def cron_for_schedule(schedule, *, allow_legacy_month_days=False):
+def cron_for_schedule(schedule):
     data = dict(schedule or {})
     frequency = str(data.get("frequency") or "hourly").strip().lower()
     default = "05" if frequency == "hourly" else ("1 01:00" if frequency in {"weekly", "monthly"} else "01:00")
@@ -41,15 +41,14 @@ def cron_for_schedule(schedule, *, allow_legacy_month_days=False):
         return f"{minute} {hour} * * *"
     if frequency == "weekly" and day is not None and 0 <= int(day) <= 6:
         return f"{minute} {hour} * * {int(day)}"
-    maximum = 31 if allow_legacy_month_days and mode == "day" else 27
-    if frequency == "monthly" and day is not None and 1 <= int(day) <= maximum:
+    if frequency == "monthly" and day is not None and 1 <= int(day) <= 27:
         dom = str(int(day)) if mode == "day" else ("L" if int(day) == 1 else f"L-{int(day) - 1}")
         return f"{minute} {hour} {dom} * *"
     raise ValueError("monthly day/from-end N must be in 1..27; weekly weekday in 0..6")
 
 
-def validate_schedule(schedule, *, allow_legacy_month_days=False):
-    expected = cron_for_schedule(schedule, allow_legacy_month_days=allow_legacy_month_days)
+def validate_schedule(schedule):
+    expected = cron_for_schedule(schedule)
     if normalize_cron(schedule.get("cron")) != normalize_cron(expected):
         raise ValueError(f"schedule cron disagrees with frequency/run_at: expected={expected!r}, observed={schedule.get('cron')!r}")
     return expected
@@ -67,7 +66,7 @@ def _no_secrets(value):
             _no_secrets(item)
 
 
-def validate_config(config: dict, *, allow_legacy_month_days=False) -> dict:
+def validate_config(config: dict) -> dict:
     if not isinstance(config, dict) or config.get("config_version") != 1:
         raise ValueError("unsupported config_version")
     if config.get("template_version") != "v1":
@@ -86,7 +85,7 @@ def validate_config(config: dict, *, allow_legacy_month_days=False) -> dict:
         if not isinstance(config.get(key), dict):
             raise ValueError(f"{key} must be an object")
     schedule, retry = config["schedule"], config["retry"]
-    validate_schedule(schedule, allow_legacy_month_days=allow_legacy_month_days)
+    validate_schedule(schedule)
     ZoneInfo(schedule.get("timezone", ""))
     for key in ("retries", "retry_delay_sec"):
         if type(retry.get(key)) is not int or retry[key] < 0:

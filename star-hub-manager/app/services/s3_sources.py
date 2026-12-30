@@ -69,12 +69,6 @@ def resolve_unique_source(db: Session) -> HubS3Source:
     return row
 
 
-def resolve_cdc_source(db: Session, name: str | None = None, *, create_lake: bool = True) -> HubS3Source:
-    """兼容旧调用：忽略可选源名，始终绑定本区唯一 S3。"""
-    del name, create_lake
-    return resolve_unique_source(db)
-
-
 def _job_counts(db: Session) -> dict[str, int]:
     rows = db.execute(
         select(HubJob.s3_source, func.count())

@@ -29,17 +29,17 @@
 建议按以下顺序阅读：
 
 1. **总体方案**
-   - [`D:\program\personal\StarHub\star-hub-manager\docs\starhub_dag_publish_and_audit_plan.md`](D:\program\personal\StarHub\star-hub-manager\docs\starhub_dag_publish_and_audit_plan.md)
-2. **数据库迁移与表结构**
-   - [`D:\program\personal\StarHub\star-hub-manager\docs\starhub_dag_db_migration_plan.md`](D:\program\personal\StarHub\star-hub-manager\docs\starhub_dag_db_migration_plan.md)
+   - [starhub_dag_publish_and_audit_plan.md](starhub_dag_publish_and_audit_plan.md)
+2. **数据库表结构**
+   - [数据库表结构设计](starhub_dag_db_design.md)
 3. **异步发布与统一审计实现设计**
-   - [`D:\program\personal\StarHub\star-hub-manager\docs\starhub_dag_async_release_and_audit_impl.md`](D:\program\personal\StarHub\star-hub-manager\docs\starhub_dag_async_release_and_audit_impl.md)
+   - [starhub_dag_async_release_and_audit_impl.md](starhub_dag_async_release_and_audit_impl.md)
 4. **Runtime Config 契约**
-   - [`D:\program\personal\StarHub\star-hub-manager\docs\starhub_dag_runtime_config_contract.md`](D:\program\personal\StarHub\star-hub-manager\docs\starhub_dag_runtime_config_contract.md)
+   - [starhub_dag_runtime_config_contract.md](starhub_dag_runtime_config_contract.md)
 5. **API 变更设计**
-   - [`D:\program\personal\StarHub\star-hub-manager\docs\starhub_dag_api_change_plan.md`](D:\program\personal\StarHub\star-hub-manager\docs\starhub_dag_api_change_plan.md)
+   - [starhub_dag_api_change_plan.md](starhub_dag_api_change_plan.md)
 6. **发布 / 回滚 / 排障 Runbook**
-   - [`D:\program\personal\StarHub\star-hub-manager\docs\starhub_dag_release_runbook.md`](D:\program\personal\StarHub\star-hub-manager\docs\starhub_dag_release_runbook.md)
+   - [starhub_dag_release_runbook.md](starhub_dag_release_runbook.md)
 
 ---
 
@@ -48,7 +48,7 @@
 | 文档 | 主要回答的问题 |
 | --- | --- |
 | `starhub_dag_publish_and_audit_plan.md` | 为什么要改、总体架构怎么选、分层职责是什么 |
-| `starhub_dag_db_migration_plan.md` | 表怎么拆、字段怎么设计、迁移顺序是什么 |
+| `starhub_dag_db_design.md` | 表怎么拆、字段怎么设计、如何初始化 |
 | `starhub_dag_async_release_and_audit_impl.md` | worker 怎么跑、状态机怎么转、审计怎么落 |
 | `starhub_dag_runtime_config_contract.md` | DAG JSON 长什么样、S3 key 怎么命名、模板怎么映射 |
 | `starhub_dag_api_change_plan.md` | 旧接口怎么改、新接口怎么加、响应口径怎么变 |
@@ -73,8 +73,8 @@
 需要特别注意：
 
 1. 仓库已实现异步发布队列、JSON 配置发布、Airflow 精确版本确认、状态同步、统一审计与本地 Factory。
-2. 本索引所链接的设计文档保留原始状态机和迁移背景，历史字段和状态术语存在差异；本轮交付范围与当前接口行为以代码和实现状态文档为准。
-3. 本地验证不代表线上部署。数据库迁移、已实现运行适配器的真实数据写入验收和供应商环境验收仍需按部署手册执行。
+2. 本索引所链接的设计文档保留原始状态机设计，历史字段和状态术语存在差异；本轮交付范围与当前接口行为以代码和实现状态文档为准。
+3. 本地验证不代表线上部署。数据库初始化、已实现运行适配器的真实数据写入验收和供应商环境验收仍需按部署手册执行。
 
 ---
 
@@ -92,7 +92,7 @@
 
 优先阅读：
 
-- 数据库迁移设计
+- 数据库表结构设计
 - 异步发布与统一审计实现设计
 - Runtime Config 契约
 
@@ -101,7 +101,7 @@
 优先阅读：
 
 - 发布 / 回滚 / 排障 Runbook
-- 数据库迁移设计
+- 数据库表结构设计
 - API 变更设计
 
 ---
@@ -109,7 +109,7 @@
 ## 7. 实现与验证入口
 
 - [当前实现状态与本地验证结果](starhub_dag_implementation_status.md)
-- [手工数据库升级脚本](../sql/mysql_alter_starhub_dag_release.sql)
+- [数据库初始化脚本](../sql/mysql_schema.sql)
 - [Manager、前端、真实 Airflow/Spark 验证 CI](../../.github/workflows/starhub-manager.yml)
 - [Factory 与五类运行包](../../templates/airflow/STARHUB_FACTORY.md)
 

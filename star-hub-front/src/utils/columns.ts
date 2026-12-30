@@ -35,7 +35,7 @@ export function colType(c: ColLike): string {
     if (length != null) return `${base}(${length})`
     return base
   }
-  // 仓内列：优先归一化类型（去掉整型显示宽度），原始值在 type / column_type。
+  // 仓内列优先使用 Unity Catalog 的展示类型。
   const normalized = asText(rec.type_normalized)
   if (normalized) return normalized
   return asText(rec.type, rec.column_type, rec.data_type)
@@ -64,75 +64,34 @@ export function colKey(c: ColLike): string {
   return asText(rec.key, rec.column_key)
 }
 
-/** ODS（Binlog）物理表固定技术列；target_columns 仅含业务列，对照页需本地补全。 */
-export const ODS_BINLOG_TECH_COLUMNS = [
-  '__cdc_seq',
-  '__oss_part_ts',
+// 与 templates/databricks/overseas_cdc/schema_evolve.py 中的建表定义一致。
+const CDC_SYSTEM_COLUMNS = [
+  '__landing_hour',
+  '__landing_revision',
+  '__source_epoch',
+  '__source_file_number',
+  '__source_pos',
+  '__source_row',
   '__cdc_op',
-  '__cdc_ts',
-  '__ingest_ts',
+  '__cdc_ts_ms',
+  '__payload_hash',
+  '__input_file',
 ] as const
 
-const DWD_PARTITION_TECH: Record<string, readonly string[]> = {
-  hi: ['dh'],
-  hf: ['dh'],
-  di: ['ds'],
-  df: ['ds'],
-}
+export const ODS_BINLOG_TECH_COLUMNS = [...CDC_SYSTEM_COLUMNS, '__present_columns'] as const
+const WAREHOUSE_COLUMNS = [...CDC_SYSTEM_COLUMNS, '__is_deleted'] as const
 
-const DWD_COMMON_TECH = ['__cdc_op', '__cdc_ts', '__cdc_seq', '__etl_ts'] as const
-const DWD_CUR_TECH = [...DWD_COMMON_TECH, '__is_deleted'] as const
-const DWD_CHAIN_TECH = [
-  'eff_start_ts',
-  ...DWD_COMMON_TECH,
-  'eff_end_ts',
-  'is_current',
-  '__row_hash',
-] as const
-
-/** ODS（数仓）各 mode 固定技术列；与 DWD 建表 DDL 一致。 */
-export function dwdTechColumns(mode: string): readonly string[] {
-  const m = mode.trim().toLowerCase()
-  if (m === 'chain') return DWD_CHAIN_TECH
-  const part = DWD_PARTITION_TECH[m] ?? []
-  return [...part, ...DWD_CUR_TECH]
-}
-
-const DWD_NAMED_TECH = new Set([
-  'dh',
-  'ds',
-  'eff_start_ts',
-  'eff_end_ts',
-  'is_current',
-  '__is_deleted',
-  '__row_hash',
-  '__ingest_ts',
-])
-
-export function isTechCol(name: string): boolean {
-  const low = name.toLowerCase()
-  return (
-    low.startsWith('__cdc_') ||
-    low.startsWith('__oss_') ||
-    low.startsWith('__etl_') ||
-    DWD_NAMED_TECH.has(low)
-  )
-}
-
-export function pkLabel(keys: unknown): string {
-  if (Array.isArray(keys) && keys.length) return keys.join(',')
-  if (typeof keys === 'string' && keys) return keys
-  return '—'
-}
-
-export function fmtCol(c: ColLike | undefined): string {
-  if (!c) return '（无）'
-  const t = colType(c)
-  const n = colNullable(c)
-  const comment = colComment(c)
-  let s = t || '—'
-  if (n === 'NO') s += ' NOT NULL'
-  else if (n === 'YES') s += ' NULL'
-  if (comment) s += ` 注释「${comment}」`
-  return s
+// starhub_runtime/sql.py 在基础列之外按写入模式扩展目标表。
+export function warehouseTechColumns(mode: string): readonly string[] {
+  switch (mode) {
+    case 'chain':
+      return [...WAREHOUSE_COLUMNS, '__row_hash', '__valid_from', '__valid_to']
+    case 'hi':
+    case 'hf':
+    case 'di':
+    case 'df':
+      return [...WAREHOUSE_COLUMNS, '__partition_key']
+    default:
+      return WAREHOUSE_COLUMNS
+  }
 }

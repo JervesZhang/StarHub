@@ -191,7 +191,7 @@ def _inventory(
                     if c.instance_name == inst.name and c.schema_name == sch.schema_name
                 ]
             else:
-                # 已停用库：目录行仍保留（含旧逻辑软删的行），一律展示。
+                # 已停用库：目录行仍保留，一律展示。
                 conns = _schema_connectors(
                     db, inst.name, sch.schema_name, include_deleted=True
                 )
@@ -769,7 +769,7 @@ def get_load_summary(
     schema: str | None = Query(None),
     db: Session = Depends(get_db),
 ):
-    """ODS/DWD 上一小时（或指定小时）落地总览。默认 previous partition hour。layers.stg 仅存量。
+    """ODS/DWD 上一小时（或指定小时）落地总览。默认 previous partition hour。
 
     enabled 分母只计 first_hour_key 为空或 <= 该小时的表；当前小时新接入不计入上一小时。
     """

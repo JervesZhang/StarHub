@@ -21,7 +21,7 @@ from app.templating import (
 )
 from app.tz import now_utc_naive
 
-LOG = logging.getLogger("cdc-manager.offsets")
+LOG = logging.getLogger("star-hub-manager.offsets")
 
 OFFSET_QUERY_DEFAULT_LIMIT = 2000
 OFFSET_QUERY_MAX_LIMIT = 10000

@@ -421,14 +421,13 @@ Airflow DAG parse 阶段必须满足以下约束：
 - `created_at`
 - `updated_at`
 
-### 迁移建议
+### 表关系
 
 采用**一步到位拆分**策略：
 
 1. 直接引入 `hub_job_dag` 作为任务与 DAG 关系主表。
 2. `hub_dag` 只表达 DAG 实体、发布状态、版本与 Airflow 实际状态，不再继续承担任务归属主语义。
 3. 相关服务、查询、状态聚合、启停判断与审计关联在实现阶段统一切换到拆分后的模型。
-4. 当前仍处于研发阶段末、尚未完成真实部署，因此优先选择结构正确而不是兼容旧读写路径。
 
 ## 10.3 新增 `hub_dag_publish_log`
 
@@ -725,7 +724,7 @@ Manager 不应具备：
 
 1. `starhub_dag_runtime_config_contract.md`
    - 详细定义 JSON 契约与校验规则。
-2. `starhub_dag_db_migration_plan.md`
+2. `starhub_dag_db_design.md`
    - 定义 `hub_dag` 扩表、`hub_job_dag`、`hub_dag_publish_log`、审计表 DDL。
 3. `starhub_dag_release_runbook.md`
    - 定义发布失败、解析失败、回滚、重试、灰度操作手册。

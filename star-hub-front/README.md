@@ -27,4 +27,6 @@ pnpm build
 
 ## 部署
 
+使用根目录 Dockerfile 构建时，可通过构建参数 `VITE_REGIONS` 指定数据中心列表。单中心同源代理默认指向 `http://star-hub-manager:8080`，可用容器环境变量 `CDC_API_UPSTREAM` 覆盖。
+
 静态产物由 Nginx 托管。一套前端配置多个数据中心；用户角标切换后，前端直连该数据中心独立部署的 `star-hub-manager`。区域、时区由当前 Manager `GET /health` 返回，前端只展示。

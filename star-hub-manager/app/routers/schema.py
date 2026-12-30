@@ -127,7 +127,7 @@ def get_mysql_history(
 
 @router.get("/warehouse/databases")
 def get_warehouse_databases():
-    """DWD 目标库（business_db）下拉候选；默认库（starrocks_db）置顶。"""
+    """DWD 目标库（business_db）下拉候选；以 WAREHOUSE_SCHEMAS 的第一项为默认库。"""
     try:
         return warehouse_database_options()
     except Exception as exc:
@@ -343,7 +343,7 @@ def get_warehouse_jobs(
 def get_warehouse_tables(
     instance: str = Query(...),
     schema: str = Query(...),
-    layer: str | None = Query(None, pattern=r"^(stg|ods|dwd)$"),
+    layer: str | None = Query(None, pattern=r"^(ods|dwd)$"),
     db: Session = Depends(get_db),
 ):
     """仓内表下拉：按实例+库读控制面 cdc_table；layer=dwd 时读 cdc_dwd_table。"""
@@ -362,7 +362,7 @@ def get_warehouse_tables(
 
 @router.get("/warehouse/{layer}/latest")
 def get_warehouse_latest(
-    layer: str = Path(..., pattern=r"^(stg|ods|dwd)$"),
+    layer: str = Path(..., pattern=r"^(ods|dwd)$"),
     instance: str = Query(...),
     schema: str = Query(...),
     table: str | None = Query(None),
@@ -370,11 +370,10 @@ def get_warehouse_latest(
     include_columns: bool | None = Query(None),
     db: Session = Depends(get_db),
 ):
-    """stg/ods/dwd 最新仓内 Schema（控制面 MySQL 权威）。
-    ODS 以 cdc_table、DWD 以 cdc_dwd_table 列出行；exists/columns 取自本层完整成功快照（target_columns_json），不读 StarRocks。
+    """ods/dwd 最新仓内 Schema。
+    ODS 以 cdc_table、DWD 以 cdc_dwd_table 列出行。Unity Catalog 提供 exists 和 columns，MySQL 保存已核验的 target_columns。
     DWD 表名 ods_cdc_{schema}__{table}_{instance}_{mode}，单表默认 mode=hi；库级含 enabled。
-    layer=stg 仅存量占位（exists=false），新链路不再演进。
-    不带 table 时默认不回 columns / registry（仓内结构列表）；带 table 时默认带列（列详情 / 对照）。
+    不带 table 时默认返回空的 columns 并省略 target_columns，带 table 时默认带列。
     单表仅在控制面无配置行时 404；exists=false（未建表）仍返回项，供抽屉空态。"""
     try:
         items = warehouse_latest(
@@ -421,9 +420,9 @@ def get_warehouse_history(
     offset: int = Query(0, ge=0),
     db: Session = Depends(get_db),
 ):
-    """stg/ods/dwd 表演进历史（cdc_schema_history）。
+    """ods/dwd 表演进历史（cdc_schema_history）。
     DWD 按 cdc_dwd_table.mode 拆行；MySQL 模式用 applied_version 与模式成功版本判断审计覆盖，不比较时间。
-    evolved_only 仍滤 schema_evolved（ODS 已 evolve；stg 仅存量），不改语义。"""
+    evolved_only 仍滤 schema_evolved（ODS 已 evolve），不改语义。"""
     try:
         start = parse_utc_naive(from_ts)
         end = parse_utc_naive(to_ts)

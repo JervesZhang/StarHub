@@ -38,7 +38,7 @@ from app.routers.permissions import router as permissions_router
 from app.routers.roles import router as roles_router
 from app.routers.schema import router as schema_router
 from app.routers.status import router as status_router
-from app.crypto import CredentialDecryptError, migrate_plaintext_secrets
+from app.crypto import CredentialDecryptError
 from app.routers.templates import router as templates_router
 from app.routers.users import router as users_router
 from app.services.approvals import recover_stale_approval_executions
@@ -97,10 +97,6 @@ def _run_onboard_tasks() -> None:
         LOG.exception("onboard task drain failed")
     finally:
         db.close()
-
-
-def _run_dataphin_tasks() -> None:
-    return
 
 
 def _run_offsets() -> None:
@@ -333,13 +329,10 @@ async def lifespan(_app: FastAPI):
         if recovered_approvals:
             LOG.warning("stale approval executions recovered: %s", recovered_approvals)
         ensure_bootstrap_user(db)
-        n_sec = migrate_plaintext_secrets(db)
         db.commit()
-        if n_sec:
-            LOG.info("plaintext secrets migrated: %s", n_sec)
     except Exception:
         db.rollback()
-        LOG.exception("auth bootstrap / secret migrate failed")
+        LOG.exception("auth bootstrap failed")
         db.close()
         raise
     try:
@@ -415,7 +408,7 @@ async def lifespan(_app: FastAPI):
         settings.mysql_pool_recycle_sec,
         "on"
         if settings.alert_enabled
-        and (settings.feishu_webhook_url or settings.alert_webhook_url).strip()
+        and settings.feishu_webhook_url.strip()
         else "off",
         settings.offset_history_retention_days,
     )

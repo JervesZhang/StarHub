@@ -17,8 +17,6 @@ _SOURCE_PLACEHOLDERS = frozenset(
         "db_user",
         "db_password",
         "db_server_id",
-        "table_name_1",
-        "table_name_2",
         "table_include_list",
         "kafka_hosts",
         "topic_partitions_num",
@@ -30,8 +28,8 @@ _SOURCE_PLACEHOLDERS = frozenset(
 ROLE_PLACEHOLDERS = {
     "source": _SOURCE_PLACEHOLDERS,
     "source_instance": frozenset(
-        (_SOURCE_PLACEHOLDERS - {"schema", "table_name_1", "table_name_2"})
-        | {"database_include_list", "table_include_list"}
+        (_SOURCE_PLACEHOLDERS - {"schema"})
+        | {"database_include_list"}
     ),
     # 全量初始化 connector 与增量 connector 同一组占位符（server_id 注入时错开）。
     "source_init": _SOURCE_PLACEHOLDERS,
@@ -68,7 +66,7 @@ def get_template_config(db, role: str) -> dict[str, Any]:
     if not is_alive(row) or not row.config_json:
         raise KeyError(
             f"connector template missing in cdc_connector_template: {role}; "
-            "run sql/mysql_schema.sql or sql/mysql_seed_templates.sql"
+            "run sql/mysql_schema.sql"
         )
     return dict(row.config_json)
 
@@ -135,11 +133,6 @@ def effective_source_name(instance: str, schema: str, mode: str = SOURCE_MODE_SC
         if mode == SOURCE_MODE_INSTANCE
         else schema_source_name(instance, schema)
     )
-
-
-def source_name(instance: str, schema: str) -> str:
-    """兼容旧调用：明确表示库级 source 名称。"""
-    return schema_source_name(instance, schema)
 
 
 def init_source_name(instance: str, schema: str) -> str:

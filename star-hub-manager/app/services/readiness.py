@@ -19,7 +19,6 @@ from app.services.onboard_tasks import (
     last_init_finished_by_table,
     running_init_snapshot,
 )
-from app.services.starrocks_sync import sync_readiness_batch
 from app.serialize import BINLOG_NOTE, INIT_HOLD_NOTE, dt_iso
 from app.services.source_connectors import get_effective_source_scope
 from app.validate import require_hour_key, require_ident
@@ -32,7 +31,7 @@ from app.tz import (
     previous_partition_hour_key,
 )
 
-LOG = logging.getLogger("cdc-manager.readiness")
+LOG = logging.getLogger("star-hub-manager.readiness")
 
 _UPSERT_CHUNK = 50
 _LOAD_OK = frozenset({"ok", "skipped"})
@@ -194,7 +193,7 @@ def _signal3_ods_consumed(
     landing_ready_at: datetime | None,
     load_ods: CdcLoadRecord | None,
 ) -> int:
-    """Signal③：landing 闭合后本小时 ODS 已成功从 OSS 加载。
+    """Signal③：landing 闭合后本小时 ODS 已成功从 S3 加载。
 
     只认本小时 cdc_load_record layer=ods 的 loaded_at，不用缓存 last_ods_ingest_ts。
     landing_ready=1 但 landing_ready_at 为空时，只要求本小时已有 ok/skipped 记录。
@@ -210,16 +209,6 @@ def _signal3_ods_consumed(
     ):
         return 0
     return 1
-
-
-def reset_ods_signal3(row: CdcPartitionReadiness) -> None:
-    """删 layer=ods 加载记录后解开 Signal③ 锁存；landing_ready 保持。"""
-    row.ods_consumed = 0
-    row.is_ready = 0
-    row.ready_at = None
-    row.last_ods_ingest_ts = None
-    row.ods_row_count = None
-    row.check_ts = now_utc_naive()
 
 
 def _signal_from_rows(
@@ -340,7 +329,7 @@ def _load_records_map(
     keys = [biz_hour_key] if isinstance(biz_hour_key, str) else list(biz_hour_key)
     if not keys:
         return {}
-    q = select(CdcLoadRecord).where(CdcLoadRecord.biz_hour_key.in_(keys))
+    q = select(CdcLoadRecord).where(CdcLoadRecord.layer == "ods", CdcLoadRecord.biz_hour_key.in_(keys))
     if instance:
         q = q.where(CdcLoadRecord.src_instance == instance)
     if schema:
@@ -364,7 +353,6 @@ def _compute_row(
     health_notes: str,
     offset_rows: list[CdcConsumerOffset],
     existing: CdcPartitionReadiness | None,
-    load_stg: CdcLoadRecord | None,
     load_ods: CdcLoadRecord | None,
     first_hour_key: str | None = None,
     gate: dict[str, Any] | None = None,
@@ -430,15 +418,9 @@ def _compute_row(
     ods_consumed = int(existing.ods_consumed) if existing else 0
     is_ready = int(existing.is_ready) if existing else 0
     ready_at = existing.ready_at if existing else None
-    last_stg = _ingest_ts(load_stg)
-    if last_stg is None and existing:
-        last_stg = existing.last_stg_ingest_ts
     last_ods = _ingest_ts(load_ods)
     if last_ods is None and existing:
         last_ods = existing.last_ods_ingest_ts
-    stg_rows = _row_count(load_stg)
-    if stg_rows is None and existing:
-        stg_rows = existing.stg_row_count
     ods_rows = _row_count(load_ods)
     if ods_rows is None and existing:
         ods_rows = existing.ods_row_count
@@ -460,12 +442,12 @@ def _compute_row(
             or None
         )
     else:
-        # 初始化门闸只阻止未落地表新锁存，已落地小时不解开，避免 Dataphin ODS 空等。
+        # 初始化门闸只阻止未落地表新锁存，已落地小时不解开，避免 ODS 空等。
         if landing:
             if not landing_ready:
                 landing_ready_at = now
             landing_ready = 1
-        # Signal③：evaluate 与 finalize 共用；仅从 0→1 锁存，避免周期评估回退。
+        # Signal③：仅从 0→1 锁存，避免周期评估回退。
         if not ods_consumed:
             ods_consumed = _signal3_ods_consumed(
                 landing_ready=landing_ready,
@@ -506,9 +488,7 @@ def _compute_row(
         "quiet_window_sec": grace,
         "landing_ready": landing_ready,
         "landing_ready_at": landing_ready_at,
-        "last_stg_ingest_ts": last_stg,
         "last_ods_ingest_ts": last_ods,
-        "stg_row_count": stg_rows,
         "ods_row_count": ods_rows,
         "ods_consumed": ods_consumed,
         "is_ready": is_ready,
@@ -533,9 +513,7 @@ def _upsert_readiness(db: Session, values: list[dict[str, Any]]) -> None:
         "quiet_window_sec",
         "landing_ready",
         "landing_ready_at",
-        "last_stg_ingest_ts",
         "last_ods_ingest_ts",
-        "stg_row_count",
         "ods_row_count",
         "ods_consumed",
         "is_ready",
@@ -641,13 +619,11 @@ def evaluate_table(
         health_notes=health_notes,
         offset_rows=list(offset_rows),
         existing=existing,
-        load_stg=recs.get((instance, schema, table, "stg", biz_hour_key)),
         load_ods=recs.get((instance, schema, table, "ods", biz_hour_key)),
         first_hour_key=target.first_hour_key,
         gate=gate,
     )
     _upsert_readiness(db, [payload])
-    sync_readiness_batch([payload])
     return payload
 
 
@@ -767,69 +743,13 @@ def evaluate_hour(
                     health_notes=notes,
                     offset_rows=by_table.get(tk, []),
                     existing=existing_map.get((*tk, key)),
-                    load_stg=recs.get((*tk, "stg", key)),
                     load_ods=recs.get((*tk, "ods", key)),
                     first_hour_key=t.first_hour_key,
                     gate=gate_by_table_hour[gk],
                 )
             )
     _upsert_readiness(db, payloads)
-    sync_readiness_batch(payloads)
     from app.services.done_obs import after_table_eval
 
     after_table_eval(db, payloads)
     return len(payloads)
-
-
-def finalize_ods(
-    db: Session,
-    instance: str,
-    schema: str,
-    table: str,
-    biz_hour_key: str,
-    *,
-    last_stg_ingest_ts: datetime | None = None,
-    last_ods_ingest_ts: datetime | None = None,
-    ods_consumed: bool = True,
-) -> CdcPartitionReadiness:
-    instance = require_ident(instance, "instance")
-    schema = require_ident(schema, "schema")
-    table = require_ident(table, "table")
-    require_hour_key(biz_hour_key)
-    row = get_by_business_key(db, CdcPartitionReadiness, (instance, schema, table, biz_hour_key))
-    if row is None:
-        evaluate_table(db, instance, schema, table, biz_hour_key)
-        db.flush()
-        row = get_by_business_key(db, CdcPartitionReadiness, (instance, schema, table, biz_hour_key))
-    if row is None:
-        raise KeyError("readiness row missing; evaluate failed")
-    now = now_utc_naive()
-    stg_rec = get_by_business_key(db, CdcLoadRecord, (instance, schema, table, "stg", biz_hour_key))
-    ods_rec = get_by_business_key(db, CdcLoadRecord, (instance, schema, table, "ods", biz_hour_key))
-    stg_ts = _ingest_ts(stg_rec) or last_stg_ingest_ts
-    ods_ts = _ingest_ts(ods_rec)
-    stg_rows = _row_count(stg_rec)
-    ods_rows = _row_count(ods_rec)
-    if stg_ts is not None:
-        row.last_stg_ingest_ts = stg_ts
-    if ods_ts is not None:
-        row.last_ods_ingest_ts = ods_ts
-    if stg_rows is not None:
-        row.stg_row_count = stg_rows
-    if ods_rows is not None:
-        row.ods_row_count = ods_rows
-    # Signal③：与 evaluate 共用；已消费则锁存，避免 finalize 重跑误清。
-    if ods_consumed and not row.ods_consumed:
-        row.ods_consumed = _signal3_ods_consumed(
-            landing_ready=int(row.landing_ready or 0),
-            landing_ready_at=row.landing_ready_at,
-            load_ods=ods_rec,
-        )
-    if row.landing_ready and row.ods_consumed:
-        if not row.is_ready:
-            row.ready_at = now
-        row.is_ready = 1
-    row.check_ts = now
-    db.flush()
-    sync_readiness_batch([row])
-    return row

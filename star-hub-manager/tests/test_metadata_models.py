@@ -92,28 +92,40 @@ class ManualMetadataContractTest(unittest.TestCase):
                 }
                 self.assertEqual(sql_constraints, orm_constraints)
 
-    def test_manual_upgrade_create_statements_match_the_current_baseline(self):
-        baseline = {
-            match[1]: match[0]
-            for match in _TABLE_PATTERN.finditer(_SCHEMA.read_text(encoding="utf-8"))
-        }
-        alter_sql = (Path(__file__).resolve().parents[1] / "sql" / "mysql_alter_starhub_dag_release.sql").read_text(encoding="utf-8")
-        count = 0
-        for path in sorted(_SCHEMA.parent.glob("mysql_alter*.sql")):
-            contents = path.read_text(encoding="utf-8")
-            for match in _TABLE_PATTERN.finditer(contents):
-                with self.subTest(script=path.name, table=match[1]):
-                    self.assertRegex(contents[:match.start()], r"(?m)^USE (?:lute_cdc_metadata|starhub_metadata);$")
-                    self.assertEqual(baseline[match[1]], match[0])
-                count += 1
-        self.assertGreater(count, 0)
+    def test_schema_includes_current_connector_templates_and_role_seeds(self):
+        from scripts.gen_template_seed import seed_block
 
-    def test_alert_upgrade_keeps_the_message_comment_when_widening_the_column(self):
-        contents = (_SCHEMA.parent / "mysql_alter_alert.sql").read_text(encoding="utf-8")
-        self.assertRegex(
-            contents,
-            r"ALTER TABLE cdc_alert MODIFY COLUMN message MEDIUMTEXT NOT NULL COMMENT '[^']+';",
-        )
+        sql = _SCHEMA.read_text(encoding="utf-8")
+        self.assertEqual([_SCHEMA], list(_SCHEMA.parent.glob("*.sql")))
+        self.assertIn("USE starhub_metadata;", sql)
+        self.assertIn(seed_block(), sql)
+        self.assertEqual(5, sql.count("INSERT INTO cdc_connector_template "))
+        for role in ("admin", "user", "data_governance"):
+            self.assertIn(f"('{role}',", sql.split("INSERT INTO cdc_role (", 1)[1].split(";", 1)[0])
+        self.assertIn("INSERT INTO cdc_role_permission ", sql)
+
+    def test_seed_refresh_only_updates_the_marked_block(self):
+        from tempfile import TemporaryDirectory
+        from scripts import gen_template_seed as generator
+
+        with TemporaryDirectory() as directory:
+            path = Path(directory) / "mysql_schema.sql"
+            path.write_text(f"before\n{generator.BEGIN}\noutdated\n{generator.END}\nafter\n", encoding="utf-8")
+            with patch.object(generator, "SCHEMA", path):
+                generator.main()
+                generator.main()
+            self.assertEqual([path], list(path.parent.iterdir()))
+            self.assertEqual(f"before\n{generator.seed_block()}after\n", path.read_text(encoding="utf-8"))
+
+    def test_schema_has_indexes_required_by_models(self):
+        tables = {m[1]: m[2] for m in _TABLE_PATTERN.finditer(_SCHEMA.read_text(encoding="utf-8"))}
+        for name, table in Base.metadata.tables.items():
+            for index in table.indexes:
+                with self.subTest(table=name, index=index.name):
+                    match = re.search(r"^\s+(?:UNIQUE )?KEY " + re.escape(index.name) + r" \((.*)\)", tables[name], re.M)
+                    self.assertIsNotNone(match)
+                    names = re.sub(r"\(\d+\)", "", match[1]).split(",")
+                    self.assertEqual(list(index.columns.keys()), [col.strip() for col in names])
 
 
 class BusinessKeyQueryTest(unittest.TestCase):
@@ -121,6 +133,21 @@ class BusinessKeyQueryTest(unittest.TestCase):
         self.engine = create_engine("sqlite+pysqlite:///:memory:")
         Base.metadata.create_all(self.engine)
         self.addCleanup(self.engine.dispose)
+
+    def test_jdbc_region_lookup_and_encrypted_storage_on_fresh_database(self):
+        from sqlalchemy import text
+        from app.services import jdbc_sources
+
+        with Session(self.engine) as db:
+            body = dict(region="sg", host="warehouse", database="public_dw", user="reader", password="test-secret")
+            result = jdbc_sources.create_source_row(db, body)
+            self.assertEqual(result["region"], "sg")
+            self.assertEqual(result["password"], jdbc_sources.MASK)
+            stored = db.scalar(text("SELECT db_password FROM hub_jdbc_source WHERE region='sg'"))
+            self.assertTrue(stored.startswith("enc:v1:"))
+            db.expire_all()
+            self.assertEqual(jdbc_sources.get_source(db, "sg").db_password, body["password"])
+            self.assertEqual(jdbc_sources.list_sources(db)[0]["region"], "sg")
 
     def _row(self, model, *, key_suffix=""):
         values = {}
@@ -296,6 +323,7 @@ class ManualMetadataStartupTest(unittest.TestCase):
             self.assertNotRegex(statement.upper(), r"\b(CREATE|ALTER|DROP|PRAGMA|SHOW)\b")
             self.assertNotIn("information_schema", statement.lower())
             self.assertNotIn("sqlite_master", statement.lower())
+            self.assertNotRegex(statement.lower(), r"update (cdc_instance|cdc_connector) set (db_password|config_json)")
 
     def test_startup_performs_no_ddl_or_schema_inspection(self):
         Base.metadata.create_all(self.engine)  # Test setup only, never application startup.

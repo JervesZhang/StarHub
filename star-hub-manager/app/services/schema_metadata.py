@@ -3,7 +3,6 @@
 Transactions belong to the caller: ingest/history/latest and each successful
 publication must be committed together. Never run warehouse DDL inside these
 transactions. The caller verifies physical targets BEFORE publishing success.
-Runtime consumers share this validation contract via the self-contained Dataphin bundle.
 """
 from __future__ import annotations
 

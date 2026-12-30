@@ -5,6 +5,7 @@ import { message, Modal } from 'ant-design-vue'
 import {
   getInventoryPreferHour,
   getLoadSummary,
+  getRuns,
   getAudit,
   getMysqlLatest,
   getDwdTables,
@@ -34,6 +35,8 @@ import type {
   Job,
 } from '@/api/types'
 import { useAppStore } from '@/stores/app'
+import { useAuthStore } from '@/stores/auth'
+import { schemaLoadStatus } from '@/utils/schemaLoad'
 import { formatUtc, previousHourKey } from '@/utils/time'
 import { connectorRun, DWD_MODES, dwdWarehouseTable, isReadinessExempt, landCls, landingCell, landingLabel, partitionCell, replaceConnector, runCls, schemaRun, connectorRunState } from '@/utils/status'
 import { confirmText, handleApiError } from '@/utils/error'
@@ -69,6 +72,7 @@ const props = defineProps<{ instSchema: string }>()
 const router = useRouter()
 const route = useRoute()
 const app = useAppStore()
+const auth = useAuthStore()
 
 function parseInstSchema(key: string) {
   const i = key.indexOf('.')
@@ -284,9 +288,21 @@ function layerOverview(layer?: { ok?: number; skipped?: number; enabled?: number
   const enabled = layer.enabled ?? 0
   return enabled ? `${ok} / ${enabled}` : '未开始'
 }
-const schemaLoadOverview = computed(() => layerOverview(loadSummary.value?.layers.stg))
-const binlogLoadOverview = computed(() => layerOverview(loadSummary.value?.layers.ods))
-const odsOverview = computed(() => layerOverview(loadSummary.value?.layers.dwd))
+const schemaLoadOverview = ref('—')
+const binlogLoadOverview = computed(() => layerOverview(loadSummary.value?.layers.binlog))
+const odsOverview = computed(() => layerOverview(loadSummary.value?.layers.warehouse))
+
+async function refreshSchemaLoad(gen: number) {
+  schemaLoadOverview.value = '—'
+  if (!auth.canUse('menu.runs') || !auth.canExecute('action.task.query')) return
+  const partition = hour.value
+  try {
+    const { items } = await getRuns({ job_id: props.instSchema, run_kind: 'schema_load' })
+    if (gen === loadGen) schemaLoadOverview.value = schemaLoadStatus(items, partition)
+  } catch {
+    if (gen === loadGen) schemaLoadOverview.value = '查询失败'
+  }
+}
 const connectorOverview = computed(() => {
   if (sinkFail.value && runLabel.value === '运行中') return 'Schema Sink 失败'
   return runLabel.value
@@ -535,6 +551,7 @@ async function load() {
     }
     if (gen !== loadGen) return
     app.loadWarehouseCatalog().catch(() => undefined)
+    void refreshSchemaLoad(gen)
     const [invR, summaryR, schemaReadyR, jobR] = await Promise.all([
       getInventoryPreferHour({
         instance: inst.value,
@@ -1648,7 +1665,7 @@ const tableCols = computed(() => {
           </template>
         </a-table>
         <p class="hint" style="margin-top: 8px">
-          <a v-resource="'menu.runs'" @click="router.push({ path: '/runs', query: { inst, schema: sch } })">查看该库调度运行</a>
+          <a v-resource="'menu.runs'" @click="router.push({ path: '/runs', query: { job_id: instSchema } })">查看该库调度运行</a>
         </p>
       </a-tab-pane>
 
