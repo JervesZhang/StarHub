@@ -101,7 +101,7 @@ const NODE_DETAIL: Record<
     title: "OSS Landing · DDL",
     role: "schema_changes/{topic}/hr=",
     format: "*.json（Debezium Schema Change，顶层字段）",
-    notes: "ingestion 扫描本小时 + 下一小时 hr=，按 event_id 幂等写入 mysql_schema_history / latest。",
+    notes: "ingestion 扫描本小时 + 下一小时 hr=，按 event_id 幂等写入 cdc_schema_history / latest。",
   },
   console: {
     title: "CDC 控制台",
@@ -124,14 +124,14 @@ const NODE_DETAIL: Record<
   ingestion: {
     title: "cdc_schema_ingestion",
     role: "Instance 级 · 每实例仅 1 个",
-    format: "OSS JSON → mysql_schema_history / mysql_schema_latest",
-    notes: "本 Instance 全库 DDL，不按 SRC_SCHEMA 过滤。失败阻塞该实例全部 evolve。",
+    format: "OSS JSON → cdc_schema_history / cdc_schema_latest",
+    notes: "本 Instance 全库 DDL，不按 SRC_SCHEMA 过滤。失败阻塞该实例全部加载任务。",
   },
   evolve: {
-    title: "cdc_schema_evolve",
-    role: "Schema 级 · 与任务组 1:1",
+    title: "加载前演进",
+    role: "ODS 与 DWD 各自执行",
     format: "超集 CREATE/ALTER ODS·已启用 DWD",
-    notes: "读 cdc_table（enabled=1）。只建/演进 ODS 与已启用 DWD。加列 + 类型加宽，不删列不收窄。写 cdc_column_registry。",
+    notes: "按清单演进并核验物理结构，发布控制面 MySQL 各层成功快照。",
   },
   landing: {
     title: "cdc_landing_readiness",
@@ -149,7 +149,7 @@ const NODE_DETAIL: Record<
     title: "cdc_ods_load",
     role: "小时批 · OSS 直入 ODS",
     format: "FILES(parquet) 打平 coalesce(after, before) + __cdc_* → ods_*_hi",
-    notes: "按表轮询 landing_ready。一行一 CDC 事件，无 PK 合并。运行时读 cdc_column_registry。须按 __oss_part_ts 过滤。",
+    notes: "按表轮询 landing_ready。一行一 CDC 事件，无 PK 合并。运行时读 cdc_table.target_columns_json。须按 __oss_part_ts 过滤。",
   },
   partition: {
     title: "cdc_partition_readiness",
@@ -159,7 +159,7 @@ const NODE_DETAIL: Record<
   },
   dwd_load: {
     title: "cdc_dwd_load",
-    role: "形态灌数 · 与 ODS 共同依赖 evolve",
+    role: "形态灌数 · 与 ODS 共同依赖 ingestion",
     format: "ods_* → ods_cdc_*_{cur|chain|hi|di|hf|df}",
     notes: "形态与 PK 读 cdc_dwd_table。与 ODS 可并行启动，按表等待 ODS load_record；保留前置 DWD 与日终完整性检查，不等整库 ODS 或 finalize 任务成功。默认每 30 秒轮询，累计等待预算 1800 秒（不包含实际加载耗时）。di/df 仅 bizhour=23。",
   },
@@ -205,7 +205,7 @@ export default function Architecture() {
           国内阿里云默认路径：保留 Kafka Avro + Schema Registry
           契约，OSS 仅落 Parquet，Dataphin 以 StarRocks 为计算源按小时
           FILES 入仓。控制面是 cdc-manager，计算面是 Dataphin
-          离线模板，OSS Landing 即 STG，仓内是 ODS 事件流 → DWD 四种消费形态。
+          离线模板，OSS Landing 即 STG，仓内是 ODS 事件流 → DWD 四类消费语义、六种物理模式。
         </Text>
       </Stack>
 
@@ -614,8 +614,8 @@ function ArchitectureSvg({
         y={422}
         w={210}
         h={56}
-        title="schema_evolve"
-        sub="超集 DDL · registry · DWD 结构"
+        title="加载前演进"
+        sub="核验本层结构与快照"
         selected={selected}
         onSelect={onSelect}
       />
@@ -948,7 +948,7 @@ function ControlView({
           [
             "出（只读）",
             "StarRocks ingestion_cdc",
-            "仓内 latest / history / registry 查询",
+            "MySQL 历史与快照、仓内结构核验",
             "密钥不同步到 StarRocks",
           ],
         ]}
@@ -1013,7 +1013,6 @@ function DataphinView({
   const layout = computeDAGLayout({
     nodes: [
       { id: "ingestion" },
-      { id: "evolve" },
       { id: "landing" },
       { id: "ods_load" },
       { id: "partition" },
@@ -1021,12 +1020,11 @@ function DataphinView({
       { id: "dwd_ready" },
     ],
     edges: [
-      { from: "ingestion", to: "evolve" },
-      { from: "evolve", to: "landing" },
+      { from: "ingestion", to: "landing" },
       { from: "landing", to: "ods_load" },
       { from: "ods_load", to: "partition" },
-      { from: "evolve", to: "ods_load" },
-      { from: "evolve", to: "dwd_load" },
+      { from: "ingestion", to: "ods_load" },
+      { from: "ingestion", to: "dwd_load" },
     ],
     direction: "vertical",
     nodeWidth: 220,
@@ -1038,11 +1036,10 @@ function DataphinView({
 
   const labels: Record<string, { title: string; sub: string }> = {
     ingestion: { title: "cdc_schema_ingestion_{instance}", sub: "Instance · OSS JSON → history/latest" },
-    evolve: { title: "cdc_schema_evolve_{instance}_{schema}", sub: "Schema · ODS/DWD 超集 DDL" },
     landing: { title: "cdc_landing_readiness", sub: "可选辅助 · 默认软闸探活" },
     ods_load: { title: "cdc_ods_load", sub: "轮询 landing_ready → FILES 打平" },
     partition: { title: "cdc_partition_readiness", sub: "可选 finalize · 不阻塞 DWD" },
-    dwd_load: { title: "cdc_dwd_load", sub: "依赖 evolve · 按表等 ODS 记录" },
+    dwd_load: { title: "cdc_dwd_load", sub: "依赖 ingestion · 按表等 ODS 记录" },
     dwd_ready: { title: "cdc_dwd_readiness", sub: "独立 DAG 根 · 表级 ADS 依赖" },
   };
 
@@ -1053,7 +1050,7 @@ function DataphinView({
       <Text tone="secondary">
         任务组{" "}
         <Code>cdc-ingestion_{"{src_instance}_{src_schema}"}</Code>
-        。当前自动 DAG 为 ingestion → evolve → (ODS ∥ DWD)，表清单不配 SRC_TABLES，
+        。当前自动 DAG 为 ingestion → (ODS ∥ DWD)，表清单不配 SRC_TABLES，
         读控制面 cdc_table（enabled=1）。图中 Landing / Partition 是可选辅助任务，
         不由当前 OpenAPI 队列创建；表级 DWD readiness 是独立消费 DAG 根。
       </Text>
@@ -1167,12 +1164,6 @@ function DataphinView({
             "Schema JSON 入仓",
           ],
           [
-            "cdc_schema_evolve_template",
-            "Schema",
-            "cdc_schema_evolve_{i}_{s}",
-            "ODS 建表演进 + 已启用 DWD 超集 DDL",
-          ],
-          [
             "cdc_ods_load_template",
             "Schema",
             "cdc_ods_load_{i}_{s}",
@@ -1199,7 +1190,7 @@ function DataphinView({
         <Stack gap={6}>
           <H3>计算任务目录</H3>
           <Text size="small">
-            ingestion/cdc-{`{instance}`} 下放 Schema 子目录（如 bigdata、lute_inventory），每库三件套：schema_evolve / ods_load / dwd_load；Instance 级 schema_ingestion 在库目录之上。存量 cdc_stg_load 应下线。
+            ingestion/cdc-{`{instance}`} 下放 Schema 子目录（如 bigdata、lute_inventory），每库两个加载任务： ods_load / dwd_load；Instance 级 schema_ingestion 在库目录之上。存量 cdc_stg_load 应下线。
           </Text>
           <Text size="small" tone="secondary">
             readiness/ 下按表挂 ods_cdc_{`{schema}__{table}`}_i012_df / _hi 等消费任务，对应 DWD 分区形态。
@@ -1215,9 +1206,7 @@ function DataphinView({
       </Grid>
 
       <Callout tone="neutral" title="调度建议">
-        ingestion 早于 evolve；ods_load 建议小时结束后 +10
-        分钟（对齐 quiet window）。ingestion 失败阻塞本实例全部 evolve；evolve 失败阻塞本库
-        ods_load。补数须同实例同小时按依赖顺序。
+        两个加载任务直接依赖实例 ingestion。ODS 逐表等落地，DWD 逐表等 ODS 账本。补数按依赖顺序执行。
       </Callout>
     </Stack>
   );
@@ -1258,7 +1247,7 @@ function LayersView() {
         />
       </Grid>
 
-      <H2>DWD 四种形态</H2>
+      <H2>DWD 四类语义与六种模式</H2>
       <Table
         headers={["形态", "后缀", "分区", "模型", "存什么", "典型查询"]}
         rows={[
@@ -1319,12 +1308,12 @@ function LayersView() {
           ],
           [
             "ODS",
-            "ADD/MODIFY 加宽 + cdc_column_registry",
+            "ADD/MODIFY 加宽 + cdc_table.target_columns_json",
             "事件流保留历史列；投影 SQL 运行时拼",
           ],
           [
             "DWD",
-            "控制面登记形态；evolve 超集 DDL；dwd_load 灌数",
+            "控制面登记形态；加载前演进；dwd_load 灌数",
             "不删列、不改 PK；自定义 ADS 挂表级 readiness",
           ],
         ]}

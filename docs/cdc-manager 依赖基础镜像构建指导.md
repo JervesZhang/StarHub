@@ -1,5 +1,7 @@
 # cdc-manager 依赖基础镜像构建指导
 
+> **部署对象**　本文针对原 cdc-manager 系列及其配套资源。部署 StarHub 时请分别核对 star-hub-manager / star-hub-front 镜像、区域时区、服务名、DAG 配置桶与执行身份，见[组件权限](./组件对接与账号权限配置指导.md)。共享 Kafka 组件可按对应章节复用。
+
 适用于构建机反复打包 cdc-manager、pip 下载或依赖解析耗时较长的情况。推荐流程为：**先构建并验收依赖镜像，再用它打业务镜像**。这里只改变镜像制作，不改变 EKS/Kite 的 Service、ConfigMap、Secret、单副本/单进程要求。
 
 ## 1. 两类镜像与构建文件

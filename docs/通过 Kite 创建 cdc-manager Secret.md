@@ -1,5 +1,7 @@
 # 通过 Kite 创建 cdc-manager Secret
 
+> **部署对象**　本文针对原 cdc-manager 系列及其配套资源。部署 StarHub 时请分别核对 star-hub-manager / star-hub-front 镜像、区域时区、服务名、DAG 配置桶与执行身份，见[组件权限](./组件对接与账号权限配置指导.md)。共享 Kafka 组件可按对应章节复用。
+
 适用于本次首次部署：EKS 和 Namespace 已准备好、Kafka 使用 PLAINTEXT 无认证，通过 Kite 可视化创建 Kubernetes Resource。这里不需要 PowerShell、kubectl 或再次导入 Namespace。
 
 > **生产安全门禁：**已核对的 Kite v0.16.0 Resource Apply 会将提交的 YAML 和上一版 YAML 保存到 ResourceHistory，未对 Secret 内容脱敏。以下是平台批准后可采用的操作方式，不是安全保管凭据的替代方案。由运维确认当前版本、Secret 历史/访问控制、审计与备份策略后再输入真实值；未批准时由现有 External Secrets 等平台方案生成同名 Kubernetes Secret，Kite 只检查状态。不要认为换成 base64 就安全，也不要假定独立 Secret 编辑表单不记录历史。

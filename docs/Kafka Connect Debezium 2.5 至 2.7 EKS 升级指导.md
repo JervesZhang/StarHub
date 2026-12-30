@@ -1,5 +1,7 @@
 # Kafka Connect Debezium 2.5 至 2.7 EKS 升级指导
 
+> 旧值 schema_only 只用于存量升级语境。当前两套控制面的新装种子使用 no_data，独立初始化使用 initial_only。插件升级时不要重置已有增量位点。
+
 本文把原《[Debezium MySQL 2.5.4 → 2.7.4 升级指导](Kafka%20Connect%20Debezium%202.5%20至%202.7%20升级指导.md)》迁移为 EKS **逐 Worker** 操作。它用于既有 EKS 集群插件升级，不是从 ECS迁移计算平台的完整步骤。
 
 > 只升级 Debezium MySQL **2.5.4.Final → 2.7.4.Final**。不升级 CP 7.7.0、Avro Converter 7.7.0、S3 Sink 10.5.25、Registry 7.7.0、Kafka，也不改 `snapshot.mode` 或重建 Connector/offset/history。修复背景仍是 DBZ-7757 GTID 大事务反序列化故障。

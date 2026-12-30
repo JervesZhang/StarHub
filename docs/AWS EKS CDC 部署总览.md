@@ -1,5 +1,7 @@
 # AWS EKS CDC 部署总览
 
+> **部署对象**　本文针对原 cdc-manager 系列及其配套资源。部署 StarHub 时请分别核对 star-hub-manager / star-hub-front 镜像、区域时区、服务名、DAG 配置桶与执行身份，见[组件权限](./组件对接与账号权限配置指导.md)。共享 Kafka 组件可按对应章节复用。
+
 适用对象：已有基础运维团队维护 EKS，首次部署 Kafka Connect、Confluent Schema Registry、cdc-manager 和 cdc-manager-front 的团队。本次 Kafka 使用已批准的私网 PLAINTEXT listener。
 
 > 本文是**应用安装文档**，不是 EKS 集群创建手册；不在 EKS 中安装 Kafka Broker、元数据 MySQL 或 StarRocks。Kafka 使用现有集群或 MSK Provisioned，元数据使用外部 MySQL/RDS。先确认下面的兼容性门禁，再部署。清单是待环境验证的起点，不是已在目标 EKS 验收的交付物。

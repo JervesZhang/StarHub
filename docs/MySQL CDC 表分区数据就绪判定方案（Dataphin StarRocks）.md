@@ -1,6 +1,6 @@
 # MySQL CDC 表分区数据就绪判定方案（Dataphin + StarRocks）
 
-> 最后修订：2026-09-20
+> 复核基线为 oversea @ 5cc7342。下文描述仓库新装默认值，存量环境以实际发布配置为准。
 > 实现基线：`cdc-manager/app/services/readiness.py`、`cdc-manager/app/services/binlog_progress.py`、`cdc-manager/app/main.py`，以及 `templates/dataphin/cdc_landing_readiness/`、`templates/dataphin/cdc_ods_load/`、`templates/dataphin/cdc_dwd_load/`、`templates/dataphin/cdc_dwd_readiness/`。
 
 ## 1. 目标与边界
@@ -44,7 +44,7 @@ PARTITION_READY = LANDING_READY ∧ Signal③
 - 业务 Sink：`kafka2oss-{instance}-{schema}`；
 - Connector 和其 Tasks 均处于可运行状态。
 
-全局 Schema Sink 不阻断业务表落地，它影响 Schema ingestion/evolve，应单独告警。
+全局 Schema Sink 不阻断业务表落地，它影响 Schema ingestion 和加载前演进，应单独告警。
 
 增量 Source 还受停滞自愈监控保护：默认最近 10 分钟 binlog file/pos 未推进时进入停滞流程，每 60 秒检查，同一停滞周期最多自动重启 1 次。重启前若发现消费位点已滑出源库 Binlog 保留范围，则拒绝盲目重启并告警。该机制依赖 Source 的 `heartbeat.interval.ms=10000`，否则空闲库可能被误判。
 
@@ -124,7 +124,7 @@ loaded_at >= landing_ready_at
 - `skipped`：Landing 已闭合且该小时没有文件，空小时可视为消费完成。
 - `loaded_at < landing_ready_at`：说明 ODS 曾在 Landing 闭合前运行，不能作为 Signal③。
 
-`cdc_partition_readiness` 调用 finalize；服务端从 `cdc_load_record` 读取状态、行数和时间，不再连接 StarRocks 做 `COUNT/MAX`。
+可在 ODS 完成后调用 finalize；服务端从 `cdc_load_record` 读取状态、行数和时间，不再连接 StarRocks 做 `COUNT/MAX`。
 
 ## 4. 锁存与重跑语义
 
@@ -179,29 +179,19 @@ loaded_at >= landing_ready_at
 
 ## 6. Dataphin 推荐编排与自动创建范围
 
-`templates/dataphin/` 提供的含可选辅助任务编排：
+新库由 Manager 自动创建以下依赖。两个加载任务直接依赖同周期的实例级 ingestion，在各自加载前完成本层演进和物理核验。
 
 ```text
 cdc_schema_ingestion_{instance}
-  → cdc_schema_evolve_{instance}_{schema}
-      ├─ cdc_landing_readiness_{instance}_{schema}
-      │    → cdc_ods_load_{instance}_{schema}
-      │    → cdc_partition_readiness_{instance}_{schema}
-      └─ cdc_dwd_load_{instance}_{schema}   # 按表等待 ODS 和前置 DWD 加载记录
+  ├─ cdc_ods_load_{instance}_{schema}   # 逐表等 landing_ready
+  └─ cdc_dwd_load_{instance}_{schema}   # 逐表等 ODS 及前置模式账本
 ```
 
-当前 CDC Manager OpenAPI 的 schema 级自动创建链只有：
+独立 schema_evolve 仅涉及存量任务和模板复用。新建任务无需部署该调度节点。存量任务切换前核对实际依赖、模板版本及重发结果。
 
-```text
-cdc_schema_ingestion_{instance}
-  → cdc_schema_evolve_{instance}_{schema}
-      ├─ cdc_ods_load_{instance}_{schema}
-      └─ cdc_dwd_load_{instance}_{schema}   # 按表等待 ODS 加载记录
-```
+Landing 探测和 partition finalize 是可选辅助步骤。ODS 等表级 landing_ready，DWD 等表级 ODS 账本，Manager 周期评估锁存 Signal③。
 
-`cdc_landing_readiness` 与 `cdc_partition_readiness` 是可选辅助任务，当前配置没有对应的自动创建模板 ID，不会被 OpenAPI 队列自动创建。未部署它们时，ODS 仍会逐表等待 `landing_ready`，DWD 会逐表等待 ODS `cdc_load_record`，cdc-manager 周期评估也会根据 ODS 加载记录锁存 Signal③。
-
-ODS / DWD 的调度上游均为 evolve；DWD 可在 ODS 加载期间按表读取就绪记录，不等待整库 ODS 任务成功。并行启动后应检查 DWD 等待预算。同表同小时重载仍需失效旧记录并串行执行 ODS → DWD；当前 DWD 不校验 ODS 记录相对新 `landing_ready_at` 的有效性。
+ODS / DWD 的调度上游均为 ingestion；DWD 可在 ODS 加载期间按表读取就绪记录，不等待整库 ODS 任务成功。并行启动后应检查 DWD 等待预算。同表同小时重载仍需失效旧记录并串行执行 ODS → DWD；当前 DWD 不校验 ODS 记录相对新 `landing_ready_at` 的有效性。
 
 ### 6.1 Landing 任务
 
@@ -226,7 +216,7 @@ ODS / DWD 的调度上游均为 evolve；DWD 可在 ODS 加载期间按表读取
 
 ### 6.3 DWD 与 ADS
 
-`cdc_dwd_load` 与 `cdc_ods_load` 共同依赖 schema evolve，可并行启动；即使部署 partition finalize 辅助任务，DWD 也不以其完成作为调度上游，而是逐表轮询 ODS `cdc_load_record`，并保留各模式的前置 DWD / 日终完整性检查。默认每 30 秒轮询，累计等待预算 1800 秒（不包含实际加载耗时）；超时将未就绪项记为 failed，不把未加载误判为空小时。下游 ADS 不应只依赖 schema 级 `cdc_dwd_load`，而应按表、按模式使用：
+`cdc_dwd_load` 与 `cdc_ods_load` 共同依赖实例级 ingestion，可并行启动；即使部署 partition finalize 辅助任务，DWD 也不以其完成作为调度上游，而是逐表轮询 ODS `cdc_load_record`，并保留各模式的前置 DWD / 日终完整性检查。默认每 30 秒轮询，累计等待预算 1800 秒（不包含实际加载耗时）；超时将未就绪项记为 failed，不把未加载误判为空小时。下游 ADS 不应只依赖 schema 级 `cdc_dwd_load`，而应按表、按模式使用：
 
 ```text
 模板逻辑名：cdc_dwd_readiness_{instance}_{schema}_{table}_{mode}

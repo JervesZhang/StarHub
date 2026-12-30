@@ -1,7 +1,7 @@
 # MySQL CDC 全量初始化 & 校正方案
 
-> 最后修订：2026-09-20
-> 现网主路径：增量 `schema_only` Source + 独立 `initial_only` Source。Incremental/Blocking Snapshot 仅作为人工备选，不是控制台执行路径。
+> 复核基线为 oversea @ 5cc7342。下文描述仓库新装默认值，存量环境以实际发布配置为准。
+> 仓库默认路径：增量 `no_data` Source + 独立 `initial_only` Source。Incremental/Blocking Snapshot 仅作为人工备选，不是控制台执行路径。
 
 ## 1. 目标
 
@@ -69,7 +69,7 @@
 
 ```text
 名称：cdc2kafka-{instance}-{schema}
-snapshot.mode=schema_only
+snapshot.mode=no_data
 include.schema.changes=true
 topic.prefix=cdc.{instance}
 ```
@@ -234,7 +234,7 @@ AND offsets 不再带 snapshot=true
 1. 创建增量 Source 与业务 Sink 的期望配置。
 2. 等待增量 Source 写出持久化 offsets。
 3. 接入队列合并本库表，启动 init 轮次。
-4. Schema ingestion/evolve 建立元数据和 ODS/DWD 结构。
+4. Schema ingestion 和加载前演进 建立元数据和 ODS/DWD 结构。
 5. ODS 按表等待 landing 并加载。
 
 ### 11.2 新表
@@ -257,18 +257,16 @@ AND offsets 不再带 snapshot=true
 
 ## 12. Dataphin 重跑顺序与自动创建范围
 
-已部署完整辅助模板时，推荐的整库重跑顺序：
+国内人工整库重跑前先处理旧账本，建议按以下顺序恢复：
 
 ```text
 schema_ingestion（如涉及 DDL）
-→ schema_evolve
-→ landing readiness / ODS 按表等待
-→ cdc_ods_load
-→ partition finalize
-→ cdc_dwd_load
+→ cdc_ods_load（本层演进、按表等待 landing_ready）
+→ 可选 finalize 或周期评估
+→ cdc_dwd_load（本模式演进、核对 ODS 账本）
 ```
 
-当前 CDC Manager OpenAPI 自动创建的 schema 级 DAG 为 `schema_ingestion → schema_evolve → (cdc_ods_load ∥ cdc_dwd_load)`，不自动创建 landing/partition 辅助任务。未部署辅助任务时，ODS 自己逐表等待 `landing_ready`，DWD 自己等待 ODS `cdc_load_record`，Signal③由 cdc-manager 周期评估锁存。
+当前 CDC Manager OpenAPI 自动创建的 schema 级 DAG 为 `schema_ingestion → (cdc_ods_load ∥ cdc_dwd_load)`，不自动创建 landing/partition 辅助任务。未部署辅助任务时，ODS 自己逐表等待 `landing_ready`，DWD 自己等待 ODS `cdc_load_record`，Signal③由 cdc-manager 周期评估锁存。
 
 正常小时调度的 ODS / DWD 可并行启动，但同表同小时的强制重载仍按上述顺序串行执行：按既有 SOP 失效旧加载记录、完成 ODS 后再重跑 DWD，且不与同小时正常调度并发。DWD 当前只检查 ODS 成功记录，不能靠分叉 DAG 防止旧记录提前放行。
 
@@ -339,7 +337,7 @@ Blocking Snapshot 会暂停同一增量 Connector 的 streaming，再完成指�
 
 ## 17. 上线验收
 
-- [ ] 增量 Source 为 `schema_only`，初始化 Source 为 `initial_only`。
+- [ ] 增量 Source 为 `no_data`，初始化 Source 为 `initial_only`。
 - [ ] init `include.schema.changes=false`，使用独立 init schema history topic。
 - [ ] 加表前增量 offsets 已持久化。
 - [ ] 每轮按 stop → 删除 offsets → 确认为空 → 删除 Connector → 重建执行。

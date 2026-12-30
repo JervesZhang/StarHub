@@ -1,5 +1,7 @@
 # 通过 Kite 部署 AWS EKS CDC 组件
 
+> **部署对象**　本文针对原 cdc-manager 系列及其配套资源。部署 StarHub 时请分别核对 star-hub-manager / star-hub-front 镜像、区域时区、服务名、DAG 配置桶与执行身份，见[组件权限](./组件对接与账号权限配置指导.md)。共享 Kafka 组件可按对应章节复用。
+
 适用场景：**EKS 已准备好，已通过 Kite 管理目标集群，镜像已提供**。本文按**首次部署**操作，只部署 Kafka Connect、Confluent Schema Registry、cdc-manager 和 cdc-manager-front；不安装 EKS/Kite/Kafka Broker/MySQL，不调整集群级安全策略。
 
 > 本文的 Kite 指 [kite-org/kite](https://github.com/kite-org/kite)，界面/行为按官方 **v0.16.0** 源码核对（核对日期：2026-11-04），不代表你的已安装版本，也不要求为了本文升级 Kite。如果你使用的是另一款同名工具，或实际版本入口不同，应以平台核验结果为准，不照搬未确认的按钮。

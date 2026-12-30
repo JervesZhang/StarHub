@@ -1,5 +1,7 @@
 # Confluent Schema Registry 兼容性策略详解
 
+> 兼容性规则可独立参考。Auto Loader 示例限历史流式链路，海外批加载按[平台架构](./数据集成平台架构设计.md)核验。
+
 > `schema.compatibility.level` 控制新 schema 版本注册时与已有版本的校验规则。
 
 ---

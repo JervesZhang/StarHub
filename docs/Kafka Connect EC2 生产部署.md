@@ -1,5 +1,7 @@
 # Kafka Connect EC2 生产部署
 
+> **版本边界**　下文 2.5.4 为存量 EC2 示例。2.7.4 新基线及已有集群切换见[升级指导](./Kafka%20Connect%20Debezium%202.5%20至%202.7%20升级指导.md)。新装 Source 种子使用 no_data，按实际插件版本核对。
+
 本文档给出 Amazon Linux 2023 上可落地的生产级安装、systemd 托管、权限与目录、插件安装、内部 Topic、JVM、网络与安全、观测与变更规范。使用 Debezium MySQL 时 MySQL 源端条件见第 1.1 节；插件目录、`plugin.path` 与三类插件落盘见第 2、3、5 节。连接器具体 JSON、Debezium 参数与端到端 CDC 链路以《MySQL CDC 全链路生产实践》为准；发行包自官方渠道获取。
 
 ---

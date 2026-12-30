@@ -1,5 +1,7 @@
 # MySQL CDC 表分区数据就绪判定方案
 
+> **历史方案 / 背景资料**　原 STG Pipeline 判定只供复盘。国内执行 Dataphin 专篇，海外执行分区 done 与发布证明契约。 现行入口见[文档导航](./README.md)。
+
 > 最后修订：2026-09-23
 > 适用主线：`MySQL → Debezium → Kafka → S3 Landing → Databricks STG Delta → ODS Delta`
 > 设计来源：复用国内 CDC 链路已经落地的控制面位点算法和双 Connector 初始化门闸；Signal③、编排和异常处理按 Databricks 入仓重新定义。

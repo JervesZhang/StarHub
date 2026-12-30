@@ -1,5 +1,7 @@
 # MySQL CDC 全链路 Schema Comment 同步方案
 
+> **历史方案 / 背景资料**　旧 Delta 注释元仓仅用于设计追溯。当前在 MySQL 管理源 Schema，加载前协调目标表与列注释。 现行入口见[文档导航](./README.md)。
+
 ## 1. 背景与适用范围
 
 * 本方案解决的是 **MySQL Schema Comment 在 Databricks ODS 层的同步问题**，不是替代主业务 CDC 链路。
