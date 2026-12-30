@@ -159,7 +159,7 @@ def test_unfinished_target_is_never_stolen_and_lost_owner_blocks_commit():
 
 
 @pytest.mark.parametrize("frequency,expected", [("hourly", "2026122908"), ("daily", "20261229"),
-                                                ("weekly", "20261229"), ("monthly", "202612")])
+                                                ("weekly", "20261228"), ("monthly", "202612")])
 def test_partition_keys_respect_producer_contract(frequency, expected):
     c = configs()[-1]
     c["schedule"]["frequency"] = frequency
@@ -421,3 +421,9 @@ def test_report_requires_matching_ack(monkeypatch, code, persisted, identity):
     else:
         with pytest.raises(RuntimeFailure):
             report_load(*args)
+
+
+@pytest.mark.parametrize("config", configs()[3:])
+def test_weekly_landing_uses_monday_key(config):
+    config["schedule"]["frequency"] = "weekly"
+    assert interval_for(config, context())["partition_key"] == "20261228"

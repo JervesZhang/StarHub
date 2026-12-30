@@ -141,3 +141,10 @@ Allowlist `starhub-jdbc` in the bound Landing producers. Grant the Databricks ru
 Apply the additive hub_load_evidence CREATE TABLE in star-hub-manager/sql/mysql_schema.sql first. Configure Manager LOAD_EXECUTION_BUCKET, LOAD_EXECUTION_PREFIX and LOAD_RECEIPT_KEY_ARN to match deployment.json. Grant its runtime identity read-only access to execution requests, submissions, failure/completion records, receipts and partition publication indexes, plus Verify on the receipt key. Use a dedicated per-environment LOAD_REPORT_TOKEN (at least 32 random characters) from a secret store. Restrict the internal endpoint to the regional Airflow network.
 
 Configure Airflow Connection starhub_load_report with Host set to the full HTTPS origin of this Manager and Password set to that token. Do not embed it in DAG JSON. Deploy the Manager before Operators. POST /api/v1/internal/load-records accepts execution_id, dag_id, airflow_run_id and status (ok or failed). The service resolves facts from trusted storage. A successful load requires persisted=true for the same execution and status. Retry the original Airflow task after restoring connectivity, without changing deployment/config. Completed executions replay without a new Databricks submission. Never remove done or reset the lease to resolve a reporting error.
+
+### 分批切换验证
+
+1. 对 Manager 发布的 CDC 标记配置 table_directory=topic、partition_prefix=hr= 并允许 star-hub-manager。检查同一实例同一小时的 Schema 与业务目录。模拟 Schema 缺失，确认没有业务提交。
+2. 用测试分区分别运行 JDBC、API 和 CDC。核对 done 清单、分区发布索引、签名回执中的 Delta 版本和行数，按 execution_id 检查 hub_load_evidence 和加载页。抽查空分区与跨日、跨月边界。
+3. 在测试环境中断回写后恢复，重试原 Airflow 最终任务。核对远程 Run、Delta 版本不变且同一状态只入账一次。repair 命令只发起远程修复，完成后仍需重试原最终任务。
+4. 发现迟到对象或清单漂移时停止该分区的后续处理，保留证据并告警。为 Connect 配置关闭后写入限制和历史前缀监测，当前自动刷新只检查上一责任周期。验证通过后再扩展到其他任务。

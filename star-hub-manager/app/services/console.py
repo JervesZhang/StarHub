@@ -18,6 +18,7 @@ from app.services.connector_ops import (
     operational_state,
 )
 from app.services.dag_registry import list_dags
+from app.services.responsibility import job_frequency as _job_frequency, previous_partition as _job_previous_partition
 from app.soft_delete import not_deleted
 from app.tz import now_partition, partition_tz, previous_partition_hour_key
 
@@ -47,29 +48,6 @@ def _previous_window(hour_key: str) -> str:
     start = now_partition().replace(minute=0, second=0, microsecond=0) - timedelta(hours=1)
     end = start + timedelta(hours=1)
     return f"{start.strftime('%Y-%m-%d %H:00')}–{end.strftime('%H:00')}"
-
-
-def _job_frequency(job: HubJob | None) -> str:
-    if job is None:
-        return "hourly"
-    if job.ingest_type == "cdc":
-        return "hourly"
-    return str((job.schedule_json or {}).get("frequency") or "hourly")
-
-
-def _job_previous_partition(job: HubJob, previous_hour: str) -> str:
-    freq = _job_frequency(job)
-    if freq == "hourly":
-        return previous_hour
-    now = now_partition()
-    if freq == "monthly":
-        first = now.replace(day=1)
-        prev = first - timedelta(days=1)
-        return prev.strftime("%Y%m")
-    if freq == "weekly":
-        monday = now - timedelta(days=now.weekday() + 7)
-        return monday.strftime("%Y%m%d")
-    return (now - timedelta(days=1)).strftime("%Y%m%d")
 
 
 def _in_done_alert_grace(job: HubJob, now: datetime) -> bool:
@@ -142,6 +120,9 @@ def _run_for_partition(
         if run_kind == "schema_load":
             if schema_run_hour(run) == partition_key:
                 return run
+        elif len(partition_key) == 8 and job and job.ingest_type == "cdc":
+            if any(key[:8] == partition_key for key in _run_partition_keys(run, job)):
+                return run
         elif partition_key in _run_partition_keys(run, job):
             return run
     return None
@@ -195,13 +176,15 @@ def console_summary(db: Session) -> dict[str, Any]:
     done_rows = db.scalars(
         select(HubDoneObservation).where(HubDoneObservation.kind == "data")
     ).all()
-    done_by_job: dict[tuple[str, str], HubDoneObservation] = {}
+    done_by_job = {}
     for row in done_rows:
-        done_by_job[(row.job_id, row.partition_key)] = row
+        done_by_job.setdefault((row.job_id, row.partition_key), set()).add(row.status)
     for job in jobs:
         part = _job_previous_partition(job, previous_hour)
-        obs = done_by_job.get((job.job_id, part))
-        status = obs.status if obs is not None else "waiting"
+        states = done_by_job.get((job.job_id, part), {"waiting"})
+        # A valid table must never hide another table's invalid or missing marker.
+        status = next((state for state in ("invalid", "missing", "waiting", "valid", "empty_valid")
+                       if state in states), "not_applicable")
         if status == "not_applicable":
             continue
         if status == "valid":
@@ -242,6 +225,9 @@ def console_summary(db: Session) -> dict[str, Any]:
             partition_key = (
                 _job_previous_partition(job, previous_hour) if job is not None else previous_hour
             )
+            if (job and job.ingest_type == "cdc" and dag.get("run_kind") == "ods_load"
+                    and (dag.get("schedule") or {}).get("frequency") == "daily"):
+                partition_key = (now - timedelta(days=1)).strftime("%Y%m%d")
             try:
                 runs = list_dag_runs(dag["dag_id"], limit=_DAG_RUN_LOOKBACK)
             except Exception:
@@ -268,9 +254,10 @@ def console_summary(db: Session) -> dict[str, Any]:
 
     _append_connector_failures(db, failures)
 
+    expected = {j.job_id: _job_previous_partition(j, previous_hour) for j in jobs if j.ingest_type != "cdc"}
     load_ok = db.scalars(
         select(HubLoadRecord).where(
-            HubLoadRecord.partition_key == previous_hour,
+            HubLoadRecord.partition_key.in_(set(expected.values())),
             HubLoadRecord.status == "ok",
         )
     ).all()
@@ -289,6 +276,6 @@ def console_summary(db: Session) -> dict[str, Any]:
         "done_expected": sum(landing.values()),
         "failed_dags": dag_summary["failed"],
         "ods_success": ods_load["success"],
-        "hub_load_ok": len(load_ok),
+        "hub_load_ok": sum(expected.get(row.job_id) == row.partition_key for row in load_ok),
         "failures": failures,
     }

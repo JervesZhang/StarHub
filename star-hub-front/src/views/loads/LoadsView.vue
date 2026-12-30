@@ -199,7 +199,8 @@ const columns = [
   { title: '分区', dataIndex: 'partition_key', width: 120 },
   { title: '状态', dataIndex: 'status', width: 80 },
   { title: '行数', dataIndex: 'rows_hint', width: 80 },
-  { title: '写入', dataIndex: 'loaded_at', width: 180 },
+  { title: 'Delta 提交', dataIndex: 'commit_id', width: 140, ellipsis: true },
+  { title: '入账时间', dataIndex: 'loaded_at', width: 180 },
   { title: '操作', key: 'ops', width: 90 },
 ]
 </script>
@@ -208,6 +209,7 @@ const columns = [
   <div>
     <div class="crumb">数据集成 / 运行 / 加载记录</div>
     <div class="page-h"><h1>加载记录</h1></div>
+    <p class="st-muted">此处展示 Manager 已入账的结果。Landing 的 done 仅表示落地完成。缺少记录时，请核对最终加载任务的发布和回写日志。</p>
     <div class="filters">
       <PartitionRangeFilters
         :frequency="rangeFrequency"
@@ -324,12 +326,23 @@ const columns = [
           <div class="t2">{{ objectSub(record as LoadRecord) }}</div>
         </template>
         <template v-else-if="column.key === 'type'">{{ INGEST_TYPE_LABEL[(record.ingest_type || '') as keyof typeof INGEST_TYPE_LABEL] || record.ingest_type || '—' }}</template>
-        <template v-else-if="column.dataIndex === 'layer'">{{ loadLayerLabel(record.layer) }}</template>
+        <template v-else-if="column.dataIndex === 'layer'">{{ loadLayerLabel(record.layer) }} {{ record.warehouse_mode?.toUpperCase() }}</template>
         <template v-else-if="column.dataIndex === 'partition_key'"><span class="mono">{{ record.partition_key }}</span></template>
         <template v-else-if="column.dataIndex === 'status'">
           <span :class="loadStatusCls(record.status)">{{ record.status }}</span>
         </template>
         <template v-else-if="column.dataIndex === 'rows_hint'">{{ record.status === 'ok' ? (record.rows_hint ?? '—') : '—' }}</template>
+        <template v-else-if="column.dataIndex === 'commit_id'">
+          <a-tooltip v-if="record.execution_id">
+            <template #title>
+              <div>执行 ID {{ record.execution_id }}</div>
+              <div>Databricks Run {{ record.remote_run_id }}</div>
+              <div v-if="record.receipt_sha256">回执 SHA-256 {{ record.receipt_sha256 }}</div>
+            </template>
+            <span class="mono">{{ record.commit_id ?? '未提交确认' }}</span>
+          </a-tooltip>
+          <span v-else>—</span>
+        </template>
         <template v-else-if="column.dataIndex === 'loaded_at'">{{ formatUtc(record.loaded_at) }}</template>
         <template v-else-if="column.key === 'ops'">
           <a

@@ -23,7 +23,12 @@ def _require_partition_key(job_schedule: dict[str, Any] | None, partition_key: s
     freq = str((job_schedule or {}).get("frequency") or "hourly")
     if freq == "hourly" and len(key) == 10 and key.isdigit():
         return key
-    if freq in ("daily", "weekly") and len(key) == 8 and key.isdigit():
+    if freq == "weekly" and len(key) == 8 and key.isdigit():
+        from datetime import datetime
+        if datetime.strptime(key, "%Y%m%d").weekday() != 0:
+            raise ValueError("weekly partition_key must be Monday")
+        return key
+    if freq == "daily" and len(key) == 8 and key.isdigit():
         return key
     if freq == "monthly" and len(key) == 6 and key.isdigit():
         return key

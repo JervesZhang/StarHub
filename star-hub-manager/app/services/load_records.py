@@ -6,8 +6,9 @@ from typing import Any
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from app.models import CdcDwdTable, CdcLoadRecord, HubJob, HubLoadRecord
+from app.models import CdcDwdTable, CdcLoadRecord, HubJob, HubLoadEvidence, HubLoadRecord
 from app.services.cache import cache
+from app.services.responsibility import partition_range
 from app.soft_delete import not_deleted
 from app.tz import hour_key_range, partition_hour_key, partition_tz_name
 from app.validate import require_hour_key, require_ident
@@ -49,6 +50,7 @@ def _cdc_record_out(row: CdcLoadRecord) -> dict[str, Any] | None:
         "src_schema": row.src_schema,
         "src_table": row.src_table,
         "layer": mapped,
+        "warehouse_mode": row.layer[4:] if mapped == "ods" else None,
         "partition_key": row.biz_hour_key,
         "biz_hour_key": row.biz_hour_key,
         "status": row.status,
@@ -136,10 +138,7 @@ def query_starhub_load_records(
             else:
                 inst, sch = job_id.split(".", 1)
                 q = q.where(CdcLoadRecord.src_instance == inst, CdcLoadRecord.src_schema == sch)
-        if from_partition:
-            q = q.where(CdcLoadRecord.biz_hour_key >= from_partition)
-        if to_partition:
-            q = q.where(CdcLoadRecord.biz_hour_key <= to_partition)
+        q = partition_range(q, CdcLoadRecord.biz_hour_key, from_partition, to_partition)
         if status:
             q = q.where(CdcLoadRecord.status == status)
         if include_cdc:
@@ -156,10 +155,7 @@ def query_starhub_load_records(
             q = q.where(HubLoadRecord.ingest_type == ingest_type)
         if job_id:
             q = q.where(HubLoadRecord.job_id == job_id)
-        if from_partition:
-            q = q.where(HubLoadRecord.partition_key >= from_partition)
-        if to_partition:
-            q = q.where(HubLoadRecord.partition_key <= to_partition)
+        q = partition_range(q, HubLoadRecord.partition_key, from_partition, to_partition)
         if status:
             q = q.where(HubLoadRecord.status == status)
         if layer:
@@ -179,7 +175,37 @@ def query_starhub_load_records(
             items.append(_hub_record_out(row, job))
     items.sort(key=lambda x: (str(x.get("loaded_at") or ""), str(x.get("partition_key") or "")), reverse=True)
     total = len(items)
-    return items[offset : offset + limit], total
+    page = items[offset : offset + limit]
+    _attach_evidence(db, page)
+    return page, total
+
+
+def _attach_evidence(db, page):
+    # Legacy CDC records lack execution references. Never infer a run by time alone.
+    cdc = {}
+    hub = {}
+    for item in page:
+        message = item.get("message") or ""
+        if item["ingest_type"] == "cdc" and message.startswith("execution="):
+            cdc[(message[10:], item["status"], item["partition_key"])] = item
+        elif item["dag_id"] and item["run_id"]:
+            hub[(item["dag_id"], item["run_id"], item["status"], item["partition_key"])] = item
+    if not cdc and not hub:
+        return
+    query = select(HubLoadEvidence).where(
+        HubLoadEvidence.execution_id.in_([key[0] for key in cdc]) |
+        (HubLoadEvidence.dag_id.in_([key[0] for key in hub]) &
+         HubLoadEvidence.airflow_run_id.in_([key[1] for key in hub]))
+    ).order_by(HubLoadEvidence.id.desc())
+    for row in db.scalars(query):
+        suffix = (row.status, row.partition_key)
+        item = cdc.pop((row.execution_id, *suffix), None)
+        if item is None:
+            item = hub.pop((row.dag_id, row.airflow_run_id, *suffix), None)
+        if item is not None:
+            item.update(dag_id=row.dag_id, run_id=row.airflow_run_id, commit_id=row.commit_id,
+                        execution_id=row.execution_id, receipt_sha256=row.receipt_sha256,
+                        remote_run_id=str(row.remote_run_id))
 
 
 def summarize_load_records(
@@ -211,7 +237,13 @@ def summarize_load_records(
     }
     enabled_n = len(enabled_tables)
 
-    rec_q = select(CdcLoadRecord).where(CdcLoadRecord.biz_hour_key == biz_hour_key)
+    # Count daily obligations only at the close of their last responsible hour.
+    hour_match = CdcLoadRecord.biz_hour_key == biz_hour_key
+    daily = CdcLoadRecord.layer.in_(("dwd_di", "dwd_df"))
+    match = hour_match & ~daily
+    if biz_hour_key.endswith("23"):
+        match |= daily & (CdcLoadRecord.biz_hour_key == biz_hour_key[:8])
+    rec_q = select(CdcLoadRecord).where(match)
     if instance:
         rec_q = rec_q.where(CdcLoadRecord.src_instance == instance)
     if schema:
@@ -240,6 +272,7 @@ def summarize_load_records(
         (r.src_instance, r.src_schema, r.src_table, r.table_mode)
         for r in db.scalars(dwd_q).all()
         if (r.src_instance, r.src_schema, r.src_table) in enabled_keys
+        and (r.table_mode not in ("di", "df") or biz_hour_key.endswith("23"))
         and partition_hour_key(r.created_at) <= biz_hour_key
         and (not r.first_hour_key or r.first_hour_key <= biz_hour_key)
     }
@@ -390,7 +423,7 @@ def _hub_partition_in_range(partition_key: str, start: str, end: str) -> bool:
 def _hub_bucket(partition_key: str, grain: str) -> str:
     key = (partition_key or "").strip()
     if grain == "day":
-        return key[:8] if len(key) >= 8 else key
+        return key[:8] if len(key) >= 8 else key + "01"
     if len(key) == 10:
         return key
     if len(key) == 8:
@@ -485,6 +518,7 @@ def query_ingest_volume(
                 continue
             if table and (job is None or job.table_name != table):
                 continue
+            # Attribute coarse partitions once at their natural start.
             bucket = _hub_bucket(row.partition_key, grain)
             raw[bucket] = raw.get(bucket, 0) + int(row.rows_hint or 0)
     buckets = ingest_volume_buckets(start, end, grain)

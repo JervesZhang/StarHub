@@ -220,6 +220,8 @@ def load_record_out(row: CdcLoadRecord | dict[str, Any]) -> dict[str, Any]:
         "src_schema": _g(row, "src_schema"),
         "src_table": _g(row, "src_table"),
         "layer": layer,
+        **({k: row.get(k) for k in ("warehouse_mode", "commit_id", "execution_id", "receipt_sha256", "remote_run_id")}
+           if isinstance(row, dict) else {}),
         "partition_key": partition_key,
         "biz_hour_key": _g(row, "biz_hour_key") or partition_key,
         "partition_timezone": partition_tz_name(),

@@ -21,7 +21,8 @@ from app.services.s3_path import cdc_data_prefix, cdc_schema_prefix, done_key
 from app.services.s3_sources import default_landing, get_source
 from app.soft_delete import not_deleted
 from app.templating import topic_name
-from app.tz import hour_end_utc_naive, now_utc_naive, partition_tz_name, previous_partition_hour_key
+from app.services.responsibility import job_frequency, partition_range, previous_partition
+from app.tz import partition_tz, to_utc_naive, hour_end_utc_naive, now_utc_naive, partition_tz_name, previous_partition_hour_key
 
 LOG = logging.getLogger("star-hub-manager.done")
 
@@ -35,13 +36,19 @@ def _job_source(db: Session, job: HubJob | None):
     return landing
 
 
-def _status_for_missing(partition_key: str, hourly: bool) -> str:
+def _status_for_missing(partition_key: str, hourly: bool, frequency="daily") -> str:
     timeout = get_settings().done_wait_timeout_sec
     now = now_utc_naive()
     if hourly and len(partition_key) == 10:
         end = hour_end_utc_naive(partition_key)
     else:
-        end = now
+        fmt = "%Y%m" if len(partition_key) == 6 else "%Y%m%d"
+        start = datetime.strptime(partition_key, fmt).replace(tzinfo=partition_tz())
+        if len(partition_key) == 6:
+            boundary = start.replace(year=start.year + (start.month == 12), month=start.month % 12 + 1)
+        else:
+            boundary = start + timedelta(days=7 if frequency == "weekly" else 1)
+        end = to_utc_naive(boundary)
     if now < end:
         return "not_applicable"
     if now <= end + timedelta(seconds=timeout):
@@ -50,7 +57,7 @@ def _status_for_missing(partition_key: str, hourly: bool) -> str:
 
 
 def _validate_done(payload: dict[str, Any], partition_key: str) -> tuple[str, str]:
-    if (payload.get("partition_key", payload.get("hour")) != partition_key
+    if (not isinstance(payload, dict) or payload.get("partition_key", payload.get("hour")) != partition_key
             or payload.get("timezone") != partition_tz_name() or not payload.get("producer")):
         return "invalid", "done identity mismatch"
     for field in ("revision", "file_count", "total_bytes"):
@@ -127,10 +134,18 @@ def observe_key(
         message = str(exc)
         payload = None
     if payload is None and status != "invalid":
-        status = _status_for_missing(partition_key, hourly)
+        status = _status_for_missing(partition_key, hourly, job_frequency(job))
         message = "done.json not found"
     elif payload is not None:
         status, message = _validate_done(payload, partition_key)
+        if status != "invalid" and "inventory_sha256" in payload:
+            directory = key.removesuffix("done.json")
+            try:
+                actual = inventory(list_keys(source, directory), directory, ".json" if kind == "schema" else ".parquet")
+                if any(payload.get(k) != v for k, v in actual.items()):
+                    status, message = "invalid", "Landing inventory changed after done"
+            except Exception as exc:
+                status, message = "invalid", str(exc)
         if status == "invalid":
             payload = None
     row = db.scalar(
@@ -166,7 +181,8 @@ def observe_key(
         )
         db.add(row)
     else:
-        if row.etag and etag and row.etag != etag and row.status in ("valid", "empty_valid"):
+        if row.etag and etag and row.etag != etag:
+            values["etag"] = row.etag
             values["status"] = "invalid"
             values["message"] = "etag changed after observation"
         for k, v in values.items():
@@ -280,10 +296,7 @@ def query_done(
     status: str | None,
 ) -> list[dict[str, Any]]:
     q = select(HubDoneObservation)
-    if from_partition:
-        q = q.where(HubDoneObservation.partition_key >= from_partition)
-    if to_partition:
-        q = q.where(HubDoneObservation.partition_key <= to_partition)
+    q = partition_range(q, HubDoneObservation.partition_key, from_partition, to_partition)
     if kind:
         q = q.where(HubDoneObservation.kind == kind)
     if job_id:
@@ -305,13 +318,35 @@ def refresh_done(db: Session, job_id: str | None = None) -> int:
     jobs = db.scalars(select(HubJob).where(not_deleted(HubJob), HubJob.enabled == 1)).all()
     n = 0
     hour = previous_partition_hour_key()
+    seen = set()
     for job in jobs:
         if job_id and job.job_id != job_id:
+            continue
+        if job.ingest_type == "cdc":
+            instance = job.source_ref
+            workspace = get_settings().workspace_name
+            if instance not in seen:
+                observe_key(db, job=None, job_id=f"{instance}.schema", kind="schema", ingest_type="cdc",
+                            instance=instance, schema=None, table="", partition_key=hour,
+                            prefix=cdc_schema_prefix(workspace, instance))
+                seen.add(instance)
+                n += 1
+            tables = db.scalars(select(CdcTable).where(
+                not_deleted(CdcTable), CdcTable.enabled == 1, CdcTable.instance_name == instance,
+                CdcTable.schema_name == job.schema_name))
+            for table in tables:
+                if table.first_hour_key and table.first_hour_key > hour:
+                    continue
+                topic = topic_name(instance, job.schema_name, table.table_name)
+                observe_key(db, job=job, job_id=job.job_id, kind="data", ingest_type="cdc", instance=instance,
+                            schema=job.schema_name, table=table.table_name, partition_key=hour,
+                            prefix=cdc_data_prefix(workspace, instance, job.schema_name, topic))
+                n += 1
             continue
         landing = job.landing_json or {}
         path = landing.get("path") or ""
         hourly = (job.schedule_json or {}).get("frequency", "hourly") == "hourly"
-        part = hour if hourly else hour[:8]
+        part = previous_partition(job, hour)
         observe_key(
             db,
             job=job,

@@ -744,6 +744,11 @@ export interface BinlogOffsetRow {
 }
 
 export interface LoadRecord {
+  warehouse_mode?: string | null
+  commit_id?: string | null
+  execution_id?: string | null
+  receipt_sha256?: string | null
+  remote_run_id?: string | null
   ingest_type?: IngestType | string
   job_id?: string | null
   job_name?: string | null
