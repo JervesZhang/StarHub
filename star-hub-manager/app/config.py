@@ -6,7 +6,7 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
 class Settings(BaseSettings):
-    model_config = SettingsConfigDict(env_file=".env", extra="ignore")
+    model_config = SettingsConfigDict(env_file=".env", extra="ignore", hide_input_in_errors=True)
 
     mysql_dsn: str = "mysql+pymysql://starhub:password@127.0.0.1:3306/starhub_metadata"
     # 单进程最大连接数为 pool_size + max_overflow；多 worker 部署需再乘 worker 数。
@@ -137,6 +137,12 @@ class Settings(BaseSettings):
 
     @model_validator(mode="after")
     def validate_starhub_defaults(self) -> "Settings":
+        if self.starhub_env.strip().lower() in {"prod", "production"}:
+            auth, credential = self.auth_secret.strip(), self.credential_secret.strip()
+            if not auth or not credential or "change-me-in-prod" in (auth, credential) or auth == credential:
+                raise ValueError("Production requires distinct non-default AUTH_SECRET and CREDENTIAL_SECRET")
+            if self.auth_bootstrap_user.strip() and self.auth_bootstrap_password.strip() == "admin":
+                raise ValueError("Set AUTH_BOOTSTRAP_PASSWORD or disable bootstrap in production")
         if not (self.partition_timezone or "").strip():
             raise ValueError("PARTITION_TIMEZONE is empty")
         if self.airflow_dag_bucket:

@@ -15,6 +15,7 @@ from app.exceptions import SourceMysqlError
 from app.models import CdcDwdTable, CdcTable
 from app.serialize import dt_iso
 from app.services.cache import CachedInstance, cache
+from app.crypto import decrypt_secret
 from app.services.dwd_tables import DWD_MODES, list_dwd_tables
 from app.services import ods_names
 from app.soft_delete import not_deleted
@@ -99,7 +100,7 @@ def _connect_source(inst: CachedInstance):
         "host": inst.db_host,
         "port": inst.db_port,
         "user": inst.db_user,
-        "password": inst.db_password,
+        "password": decrypt_secret(inst.db_password),
         "charset": "utf8mb4",
         "connect_timeout": 15,
         "read_timeout": 30,

@@ -41,6 +41,7 @@ from sqlalchemy.orm import Session
 from app.queries import get_by_business_key
 from app import connect_client
 from app.config import get_settings
+from app.redact import DB_PASSWORD_REF
 from app.connect_client import ConnectError
 from app.exceptions import ConflictError
 from app.models import (
@@ -53,7 +54,7 @@ from app.services.kafka_topics import (
     topic_settings_from_config,
 )
 from app.services.server_ids import ensure_schema_row_server_ids
-from app.services.source_connectors import source_mode
+from app.services.source_connectors import source_mode, source_payload
 from app.services.connect_offsets import (
     purge_offsets_topic_tombstones,
     read_offsets_exact,
@@ -107,7 +108,7 @@ def _render_init_config(
         "db_host": inst.db_host,
         "db_port": str(inst.db_port),
         "db_user": inst.db_user,
-        "db_password": inst.db_password,
+        "db_password": DB_PASSWORD_REF,
         "db_server_id": str(init_server_id),
         "table_include_list": table_include_list(schema, tables),
         "kafka_hosts": kafka_hosts,
@@ -383,7 +384,7 @@ def start_init_round(
         _require_absent_offsets_cleared(name)
     created = state is None
     _reset_dwd_first_hour_keys(db, instance, schema, names, first_hour_key)
-    connect_client.create_connector(name, cfg)
+    connect_client.create_connector(name, source_payload(db, instance, cfg))
 
     from app.services.catalog import upsert_connector_row
 

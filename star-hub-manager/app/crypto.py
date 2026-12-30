@@ -17,7 +17,7 @@ from sqlalchemy import String, TypeDecorator
 from sqlalchemy.dialects.mysql import JSON as MySQLJSON
 
 from app.config import get_settings
-from app.redact import REDACTED_PLACEHOLDER, is_secret_key
+from app.redact import DB_PASSWORD_REF, REDACTED_PLACEHOLDER, map_secrets
 
 ENC_PREFIX = "enc:v1:"
 _PASSWORD_COL_LEN = 1024
@@ -61,28 +61,33 @@ def decrypt_secret(stored: str | None) -> str | None:
         ) from exc
 
 
+# 非字符串敏感值整体加密，保留 JSON 类型。
+_JSON_PREFIX = "json:enc:v1:"
+
+
+def _encrypt_field(key: str, value: Any) -> Any:
+    if key == "database.password" and value == DB_PASSWORD_REF:
+        return value
+    if value is None or isinstance(value, str):
+        return encrypt_secret(value)
+    encoded = json.dumps(value, ensure_ascii=False)
+    return f"json:{encrypt_secret(encoded)}"
+
+
+def _decrypt_field(key: str, value: Any) -> Any:
+    if not isinstance(value, str):
+        return value
+    if value.startswith(_JSON_PREFIX):
+        return json.loads(decrypt_secret(value[5:]))
+    return decrypt_secret(value)
+
+
 def encrypt_config(cfg: dict[str, Any] | None) -> dict[str, Any]:
-    if not cfg:
-        return {}
-    out: dict[str, Any] = {}
-    for key, value in cfg.items():
-        if isinstance(value, str) and is_secret_key(str(key)):
-            out[key] = encrypt_secret(value)
-        else:
-            out[key] = value
-    return out
+    return map_secrets(cfg or {}, _encrypt_field)
 
 
 def decrypt_config(cfg: dict[str, Any] | None) -> dict[str, Any]:
-    if not cfg:
-        return {}
-    out: dict[str, Any] = {}
-    for key, value in cfg.items():
-        if isinstance(value, str) and is_secret_key(str(key)):
-            out[key] = decrypt_secret(value)
-        else:
-            out[key] = value
-    return out
+    return map_secrets(cfg or {}, _decrypt_field)
 
 
 class EncryptedString(TypeDecorator):

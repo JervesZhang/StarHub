@@ -6,7 +6,7 @@ from types import SimpleNamespace
 import unittest
 from unittest.mock import MagicMock, patch
 
-from sqlalchemy import create_engine, select
+from sqlalchemy import create_engine, select, text
 from sqlalchemy.orm import Session
 
 from app.queries import get_by_business_key
@@ -309,7 +309,14 @@ class SharedSourceAggregationTest(unittest.TestCase):
         self, create, get_config, put
     ):
         name, created = sync_instance_source(self.db, get_by_business_key(self.db, CdcInstance, "mysql_a"), kafka_hosts="kafka:9092")
-        self.require_schema_topics.assert_called_once_with(create.call_args.args[1])
+        self.assertEqual("secret", create.call_args.args[1]["database.password"])
+        stored = get_by_business_key(self.db, CdcConnector, name)
+        self.require_schema_topics.assert_called_once_with(stored.config_json)
+        self.assertEqual("${db_password}", stored.config_json["database.password"])
+        raw = self.db.scalar(text("SELECT config_json FROM cdc_connector WHERE name=:n"), {"n": name})
+        self.assertIn("${db_password}", raw)
+        self.assertNotIn("secret", raw)
+        self.db.expire(stored)
         self.assertEqual(
             "schema-changes.mysql_a",
             self.require_schema_topics.call_args.args[0]["schema.history.internal.kafka.topic"],
@@ -330,6 +337,8 @@ class SharedSourceAggregationTest(unittest.TestCase):
         self.assertFalse(created2)
         put.assert_called_once()
         updated = put.call_args.args[1]
+        self.assertEqual("secret", updated["database.password"])
+        self.assertEqual("${db_password}", stored.config_json["database.password"])
         self.assertEqual("small_a.orders,small_a.payments,small_b.customers", updated["table.include.list"])
         self.assertEqual(1, len(self.db.scalars(select(CdcConnector)).all()))
 
@@ -345,6 +354,7 @@ class SharedSourceAggregationTest(unittest.TestCase):
             instance_name="mysql_a",
             config={
                 "connector.class": "mysql",
+                "database.password": "${db_password}",
                 "database.include.list": "rogue",
                 "table.include.list": "rogue.secret",
                 "database.server.id": "999999",
@@ -352,6 +362,11 @@ class SharedSourceAggregationTest(unittest.TestCase):
             },
         )
 
+        for invalid in ("secret", "custom", "${db_user}"):
+            bad = body.model_copy(update={"config": {**body.config, "database.password": invalid}})
+            with self.assertRaisesRegex(ValueError, "database.password"):
+                catalog.create_connector(self.db, bad)
+        create.assert_not_called()
         row = catalog.create_connector(self.db, body)
 
         self.assertEqual("small_a,small_b", row.config_json["database.include.list"])
@@ -361,7 +376,16 @@ class SharedSourceAggregationTest(unittest.TestCase):
         )
         self.assertEqual("384001", row.config_json["database.server.id"])
         self.assertEqual("1", row.config_json["tasks.max"])
-        self.assertEqual(row.config_json, create.call_args.args[1])
+        self.assertEqual("${db_password}", row.config_json["database.password"])
+        self.assertEqual({**row.config_json, "database.password": "secret"}, create.call_args.args[1])
+        with patch.object(catalog.connect_client, "put_config") as put:
+            for invalid in ({"database.password": "custom"}, {"options": {"retries": 2}}, {"list": []}):
+                with self.assertRaises(ValueError):
+                    catalog.put_connector_config(self.db, body.name, invalid)
+            put.assert_not_called()
+            catalog.put_connector_config(self.db, body.name, {"database.password": ""})
+            self.assertEqual("secret", put.call_args.args[1]["database.password"])
+            self.assertEqual("${db_password}", row.config_json["database.password"])
 
     @patch("app.services.catalog.cache.invalidate_catalog")
     @patch("app.services.catalog.audit")
@@ -678,6 +702,61 @@ class InstanceSourceCompatibilityTest(unittest.TestCase):
         applied = {call.args[0]: call.args[1] for call in put.call_args_list}
         self.assertEqual("new.mysql", applied["cdc2kafka-mysql_a"]["database.hostname"])
         self.assertEqual("new_secret", applied["cdc2kafka-mysql_a"]["database.password"])
+        for conn in self.db.scalars(select(CdcConnector)):
+            self.assertEqual("${db_password}", conn.config_json["database.password"])
+
+        put.reset_mock()
+        put.side_effect = [None, RuntimeError("PUT failed"), None]
+        body.db_password = "next_secret"
+        with self.assertRaisesRegex(RuntimeError, "PUT failed"):
+            catalog.update_instance(self.db, "mysql_a", body)
+        first, failed, restored = put.call_args_list
+        self.assertEqual("next_secret", first.args[1]["database.password"])
+        self.assertEqual("next_secret", failed.args[1]["database.password"])
+        self.assertEqual(first.args[0], restored.args[0])
+        self.assertEqual("new_secret", restored.args[1]["database.password"])
+
+    @patch("app.services.catalog.audit")
+    @patch("app.services.catalog.connect_client.put_config")
+    def test_credential_update_compensates_transaction_rollback(self, put, _audit):
+        self.db.info["external_rollback_enabled"] = True
+        name = "cdc2kafka-mysql_a-sales"
+        self.db.add(CdcConnector(
+            name=name, role=ROLE_SOURCE_SCHEMA, instance_name="mysql_a", schema_name="sales",
+            desired_state="RUNNING", created_at=_NOW, updated_at=_NOW,
+            config_json={"database.hostname": "old", "database.password": "${db_password}"},
+        ))
+        self.db.commit()
+        body = SimpleNamespace(db_host="new", db_port=None, db_user=None, db_password="rotated", extra=None)
+        catalog.update_instance(self.db, "mysql_a", body)
+        self.db.flush()
+        self.db.rollback()
+        self.assertEqual(2, put.call_count)
+        self.assertEqual("rotated", put.call_args_list[0].args[1]["database.password"])
+        self.assertEqual((name, {"database.hostname": "old", "database.password": "secret"}), put.call_args.args)
+
+        put.reset_mock()
+        catalog.update_instance(self.db, "mysql_a", body)
+        self.db.commit()
+        self.db.begin()
+        self.db.rollback()
+        self.assertEqual(1, put.call_count)
+
+    @patch("app.services.catalog.audit")
+    @patch("app.services.catalog.connect_client.put_config")
+    def test_config_put_rollback_restores_resolved_password(self, put, _audit):
+        self.db.info["external_rollback_enabled"] = True
+        name = "cdc2kafka-mysql_a-sales"
+        self.db.add(CdcConnector(
+            name=name, role=ROLE_SOURCE_SCHEMA, instance_name="mysql_a", schema_name="sales",
+            desired_state="RUNNING", created_at=_NOW, updated_at=_NOW,
+            config_json={"database.password": "${db_password}", "tasks.max": "1"},
+        ))
+        self.db.commit()
+        catalog.put_connector_config(self.db, name, {"heartbeat.interval.ms": "500"})
+        self.db.rollback()
+        self.assertEqual(2, put.call_count)
+        self.assertEqual((name, {"database.password": "secret", "tasks.max": "1"}), put.call_args.args)
 
     @patch("app.services.catalog.connect_client.put_config")
     def test_credential_update_preflights_all_sources_before_put(self, put):

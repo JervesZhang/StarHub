@@ -3,6 +3,7 @@ from __future__ import annotations
 import logging
 import re
 from datetime import datetime
+from functools import partial
 from typing import Any
 
 from sqlalchemy import delete, select, update
@@ -12,6 +13,7 @@ from app.queries import get_by_business_key
 from app import connect_client
 from app.connect_client import ConnectError
 from app.config import get_settings
+from app.db import register_external_rollback
 from app.models import (
     CdcAuditLog,
     CdcConnector,
@@ -63,6 +65,7 @@ from app.services.source_connectors import (
     delete_instance_source_preserving_offsets,
     instance_schema_history_config,
     shared_members,
+    source_payload,
     sync_instance_source,
 )
 from app.templating import (
@@ -79,8 +82,9 @@ from app.templating import (
     schema_source_name,
     table_include_list,
     topic_prefix,
+    validate_connector_fields,
 )
-from app.redact import merge_connector_config
+from app.redact import DB_PASSWORD_REF, merge_connector_config
 from app.validate import require_ident, unique_idents
 from app.auth import current_operator
 from app.soft_delete import (
@@ -188,8 +192,14 @@ def _normalize_source_config(
     business key cannot be created twice with the same ``database.server.id``.
     """
     cfg = dict(config)
+    is_source = role in (ROLE_SOURCE_SCHEMA, ROLE_SOURCE_INIT, ROLE_SOURCE_INSTANCE)
+    if is_source:
+        cfg.setdefault("database.password", DB_PASSWORD_REF)
+    validate_connector_fields(role, cfg)
+    if not is_source:
+        return cfg
+    instance = get_instance(db, instance_name)
     if role == ROLE_SOURCE_INSTANCE:
-        instance = get_instance(db, instance_name)
         expected_name = instance_source_name(instance_name)
         if enforce_canonical_name and name != expected_name:
             raise ValueError(f"source_instance name must be {expected_name}")
@@ -209,9 +219,6 @@ def _normalize_source_config(
         cfg["tasks.max"] = "1"
         return instance_schema_history_config(cfg)
 
-    if role not in (ROLE_SOURCE_SCHEMA, ROLE_SOURCE_INIT):
-        return cfg
-    get_instance(db, instance_name)
     if not schema_name:
         raise ValueError(f"schema_name required for {role}")
     schema = get_by_business_key(db, CdcSchema, (instance_name, schema_name))
@@ -275,6 +282,7 @@ def create_instance(db: Session, body) -> CdcInstance:
 def update_instance(db: Session, name: str, body) -> CdcInstance:
     row = get_instance(db, name)
     now = utcnow()
+    previous_password = row.db_password
     creds_changed = False
     if body.db_host is not None:
         if not str(body.db_host).strip():
@@ -311,23 +319,30 @@ def update_instance(db: Session, name: str, body) -> CdcInstance:
             cfg["database.hostname"] = row.db_host
             cfg["database.port"] = str(row.db_port)
             cfg["database.user"] = row.db_user
-            cfg["database.password"] = row.db_password
+            cfg.setdefault("database.password", DB_PASSWORD_REF)
+            validate_connector_fields(conn.role, cfg)
             cfg["topic.prefix"] = topic_prefix(row.name)
             require_schema_topics(cfg)
             configs.append((conn, cfg))
-        applied: list[tuple[CdcConnector, dict[str, Any]]] = []
+        # 回滚时 Session 不能查询，提前保存旧配置。部分 PUT 失败时立即恢复，
+        # 整批成功后再注册事务补偿，避免同一批次被重复恢复。
+        restores = []
         try:
             for conn, cfg in configs:
-                connect_client.put_config(conn.name, cfg)
-                applied.append((conn, cfg))
+                previous = source_payload(db, name, conn.config_json, password=previous_password)
+                payload = source_payload(db, name, cfg, password=row.db_password)
+                connect_client.put_config(conn.name, payload)
+                restores.append((conn.name, previous))
         except Exception:
-            for conn, cfg in applied:
+            for connector_name, previous in reversed(restores):
                 try:
-                    connect_client.put_config(conn.name, dict(conn.config_json))
+                    connect_client.put_config(connector_name, previous)
                 except Exception:
-                    LOG.exception("revert source config failed: %s", conn.name)
+                    LOG.exception("revert source config failed: %s", connector_name)
             raise
-        for conn, cfg in applied:
+        for connector_name, previous in restores:
+            register_external_rollback(db, partial(connect_client.put_config, connector_name, previous))
+        for conn, cfg in configs:
             conn.config_json = cfg
             conn.updated_at = now
     audit(db, "update_instance", name, {"creds_changed": creds_changed})
@@ -613,7 +628,7 @@ def _upsert_schema(
             "db_host": inst.db_host,
             "db_port": str(inst.db_port),
             "db_user": inst.db_user,
-            "db_password": inst.db_password,
+            "db_password": DB_PASSWORD_REF,
             "db_server_id": str(server_id),
             "table_include_list": table_include_list(target, tables),
             "kafka_hosts": kafka_hosts,
@@ -692,7 +707,7 @@ def _upsert_schema(
                 created.append(src_name)
         else:
             assert src_cfg is not None
-            _create_or_replace_connector(src_name, src_cfg)
+            _create_or_replace_connector(src_name, source_payload(db, instance_name, src_cfg, password=inst.db_password))
             created.append(src_name)
             upsert_connector_row(
                 db, name=src_name, role="source", instance_name=instance_name,
@@ -739,7 +754,7 @@ def _upsert_schema(
             and shared_source_synced
         ):
             try:
-                connect_client.put_config(src_name, shared_previous_config)
+                connect_client.put_config(src_name, source_payload(db, instance_name, shared_previous_config))
             except Exception:
                 LOG.exception("rollback shared source config failed: %s", src_name)
         raise
@@ -892,7 +907,7 @@ def apply_queued_add_tables(
             db, get_instance(db, instance), topics_result=topics_result
         )
     else:
-        connect_client.put_config(src_name, cfg)
+        _put_with_rollback(db, conn, cfg)
         conn.config_json = cfg
         conn.updated_at = now
     row.updated_at = now
@@ -1002,7 +1017,7 @@ def patch_tables(
                 cfg = dict(conn.config_json or {})
                 cfg[TABLE_INCLUDE_LIST_KEY] = new_list
                 require_schema_topics(cfg)
-                connect_client.put_config(src_name, cfg)
+                _put_with_rollback(db, conn, cfg)
                 conn.config_json = cfg
                 conn.updated_at = now
         audit(
@@ -1277,7 +1292,10 @@ def create_connector(db: Session, body) -> CdcConnector:
         cfg["timezone"] = partition_tz_name()
     if body.role in ("source", "source_init", ROLE_SOURCE_INSTANCE):
         require_schema_topics(cfg)
-    created_new = _create_or_replace_connector(body.name, cfg)
+        payload = source_payload(db, body.instance_name, cfg)
+    else:
+        payload = cfg
+    created_new = _create_or_replace_connector(body.name, payload)
     try:
         row = upsert_connector_row(
             db,
@@ -1294,6 +1312,17 @@ def create_connector(db: Session, body) -> CdcConnector:
     audit(db, "create_connector", body.name, {"role": body.role})
     cache.invalidate_catalog()
     return row
+
+
+def _put_with_rollback(db: Session, row: CdcConnector, cfg: dict[str, Any]) -> None:
+    """普通配置更新和表清单更新共用，回滚时只使用 PUT 前的快照。"""
+    previous = dict(row.config_json or {})
+    payload = cfg
+    if row.role in (ROLE_SOURCE_SCHEMA, ROLE_SOURCE_INIT, ROLE_SOURCE_INSTANCE):
+        payload = source_payload(db, row.instance_name, cfg)
+        previous = source_payload(db, row.instance_name, previous)
+    connect_client.put_config(row.name, payload)
+    register_external_rollback(db, partial(connect_client.put_config, row.name, previous))
 
 
 def put_connector_config(db: Session, name: str, config: dict[str, Any]) -> CdcConnector:
@@ -1314,7 +1343,7 @@ def put_connector_config(db: Session, name: str, config: dict[str, Any]) -> CdcC
         cfg["timezone"] = partition_tz_name()
     if row.role in ("source", "source_init", ROLE_SOURCE_INSTANCE):
         require_schema_topics(cfg)
-    connect_client.put_config(name, cfg)
+    _put_with_rollback(db, row, cfg)
     row.config_json = cfg
     row.updated_at = utcnow()
     audit(db, "put_connector_config", name, None)

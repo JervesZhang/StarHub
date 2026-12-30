@@ -19,6 +19,7 @@ from app.services.cache import (
     CachedSchema,
     CachedStatus,
     CachedTable,
+    copy_status,
 )
 from app.services.connector_ops import actions_for, operational_state
 from app.templating import SYSTEM_TEMPLATE_NAMES, topic_prefix
@@ -153,19 +154,7 @@ def template_out(row: CdcConnectorTemplate) -> dict[str, Any]:
 
 
 def connector_status_out(row: CdcConnectorStatus, *, role: str | None = None) -> dict[str, Any]:
-    state = operational_state(row.connector_state, bool(row.healthy), row.tasks_json)
-    return {
-        "connector_name": row.connector_name,
-        "connector_state": row.connector_state,
-        "healthy": bool(row.healthy),
-        "tasks": row.tasks_json,
-        "worker_id": row.worker_id,
-        "error_trace": row.error_trace,
-        "http_error": row.http_error,
-        "checked_at": dt_iso(row.checked_at),
-        "operational_state": state,
-        "allowed_actions": actions_for(state, role),
-    }
+    return cached_status_out(copy_status(row), role=role)
 
 
 def cached_status_out(

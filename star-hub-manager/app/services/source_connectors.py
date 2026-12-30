@@ -5,6 +5,7 @@ from typing import Any
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.redact import DB_PASSWORD_REF
 from app.queries import get_by_business_key
 from app import connect_client
 from app.connect_client import ConnectError
@@ -27,6 +28,21 @@ DATABASE_INCLUDE_LIST_KEY = "database.include.list"
 TABLE_INCLUDE_LIST_KEY = "table.include.list"
 STORE_CAPTURED_DATABASES_DDL_KEY = "schema.history.internal.store.only.captured.databases.ddl"
 STORE_CAPTURED_TABLES_DDL_KEY = "schema.history.internal.store.only.captured.tables.ddl"
+
+
+def source_payload(
+    db: Session, instance_name: str, config: dict[str, Any], *, password: str | None = None
+) -> dict[str, Any]:
+    """仅在下发 Connect 时解析实例密码，避免修改持久化配置。"""
+    payload = dict(config)
+    if payload.get("database.password") == DB_PASSWORD_REF:
+        if password is None:
+            instance = get_by_business_key(db, CdcInstance, instance_name)
+            if not is_alive(instance):
+                raise KeyError(f"instance not found: {instance_name}")
+            password = instance.db_password
+        payload["database.password"] = password
+    return payload
 
 
 def instance_schema_history_config(config: dict[str, Any]) -> dict[str, Any]:
@@ -116,7 +132,7 @@ def _mapping(
         "db_host": instance.db_host,
         "db_port": str(instance.db_port),
         "db_user": instance.db_user,
-        "db_password": instance.db_password,
+        "db_password": DB_PASSWORD_REF,
         "db_server_id": str(server_id),
         "database_include_list": ",".join(schemas),
         "table_include_list": ",".join(tables),
@@ -218,7 +234,7 @@ def sync_instance_source(
         cfg["database.server.id"] = str(server_id)
         cfg["tasks.max"] = "1"
         _ensure_schema_topics(cfg, topics_result)
-        connect_client.put_config(name, cfg)
+        connect_client.put_config(name, source_payload(db, instance.name, cfg, password=instance.db_password))
         if previous is None:
             register_external_rollback(
                 db, lambda name=name: _delete_connector_if_present(name)
@@ -264,7 +280,7 @@ def sync_instance_source(
     cfg["tasks.max"] = "1"
     _ensure_schema_topics(cfg, topics_result)
     try:
-        connect_client.create_connector(name, cfg)
+        connect_client.create_connector(name, source_payload(db, instance.name, cfg, password=instance.db_password))
         created = True
         register_external_rollback(
             db, lambda name=name: _delete_connector_if_present(name)
@@ -273,7 +289,7 @@ def sync_instance_source(
         if exc.status_code != 409:
             raise
         previous = connect_client.get_config(name)
-        connect_client.put_config(name, cfg)
+        connect_client.put_config(name, source_payload(db, instance.name, cfg, password=instance.db_password))
         register_external_rollback(
             db,
             lambda name=name, previous=dict(previous):

@@ -11,6 +11,7 @@ from app import connect_client
 from app.config import get_settings
 from app.connect_client import ConnectError
 from app.models import CdcConnectorStatus
+from app.redact import TRACE_SUMMARY, safe_tasks, safe_status_error
 from app.services.cache import CachedStatus, cache
 from app.services.catalog import utcnow
 from app.templating import schema_sink_name, sink_name
@@ -25,21 +26,15 @@ def _status_from_payload(name: str, payload: dict, now: datetime) -> CachedStatu
     healthy, reason = connect_client.is_healthy(payload)
     raw_connector = payload.get("connector")
     connector = dict(raw_connector) if isinstance(raw_connector, dict) else {}
-    raw_tasks = payload.get("tasks")
-    tasks = raw_tasks if isinstance(raw_tasks, list) else []
-    traces = [
-        str(t.get("trace") or "")
-        for t in tasks
-        if isinstance(t, dict) and t.get("trace")
-    ]
+    tasks = safe_tasks(payload.get("tasks")) or []
     return CachedStatus(
         connector_name=name,
         connector_state=str(connector.get("state") or "") or None,
         healthy=bool(healthy),
         tasks_json=tasks,
         worker_id=connector.get("worker_id"),
-        error_trace=("; ".join(traces) or None) if not healthy else None,
-        http_error=None if healthy else reason,
+        error_trace=TRACE_SUMMARY if not healthy and any(t.get("trace") for t in tasks) else None,
+        http_error=None if healthy else safe_status_error(reason),
         checked_at=now,
     )
 
@@ -52,7 +47,7 @@ def _status_from_error(name: str, exc: ConnectError, now: datetime) -> CachedSta
         tasks_json=None,
         worker_id=None,
         error_trace=None,
-        http_error=str(exc)[:512],
+        http_error=f"Connect HTTP {exc.status_code}" if exc.status_code else "Connect status unavailable",
         checked_at=now,
     )
 
