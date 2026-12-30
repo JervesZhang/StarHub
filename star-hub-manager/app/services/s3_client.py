@@ -103,23 +103,24 @@ def get_json(source: HubS3Source, key: str) -> tuple[dict[str, Any] | None, str 
 
 
 def put_json(source: HubS3Source, key: str, payload: dict[str, Any]) -> str:
-    _, BotoCoreError, ClientError = _boto3()
-    extra: dict[str, Any] = {}
-    if source.kms_key_arn:
-        extra["ServerSideEncryption"] = "aws:kms"
-        extra["SSEKMSKeyId"] = source.kms_key_arn
-    body = json.dumps(payload, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+    """Publish a new marker. Existing partitions must never be overwritten."""
+    return put_bytes(source, key, json.dumps(payload, sort_keys=True).encode(),
+                     content_type="application/json", if_none_match="*")
+
+
+def same_bytes(source, key, payload):
+    _, _, ClientError = _boto3()
     try:
-        resp = _request(
-            source, "put_object", key=key,
-            Key=key,
-            Body=body,
-            ContentType="application/json",
-            **extra,
-        )
-    except (BotoCoreError, ClientError) as exc:
-        raise S3Error(f"S3 put failed: {exc}") from exc
-    return (resp.get("ETag") or "").strip('"')
+        response = _request(source, "get_object", key=key, Key=key)
+    except ClientError as error:
+        if str(error.response["Error"]["Code"]) in ("404", "NoSuchKey", "NotFound"):
+            return False
+        raise
+    body = response["Body"]
+    try:
+        return body.read(len(payload) + 1) == payload
+    finally:
+        body.close()
 
 
 def put_bytes(
@@ -156,7 +157,18 @@ def put_bytes(
 def list_keys(source: HubS3Source, prefix: str, *, max_keys: int = 1000) -> list[dict[str, Any]]:
     _, BotoCoreError, ClientError = _boto3()
     try:
-        resp = _request(source, "list_objects_v2", key=prefix, Prefix=prefix, MaxKeys=max_keys)
+        items = []
+        params = {}
+        while True:
+            resp = _request(source, "list_objects_v2", key=prefix, Prefix=prefix, MaxKeys=max_keys, **params)
+            items.extend(resp.get("Contents") or [])
+            if len(items) > 1001:
+                raise S3Error("partition exceeds runtime file limit")
+            if not resp.get("IsTruncated"):
+                return items
+            token = resp.get("NextContinuationToken")
+            if not token or token == params.get("ContinuationToken"):
+                raise S3Error("invalid S3 continuation")
+            params["ContinuationToken"] = token
     except (BotoCoreError, ClientError) as exc:
         raise S3Error(f"S3 list failed: {exc}") from exc
-    return list(resp.get("Contents") or [])

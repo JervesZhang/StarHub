@@ -29,7 +29,7 @@ def clients(config):
             path += config["source"]["table"] + "/"
         part = interval_for(config, context())["partition_key"]
         marker = {"partition_key": part, "timezone": config["schedule"]["timezone"], "revision": 1,
-                  "file_count": 0, "total_bytes": 0, "producer": "test-producer"}
+                  "inventory_sha256": digest([]), "file_count": 0, "total_bytes": 0, "producer": "test-producer"}
         s3.objects["landing-test", path + part + "/done.json"] = canonical(marker)
     jobs, kms = FakeJobs(storage, spec), FakeKMS()
     return spec, storage, jobs, kms
@@ -110,7 +110,8 @@ def test_input_is_frozen_across_retry_and_unknown_files_fail():
     raw = b"synthetic-parquet-bytes"
     s3.objects["landing-test", path + "orders+0+1.parquet"] = raw
     marker = json.loads(s3.objects["landing-test", path + "done.json"])
-    marker.update(file_count=1, total_bytes=len(raw))
+    etag = s3.get_object(Bucket="landing-test", Key=path + "orders+0+1.parquet")["ETag"]
+    marker.update(file_count=1, total_bytes=len(raw), inventory_sha256=digest([["orders+0+1.parquet", len(raw), etag]]))
     s3.objects["landing-test", path + "done.json"] = canonical(marker)
     values[2].ambiguous = True
     with pytest.raises(TimeoutError):
@@ -291,3 +292,28 @@ def test_remote_signing_or_quality_failure_cannot_produce_a_receipt(failure):
     with pytest.raises(RuntimeFailure, match="signing denied|evidence incomplete"):
         runner.run(request, run_id=100, task_run_id=200, job_id=request["job"]["job_id"])
     assert not any("/receipts/" in key for _, key in storage.client.objects)
+
+
+@pytest.mark.parametrize("mutation", [{"revision": 2}, {"inventory_sha256": "changed"}])
+def test_closed_partition_cannot_be_replaced(mutation):
+    c = configs()[-1]
+    values = clients(c)
+    objects = values[1].client.objects
+    key = next(iter(objects))
+    objects[key] = canonical({**json.loads(objects[key]), **mutation})
+    with pytest.raises(RuntimeFailure):
+        run(c, values)
+    assert not values[2].tokens
+
+
+def test_missing_inventory_never_reaches_load():
+    c = configs()[-1]
+    values = clients(c)
+    objects = values[1].client.objects
+    key = next(iter(objects))
+    marker = json.loads(objects[key])
+    del marker["inventory_sha256"]
+    objects[key] = canonical(marker)
+    with pytest.raises(RuntimeFailure, match="inventory_sha256"):
+        run(c, values)
+    assert not values[2].tokens

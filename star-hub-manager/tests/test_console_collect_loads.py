@@ -277,7 +277,8 @@ def test_push_partition_writes_parquet_and_done():
     db.commit()
     written: dict[str, bytes | dict] = {}
 
-    def fake_put_bytes(_source, key, payload, content_type=""):
+    def fake_put_bytes(_source, key, payload, *, if_none_match):
+        assert if_none_match == "*"
         written[key] = payload
         return key
 
@@ -287,10 +288,12 @@ def test_push_partition_writes_parquet_and_done():
 
     with (
         patch("app.services.collect.put_bytes", side_effect=fake_put_bytes),
-        patch("app.services.collect.put_json", side_effect=fake_put_json),
+        patch("app.services.collect.get_json", return_value=(None, None)),
+        patch("app.services.done_obs.get_json", return_value=(None, None)),
+        patch("app.services.done_obs.put_json", side_effect=fake_put_json),
         patch(
-            "app.services.collect.list_keys",
-            return_value=[{"Key": "starhub/data_integration/api/push/shop/goods/sku/incr/2026122609/sku+0+0.parquet", "Size": 12}],
+            "app.services.done_obs.list_keys",
+            return_value=[{"Key": "starhub/data_integration/api/push/shop/goods/sku/incr/2026122609/sku+0+0.parquet", "Size": 12, "ETag": "a"}],
         ),
         patch("app.services.done_obs.observe_key", return_value={}),
         patch(
@@ -396,3 +399,40 @@ def test_load_records_maps_cdc_layers_and_hub_rows():
     assert hub[0]["job_name"] == "ods_jdbc_dw__fact_jakarta_hi"
     db.close()
     engine.dispose()
+
+
+def test_close_once_and_detect_same_size_replacement(monkeypatch):
+    import pytest
+    from app.services import done_obs as done
+    from app.exceptions import ConflictError, S3Error
+
+    files = [{"Key": "p/a.parquet", "Size": 8, "ETag": "original"}]
+    writes = []
+    monkeypatch.setattr(done, "list_keys", lambda *_: files)
+    monkeypatch.setattr(done, "get_json", lambda *_: (writes[0] if writes else None, None))
+
+    def race(source, key, body):
+        writes.append(body)
+        raise S3Error("lost response")
+
+    monkeypatch.setattr(done, "put_json", race)
+    assert done.close_partition(None, "p/", "2026122609") == writes[0]
+    assert done.close_partition(None, "p/", "2026122609") == writes[0]
+    files[0]["ETag"] = "late"
+    with pytest.raises(ConflictError):
+        done.close_partition(None, "p/", "2026122609")
+    assert len(writes) == 1
+
+
+def test_validate_before_immutable_push():
+    import pytest
+    from app.services.collect import _validated_parquet
+    from app.services.done_obs import _validate_done, partition_tz_name
+    columns = [dict(name="id", type="BIGINT", nullable=False)]
+    assert _validated_parquet([], columns, None) is None
+    with pytest.raises(ValueError):
+        _validated_parquet([], columns, "bm90IHBhcnF1ZXQ=")
+    with pytest.raises(ValueError):
+        _validated_parquet([{"id": None}], columns, None)
+    assert _validate_done(dict(partition_key="202701", producer="p", timezone=partition_tz_name(),
+                               revision=1, file_count=0, total_bytes=0), "202701")[0] == "invalid"

@@ -7,11 +7,11 @@ from typing import Any
 
 from sqlalchemy.orm import Session
 
-from app.exceptions import DependencyNotConfigured
+from app.exceptions import ConflictError, DependencyNotConfigured, S3Error
 from app.services import jobs
-from app.services.s3_client import list_keys, put_bytes, put_json
+from app.services.s3_client import get_json, put_bytes, same_bytes
+from app.services.done_obs import close_partition
 from app.services.s3_sources import get_source
-from app.tz import now_utc_naive, partition_tz_name
 
 
 def create_job(db: Session, body: dict[str, Any]) -> dict[str, Any]:
@@ -30,22 +30,53 @@ def _require_partition_key(job_schedule: dict[str, Any] | None, partition_key: s
     raise ValueError(f"invalid partition_key: {partition_key!r}")
 
 
-def _rows_to_parquet(rows: list[dict[str, Any]], columns: list[dict[str, Any]]) -> bytes:
-    try:
-        import pyarrow as pa
-        import pyarrow.parquet as pq
-    except ImportError as exc:
-        raise DependencyNotConfigured("pyarrow is not installed") from exc
-    names = [str(c.get("name") or c.get("out_name") or "") for c in columns if c.get("name") or c.get("out_name")]
-    if not names and rows:
-        names = list(rows[0].keys())
-    arrays = []
-    for name in names:
-        arrays.append(pa.array([row.get(name) for row in rows]))
-    table = pa.Table.from_arrays(arrays, names=names) if names else pa.table({})
-    buf = io.BytesIO()
-    pq.write_table(table, buf)
-    return buf.getvalue()
+def arrow_type(pa, name):
+    name = name.upper().replace(" ", "")
+    if name.startswith("DECIMAL(") and name.endswith(")"):
+        return pa.decimal128(*map(int, name[8:-1].split(",")))
+    if name.startswith("VARCHAR("):
+        return pa.string()
+    types = {"BOOLEAN": pa.bool_(), "INT": pa.int32(), "INTEGER": pa.int32(), "BIGINT": pa.int64(),
+             "TINYINT": pa.int8(), "SMALLINT": pa.int16(), "FLOAT": pa.float32(), "DOUBLE": pa.float64(),
+             "STRING": pa.string(), "TEXT": pa.string(), "VARCHAR": pa.string(), "DATE": pa.date32(),
+             "DATETIME": pa.timestamp("us"), "TIMESTAMP": pa.timestamp("us"), "BINARY": pa.binary()}
+    if name not in types:
+        raise ValueError(f"unsupported Parquet type: {name}")
+    return types[name]
+
+
+def _validated_parquet(rows, columns, encoded):
+    import base64
+    import pyarrow as pa
+    import pyarrow.parquet as pq
+
+    schema = pa.schema([pa.field(c.get("name") or c["out_name"], arrow_type(pa, c.get("type") or c["out_type"]),
+                                 nullable=c.get("nullable", True)) for c in columns])
+    if not schema or len(set(schema.names)) != len(schema):
+        raise ValueError("invalid registered schema")
+    if encoded is not None:
+        raw = base64.b64decode(encoded, validate=True)
+        if rows or not 0 < len(raw) <= 128 * 1024 * 1024:
+            raise ValueError("invalid Parquet payload")
+        table = pq.read_table(io.BytesIO(raw))
+        if not schema.equals(table.schema) and (table.column_names != schema.names or
+                any(c.type != field.type for c, field in zip(table.columns, schema))):
+            raise ValueError("Parquet schema mismatch")
+    else:
+        if any(set(row) - set(schema.names) for row in rows):
+            raise ValueError("unregistered column")
+        table = pa.Table.from_pylist(rows, schema=schema)
+    if any(not field.nullable and col.null_count for field, col in zip(schema, table.columns)):
+        raise ValueError("required column contains NULL")
+    if not table.num_rows:
+        return None
+    if encoded is None:
+        buf = io.BytesIO()
+        pq.write_table(table, buf)
+        raw = buf.getvalue()
+    if len(raw) > 128 * 1024 * 1024:
+        raise ValueError("Landing file exceeds 128 MiB")
+    return raw
 
 
 def push_partition(
@@ -55,6 +86,7 @@ def push_partition(
     body: dict[str, Any],
 ) -> dict[str, Any]:
     job = jobs.get_job(db, job_id)
+    db.refresh(job, with_for_update=True)
     if job.ingest_type != "api":
         raise ValueError("push is only for collect jobs")
     if not job.enabled:
@@ -67,30 +99,24 @@ def push_partition(
     offset = int(body.get("offset") or 0)
     rows = list(body.get("rows") or [])
     schema = jobs.job_schema(db, job_id).get("columns") or []
-    parquet = body.get("parquet_base64")
-    if parquet:
-        import base64
-
-        payload = base64.b64decode(str(parquet))
-    else:
-        payload = _rows_to_parquet(rows, schema)
-    key = f"{prefix}{table}+0+{offset}.parquet"
-    put_bytes(source, key, payload, content_type="application/octet-stream")
-    complete = bool(body.get("complete"))
+    payload = _validated_parquet(rows, schema, body.get("parquet_base64"))
+    key = f"{prefix}{table}+0+{offset}.parquet" if payload else None
+    complete = body.get("complete") is True
+    if not payload and not complete:
+        raise ValueError("empty push requires complete=true")
+    existing, _ = get_json(source, prefix + "done.json")
+    if existing is not None:
+        if not complete or (payload and not same_bytes(source, key, payload)):
+            raise ConflictError("partition already closed")
+    elif payload:
+        try:
+            put_bytes(source, key, payload, if_none_match="*")
+        except S3Error:
+            if not same_bytes(source, key, payload):
+                raise
     done = None
     if complete:
-        objects = list_keys(source, prefix)
-        files = [o for o in objects if not str(o.get("Key", "")).endswith("done.json")]
-        done = {
-            "partition_key": partition_key,
-            "timezone": partition_tz_name(),
-            "revision": 1,
-            "file_count": len(files),
-            "total_bytes": sum(int(o.get("Size") or 0) for o in files),
-            "completed_at": now_utc_naive().isoformat() + "Z",
-            "producer": "star-hub-manager",
-        }
-        put_json(source, f"{prefix}done.json", done)
+        done = close_partition(source, prefix, partition_key)
         from app.services.done_obs import observe_key
 
         freq = str((job.schedule_json or {}).get("frequency") or "hourly")
