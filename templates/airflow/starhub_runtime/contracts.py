@@ -114,7 +114,10 @@ def validate_deployment(value):
             raise ValueError("fixed credential-free JDBC URL required")
         if binding.get("timezone") not in {"UTC", "Asia/Shanghai", "Asia/Singapore", "Asia/Tokyo"}:
             raise ValueError("fixed non-DST JDBC session timezone required")
-        identifier(binding.get("connection_id"))
+        if not re.fullmatch(r"[A-Za-z0-9_.-]{1,128}", binding.get("connection_id", "")):
+            raise ValueError("fixed Airflow JDBC connection required")
+        if re.search(r"(?i)[?&](sslMode=(?!VERIFY_IDENTITY(?:&|$))|useSSL=false|verifyServerCertificate=false)", url):
+            raise ValueError("JDBC TLS verification required")
         if "user_secret" in binding or "password_secret" in binding:
             raise ValueError("JDBC credentials belong in the Airflow connection")
     for instance, binding in cdc_sources.items():
