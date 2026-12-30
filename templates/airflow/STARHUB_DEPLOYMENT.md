@@ -134,3 +134,7 @@ Manager 和运行包单测覆盖模拟外部组件；真实 Airflow DagBag 验�
 ### JDBC Landing prerequisites
 
 Airflow Worker 安装 JPype1、PyArrow、JRE 和 MySQL Connector/J（放入 JVM CLASSPATH），使用只读 Airflow Connection 的 login/password。固定 URL 启用 TLS 证书和主机校验。按 jdbc_extract → ods_load 执行。前者独占 JDBC 读源权限，具备本区 JDBC Landing 条件创建、读取、列举及执行桶 jdbc-stage、jdbc-owners 权限。将 starhub-jdbc 加入 producers。后者只读 Landing，Databricks 仅处理冻结输入。保留清单用于中断恢复。每文件上限 128 MiB，每分区 1000 文件。抽取条件不变时升级加载版本可复用已关闭分区。
+
+### Schema 等待与告警
+
+Binlog 的 wait_schema 每 60 秒重新调度，独立等待 7200 秒，明确失败或超时立即失败并发送 SNS 告警。配置 Airflow Variable starhub_schema_alert_topic_arn 和本区主题的 Publish 权限，授予 schema-failures/ 条件写及读取权限。收到告警后检查实例和责任小时，修复原 Schema 后重试等待任务，已核验的成功证明优先。日表按最新已收敛结构投影，提交前复核最新版本，仍要求当日 24 个小时的签名 Binlog 证明。

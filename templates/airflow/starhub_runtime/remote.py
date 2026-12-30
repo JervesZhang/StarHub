@@ -13,11 +13,11 @@ import json
 from urllib.parse import urlsplit
 
 from .contracts import RuntimeFailure, canonical, digest, validate_runtime_config
-from .execution import MAX_OBJECT, require_daily_binlog, source_hour_receipt, verify_job
+from .execution import MAX_OBJECT, schema_proof, require_daily_binlog, source_hour_receipt, verify_job
 from .sql import registered_columns, warehouse_query
 from .cdc_core.contracts import decoded, ident, literal, source_lock, table
 from .cdc_core.schema_ingestion import KEY_WHERE, ingest_events, parse_records
-from .cdc_core.schema_evolve import (DWD_SYSTEM_COLUMNS, SYSTEM_COLUMNS, DeltaTarget, capture,
+from .cdc_core.schema_evolve import (DWD_SYSTEM_COLUMNS, SYSTEM_COLUMNS, DeltaTarget, capture, converged_schema,
                                      desired_columns, publish)
 from .cdc_core.loading_sql import (empty_select, event_validation_queries, parquet_select,
                                    warehouse_lifecycle_query)
@@ -136,7 +136,13 @@ class RemoteRunner:
         return {"committed": True, "commit_id": digest({"events": sorted(evidence), "binding": digest(self.request)}),
                 "kind": "mysql_schema_history", "event_ids": sorted(evidence)}, {"schema_verified": True, "checks_passed": True, "row_count": count}
 
+    def verify_schema_hour(self, config):
+        proof = schema_proof(self.storage, self.kms, self.spec, config, self.request["interval"])
+        if proof != self.request.get("schema_receipt_sha256"):
+            raise RuntimeFailure("Schema publication changed after submission")
+
     def cdc_binlog(self, config):
+        self.verify_schema_hour(config)
         source, fqn = config["source"], self.request["target"]
         with self.metadata(source["instance"]) as (connection, binding):
             key = (source["instance"], source["schema"], source["table"])
@@ -165,6 +171,7 @@ class RemoteRunner:
                 query = "\nUNION ALL\n".join(selects) if selects else empty_select(verified)
                 for sql in event_validation_queries(query, snapshot.source["primary_keys"]):
                     self.assert_no_rows(sql)
+                self.verify_schema_hour(config)
                 version = self.commit(fqn, query, "__landing_hour=" + literal(hour))
                 target.verify(fqn, columns, SYSTEM_COLUMNS, snapshot.source["table_comment"])
                 count = self.spark.sql(f"SELECT * FROM {table(fqn)} VERSION AS OF {version} WHERE __landing_hour={literal(hour)}").count()
@@ -218,6 +225,8 @@ class RemoteRunner:
             with source_lock(connection, key, "target"):
                 snapshot = capture(connection, key)
                 columns = desired_columns(snapshot, binding.get("type_overrides", {}))
+                if config["target"]["warehouse_mode"] in {"di", "df"}:
+                    converged_schema(snapshot.source, key)
                 hour = self.request["interval"].get("source_end_hour", self.request["interval"]["partition_key"])
                 version, proof_digest = self.source_history(source_fqn, binding, hour)
                 verified_source = DeltaTarget(SparkCursor(self.spark, self.guard)).verify(
@@ -245,13 +254,20 @@ class RemoteRunner:
                     if name not in self.spark.table(fqn).columns:
                         self.guard(); self.spark.sql(f"ALTER TABLE {table(fqn)} ADD COLUMNS ({ident(name)} {typ})")
                 target.verify(fqn, columns, DWD_SYSTEM_COLUMNS, snapshot.source["table_comment"])
+                if mode in {"di", "df"}:
+                    latest = capture(connection, key)
+                    converged_schema(latest.source, key)
+                    if (latest.version != snapshot.version or latest.history
+                            or latest.source["columns_json"] != snapshot.source["columns_json"]
+                            or latest.source["evolved_version"] != latest.version):
+                        raise RuntimeFailure("latest schema changed during daily load")
                 commit_version = self.commit(fqn, query, predicate)
                 count = self.spark.sql(f"SELECT * FROM {table(fqn)} VERSION AS OF {commit_version} WHERE {predicate}").count()
                 self.guard()
                 if int(self.spark.sql("DESCRIBE HISTORY " + table(source_fqn)).first()["version"]) != version:
                     raise RuntimeFailure("source snapshot changed during warehouse publication")
         return {"committed": True, "commit_id": str(commit_version), "kind": "delta", "source_version": version,
-                "source_proofs_sha256": proof_digest}, {"schema_verified": True, "checks_passed": True, "row_count": count}
+                "schema_version": snapshot.version, "source_proofs_sha256": proof_digest}, {"schema_verified": True, "checks_passed": True, "row_count": count}
 
     def collect_or_jdbc(self, config):
         from pyspark.sql import functions as F, types as T

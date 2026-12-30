@@ -36,6 +36,11 @@ def clients(config):
         marker = {"partition_key": part, "timezone": config["schedule"]["timezone"], "revision": 1,
                   "inventory_sha256": digest([]), "file_count": 0, "total_bytes": 0, "producer": "test-producer"}
         s3.objects["landing-test", path + part + "/done.json"] = canonical(marker)
+    if config["run_kind"] == "binlog_load":
+        schema = configs()[0]
+        prior = clients(schema)
+        run(schema, prior)
+        s3.objects.update(prior[1].client.objects)
     jobs, kms = FakeJobs(storage, spec), FakeKMS()
     return spec, storage, jobs, kms
 
@@ -258,7 +263,7 @@ def test_remote_runner_dispatch_binds_publication_signature_and_reuses_receipt(c
     with pytest.raises(TimeoutError):
         run(c, values)
     spec, storage, jobs, kms = values
-    key = next(k for _, k in storage.client.objects if k.endswith("/request.json"))
+    key = jobs.parameters["job_parameters"]["starhub_request_uri"].split(storage.bucket + "/", 1)[1]
     request = json.loads(storage.client.objects[storage.bucket, key])
     spark = SimpleNamespace(conf=SimpleNamespace(set=lambda *a: None),
                             sql=lambda text: SimpleNamespace(first=lambda: [spec["metastore_id"]]))
@@ -352,3 +357,51 @@ def test_jdbc_ods_requires_landing_before_submit():
     with pytest.raises(InputPending):
         run(c, values)
     assert not values[2].tokens
+
+
+@pytest.mark.parametrize("case", ["missing", "partial", "wrong_hour", "wrong_instance", "bad_signature"])
+def test_binlog_blocked_before_submit_without_matching_schema(case):
+    c = configs()[1]
+    values = clients(c)
+    objects = values[1].client.objects
+    key = next(k for k in objects if "/publications/" in k[1] and not k[1].endswith("latest.json"))
+    proof = json.loads(objects[key])
+    if case == "missing":
+        del objects[key]
+    elif case == "partial":
+        lease_key = next(k for k in objects if "/leases/" in k[1])
+        objects[lease_key] = canonical({**json.loads(objects[lease_key]), "status": "finalizing"})
+        del objects[next(k for k in objects if k[1].endswith("/completed.json"))]
+    elif case == "bad_signature":
+        obj = next(k for k in objects if k[1].endswith(proof["receipt_key"]))
+        objects[obj] = canonical({**json.loads(objects[obj]), "signature": "AAAA"})
+    else:
+        obj = next(k for k in objects if k[1].endswith("/request.json"))
+        request = json.loads(objects[obj])
+        if case == "wrong_hour":
+            request["interval"]["partition_key"] = "2026122808"
+        else:
+            request["config"]["source"]["instance"] = "other"
+        objects[obj] = canonical(request)
+    with pytest.raises((InputPending, RuntimeFailure)):
+        run(c, values)
+    assert not values[2].tokens
+
+
+def test_schema_pending_failure_and_repaired_completion():
+    from starhub_runtime.execution import schema_ready, schema_failure_key
+    c = configs()[1]
+    spec, storage, jobs, kms = clients(c)
+    interval = interval_for(c, context())
+    objects = storage.client.objects
+    key = next(k for k in objects if "/publications/" in k[1] and not k[1].endswith("latest.json"))
+    index = objects.pop(key)
+    assert not schema_ready(storage, kms, spec, c, interval)
+    storage.immutable(schema_failure_key(spec, c, interval), {"failed": True})
+    with pytest.raises(RuntimeFailure, match="Schema task failed"):
+        schema_ready(storage, kms, spec, c, interval)
+    objects[key] = index
+    ack = next(k for k in objects if k[1].endswith("/completed.json"))
+    del objects[ack]
+    assert schema_ready(storage, kms, spec, c, interval)
+    assert objects[ack] == index
