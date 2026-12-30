@@ -54,14 +54,14 @@ bootstrap 核验本地 manifest 和逐文件哈希，使用独立版本命名空
 | `timeout_seconds` | 1–86400 秒，默认 21600；超时保留目标所有权 |
 | `jobs` | 必须包含全部五类固定 Job 绑定 |
 | `landings` | `s3_source` 到 bucket、prefix、可信 done producer 的固定允许列表 |
-| `jdbc_sources` | 固定数据库、无凭据 `jdbc:mysql://` URL、driver、源会话 timezone 和 scope/key 凭据引用 |
+| `jdbc_sources` | 固定数据库、无凭据 `jdbc:mysql://` URL、源会话 timezone 和 Airflow connection_id |
 | `cdc_sources` | 实例、数据库允许列表、source_epoch、binlog_prefix、baseline_hour、TLS MySQL 元数据连接和 scope/key 引用 |
 
 每个 Job 绑定包含正整数 `job_id`、`task_key`、40 位 `git_commit` 和规范 JSON Job settings 的 `settings_sha256`。取真实 Jobs API 的完整 `settings`，使用 `starhub_runtime.contracts.digest(settings)` 计算。代码检查完整 settings、任务键、声明 Git 和实际执行 Git；更改 Job 配置必须重新审核 manifest，不能只更新哈希绕过审查。
 
 `landings` 支持 `table_directory: table|topic` 和 `partition_prefix: ""|"hr="`，显式对应 CDC Sink 布局。done marker 必须提供 partition_key（或 hour）、timezone、可信 producer、revision、file_count、total_bytes。目录只接受直接子级 JSON（Schema）或 Parquet（数据），未知对象、统计不符和 marker/ETag 变化均失败。零文件小时必须有合法零统计 marker，数仓历史中的空小时也必须有已验证发布证据。
 
-源会话与业务分区时区支持 UTC、Asia/Shanghai、Asia/Singapore、Asia/Tokyo。JDBC 表模式 `load_mode=incr` 必须有 `incremental_column`，执行 `[start,end)`；自定义 where 加括号后与窗口合并。SQL 模式增量必须同时包含 `{{ window_start }}` 和 `{{ window_end }}`。窗口按固定 JDBC 源会话时区转换，并设置 JDBC sessionInitStatement；字段映射使用 src_name/out_name。输出严格匹配 Manager 登记 Schema。
+源会话与业务分区时区支持 UTC、Asia/Shanghai、Asia/Singapore、Asia/Tokyo。JDBC 表模式 `load_mode=incr` 必须有 `incremental_column`，执行 `[start,end)`；自定义 where 加括号后与窗口合并。SQL 模式增量必须同时包含 `{{ window_start }}` 和 `{{ window_end }}`。窗口按固定 JDBC 源会话时区转换，并通过 SET time_zone 设置 JDBC 会话时区；字段映射使用 src_name/out_name。输出严格匹配 Manager 登记 Schema。
 
 增量窗口取业务频率的自然小时、日、周（一周从周一开始）、月边界；cron 的 run_at 为触发延迟。JDBC 全量模式不自动添加时间窗口谓词，用户明确的过滤条件保留。
 
@@ -81,9 +81,9 @@ CDC `di/df ods_load` 使用日调度，默认在午夜加 binlog 的分钟延迟
 
 run-now 仅传 `starhub_request_uri`、`starhub_binding_sha256`。不要在 task base_parameters 写死这两项，否则会覆盖 Job 参数；必须在测试环境核验参数透传。`STARHUB_DEPLOYMENT_FILE` 指向由环境配置管理只读提供的 manifest。Notebook 在当前 Git 仓库加载运行包，取得 Databricks scope/key Secrets、TLS 元数据库连接、AWS 执行身份以及 SDK Jobs API；业务配置不能指定连接凭据。
 
-Compute 需提供 Spark/Delta/Unity Catalog、Databricks SDK、boto3、PyMySQL、MySQL JDBC driver，以及上述 AWS/UC/MySQL 网络和权限。MWAA 需提供 Amazon AWS 与 Databricks Providers。当前本地/CI 基线为 Python 3.12、Airflow 3.1.8、Databricks Provider 7.10.0、aiofiles 24.1.0、SDK 0.180.0、Spark 3.5.3/Java 17；实际 MWAA 和 Databricks BOM 由供应商环境验收确认。
+Compute 需提供 Spark/Delta/Unity Catalog、Databricks SDK、boto3、PyMySQL，以及上述 AWS/UC/MySQL 网络和权限。MWAA 需提供 Amazon AWS 与 Databricks Providers。当前本地/CI 基线为 Python 3.12、Airflow 3.1.8、Databricks Provider 7.10.0、aiofiles 24.1.0、SDK 0.180.0、Spark 3.5.3/Java 17；实际 MWAA 和 Databricks BOM 由供应商环境验收确认。
 
-Manager IAM 只允许业务配置前缀写入及 Airflow 查询/启停。CI 发布角色只允许代码精确前缀写入、读取现有指针和制品。执行身份需要执行存储条件 Get/Put、Landing 只读、KMS Sign/Verify、固定 UC 目标和元数据权限。S3 执行存储禁止其他主体覆盖已发布 inputs、requests、receipts 和 objects；条件写权限应实测，不依赖模拟测试推断。
+Manager IAM 按职责授予配置发布、CDC/API 分区发布、Landing 观测、执行证据只读、KMS Verify 及 Airflow 查询/启停权限。CI 发布角色只允许代码精确前缀写入、读取现有指针和制品。Databricks 运行身份需要执行存储条件 Get/Put、冻结输入只读、KMS Sign/Verify、固定 UC 目标和元数据权限。S3 执行存储禁止其他主体覆盖已发布 inputs、requests、receipts 和 objects；条件写权限应实测，不依赖模拟测试推断。
 
 ## 发布与代码回滚
 
@@ -105,7 +105,7 @@ GitHub code artifact 明确包含隐藏文件，必须保留 `.airflowignore`；
 
 ## 执行证据与恢复
 
-执行身份由规范 config + interval + deployment 的 SHA256 `base` 确定。`runs/<base>/` 固定 request、冻结 inputs、提交 intent、submission、业务 artifact 和 receipts。S3 条件租约按物理 target 串行；稳定 run-now token 保证重试复用原请求和远程 run。JDBC 提取先保存 Delta snapshot；数仓保存 source Delta version 和完整责任小时签名索引。
+执行身份由规范 config + interval + deployment 的 SHA256 `base` 确定。`runs/<base>/` 固定 request、冻结 inputs、提交 intent、submission、业务 artifact 和 receipts。S3 条件租约按物理 target 串行；稳定 run-now token 保证重试复用原请求和远程 run。Airflow JDBC 抽取保存独立暂存清单；数仓保存 source Delta version 和完整责任小时签名索引。
 
 只有实际 Job/Git 匹配、KMS 签名和 artifact 哈希正确、Schema/质量验证通过且真实业务提交存在，才写 `publications/<target_digest>/<partition>.json`、`latest.json` 并释放目标。远程 SUCCESS、超时、失败或提交歧义都不能手工当作发布成功。
 
@@ -133,8 +133,11 @@ Manager 和运行包单测覆盖模拟外部组件；真实 Airflow DagBag 验�
 
 ### JDBC Landing prerequisites
 
-Allowlist `starhub-jdbc` in the bound Landing producers. Grant the Databricks runtime conditional creation and read/list on its JDBC prefix only, plus isolated execution staging. Keep stage and ownership evidence through the recovery window. Verify Spark Parquet staging, IAM and empty partitions on real compute before enabling. Files must fit the runtime size/count limits.
+Airflow Worker 安装 JPype1、PyArrow、JRE 和 MySQL Connector/J（放入 JVM CLASSPATH），使用只读 Airflow Connection 的 login/password。固定 URL 启用 TLS 证书和主机校验。按 jdbc_extract → ods_load 执行。前者独占 JDBC 读源权限，具备本区 JDBC Landing 条件创建、读取、列举及执行桶 jdbc-stage、jdbc-owners 权限。将 starhub-jdbc 加入 producers。后者只读 Landing，Databricks 仅处理冻结输入。保留清单用于中断恢复。每文件上限 128 MiB，每分区 1000 文件。抽取条件不变时升级加载版本可复用已关闭分区。
 
+### Schema 等待与告警
+
+Binlog 的 wait_schema 每 60 秒重新调度，独立等待 7200 秒，明确失败或超时立即失败并发送 SNS 告警。配置 Airflow Variable starhub_schema_alert_topic_arn 和本区主题的 Publish 权限，授予 schema-failures/ 条件写及读取权限。收到告警后检查实例和责任小时，修复原 Schema 后重试等待任务，已核验的成功证明优先。日表按最新已收敛结构投影，提交前复核最新版本，仍要求当日 24 个小时的签名 Binlog 证明。
 
 ### Required result reporting before rollout
 

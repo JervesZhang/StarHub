@@ -143,6 +143,11 @@ def main():
                 assert restored.timetable.serialize() == dag.timetable.serialize()
                 assert restored.timetable.summary == dag.timetable.summary
                 restored_task = restored.get_task(task.task_id)
+                if config["ingest_type"] == "jdbc":
+                    assert restored_task.upstream_task_ids == {"jdbc_extract"}
+                if config["run_kind"] == "binlog_load":
+                    assert restored_task.upstream_task_ids == {"wait_schema"}
+                    assert restored.get_task("wait_schema").retries == 0
                 assert restored_task.config == config and restored_task.runtime_module == task.runtime_module
                 assert restored.tags == dag.tags and restored_task.retries == task.retries
                 info = dag.timetable.next_dagrun_info(last_automated_data_interval=None, restriction=TimeRestriction(

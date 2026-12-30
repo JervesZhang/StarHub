@@ -100,6 +100,8 @@ class FakeJobs:
             key = uri.split(self.storage.bucket + "/", 1)[1]
             request = json.loads(self.storage.client.objects[self.storage.bucket, key])
             publication = {"committed": True, "commit_id": self.commit_id_for_run(kwargs["run_id"] - 100), "kind": "delta"}
+            if request["config"]["ingest_type"] == "jdbc":
+                publication["inputs_sha256"] = digest(request["inputs"])
             if request["config"]["run_kind"] == "schema_load":
                 publication["kind"] = "mysql_schema_history"
             quality = {"schema_verified": True, "checks_passed": True, "row_count": 0}

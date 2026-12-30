@@ -446,7 +446,7 @@ def test_internal_report_projections_and_replay(monkeypatch):
             cfg = {"job_id": job_id, "ingest_type": ingest, "run_kind": kind,
                    "source": {"instance": "mysql_a", "source_ref": "mysql_a", "schema": "sales", "table": "orders"},
                    "target": {"ods_table": target, "warehouse_mode": "di"}}
-            monkeypatch.setattr(load_report, "verified_execution", lambda *_: (cfg, part, 1, "a"*64, "9", 25))
+            monkeypatch.setattr(load_report, "verified_execution", lambda *_: (cfg, part, 1, "a"*64, "9", 25, lambda: True))
             report = LoadReport(execution_id=str(i)*64, status="ok", dag_id=target, airflow_run_id="example")
             assert write_result(report, db)["persisted"]
             assert write_result(report, db)["persisted"]
@@ -504,10 +504,28 @@ def test_report_verifies_scoped_signed_publication(monkeypatch):
     monkeypatch.setattr(service.s3_client, "get_json", lambda src, key: (objects[key.removeprefix("dev/")], ""))
     kms = SimpleNamespace(verify=lambda **kw: {"SignatureValid": kw["Message"] == bytes.fromhex(digest(receipt))})
     monkeypatch.setitem(sys.modules, "boto3", SimpleNamespace(client=lambda *a, **kw: kms))
-    assert service.verified_execution(report, settings)[-2:] == ("2", 13)
+    objects[run + "completed.json"] = {}
+    with pytest.raises(ConflictError, match="missing"):
+        service.verified_execution(report, settings)
+    objects[run + "completed.json"] = objects[f"publications/{digest(target)}/202612.json"]
+    assert service.verified_execution(report, settings)[-3:-1] == ("2", 13)
     kms.verify = lambda **kw: {"SignatureValid": False}
     with pytest.raises(ConflictError, match="signature"):
         service.verified_execution(report, settings)
     receipt["quality"]["row_count"] = 42
     with pytest.raises(ConflictError, match="business receipt"):
         service.verified_execution(report, settings)
+
+
+def test_validate_before_immutable_push():
+    import pytest
+    from app.services.collect import _validated_parquet
+    from app.services.done_obs import _validate_done, partition_tz_name
+    columns = [dict(name="id", type="BIGINT", nullable=False)]
+    assert _validated_parquet([], columns, None) is None
+    with pytest.raises(ValueError):
+        _validated_parquet([], columns, "bm90IHBhcnF1ZXQ=")
+    with pytest.raises(ValueError):
+        _validated_parquet([{"id": None}], columns, None)
+    assert _validate_done(dict(partition_key="202701", producer="p", timezone=partition_tz_name(),
+                               revision=1, file_count=0, total_bytes=0), "202701")[0] == "invalid"

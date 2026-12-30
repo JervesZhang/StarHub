@@ -2,6 +2,7 @@
 import base64
 import hashlib
 import json
+import re
 from types import SimpleNamespace
 
 from sqlalchemy import select
@@ -54,9 +55,12 @@ def verified_execution(report, settings):
         failure = read(run + "failed.json")
         if failure != submission or s3_client.get_json(source, root + run + "completed.json")[0] is not None:
             raise ConflictError("failure is not current")
-        return cfg, part, submission["run_id"], None, None, None
+        return cfg, part, submission["run_id"], None, None, None, lambda: s3_client.get_json(source, root + run + "completed.json")[0] is None
 
-    index = read(f"publications/{digest(target)}/{part}.json")
+    index_key = f"publications/{digest(target)}/{part}.json"
+    index = read(index_key)
+    if read(run + "completed.json") != index:
+        raise ConflictError("partition finalization incomplete")
     if (index.get("base") != base or index.get("target") != target or index.get("interval") != interval
             or not index["receipt_key"].startswith(run + "receipts/")):
         raise ConflictError("stale partition publication")
@@ -71,28 +75,45 @@ def verified_execution(report, settings):
             or quality.get("schema_verified") is not True or quality.get("checks_passed") is not True
             or type(quality.get("row_count")) is not int or quality["row_count"] < 0):
         raise ConflictError("invalid business receipt")
+    if cfg["run_kind"] == "binlog_load" and not re.fullmatch(
+            "[a-f0-9]{64}", str(request.get("schema_receipt_sha256", ""))):
+        raise ConflictError("missing Schema binding")
+    if cfg.get("ingest_type") == "jdbc":
+        inputs = request.get("inputs") or {}
+        marker = inputs.get("marker") or {}
+        if (pub.get("inputs_sha256") != digest(inputs) or marker.get("producer") != "starhub-jdbc"
+                or marker.get("partition_key") != part or marker.get("revision") != 1
+                or not re.fullmatch("[a-f0-9]{64}", str(marker.get("publication_id", "")))
+                or not re.fullmatch("[a-f0-9]{64}", str(marker.get("inventory_sha256", "")))):
+            raise ConflictError("invalid JDBC Landing binding")
     result = boto3.client("kms", region_name=settings.aws_region).verify(
         KeyId=settings.load_receipt_key_arn, Message=bytes.fromhex(sha), MessageType="DIGEST",
         SigningAlgorithm="RSASSA_PSS_SHA_256", Signature=base64.b64decode(envelope["signature"], validate=True))
     if result.get("SignatureValid") is not True:
         raise ConflictError("invalid receipt signature")
-    return cfg, part, receipt["run_id"], sha, str(pub["commit_id"]), quality["row_count"]
+    return cfg, part, receipt["run_id"], sha, str(pub["commit_id"]), quality["row_count"], lambda: read(index_key) == index
 
 
 def record_result(db, report):
-    # Serialize the projection and recheck the current partition after acquiring the lock.
-    dag = db.scalar(select(HubDag).where(HubDag.dag_id == report.dag_id).with_for_update())
-    if not dag:
-        raise ConflictError("unregistered DAG")
-    prior = db.scalar(select(HubLoadEvidence).filter_by(
-        execution_id=report.execution_id, status=report.status).with_for_update())
+    identity = select(HubLoadEvidence).filter_by(execution_id=report.execution_id, status=report.status)
+    prior = db.scalar(identity)
     if prior:
         if prior.dag_id != report.dag_id:
             raise ConflictError("execution identity mismatch")
         return
-    cfg, part, remote_run, sha, version, count = verified_execution(report, get_settings())
+    cfg, part, remote_run, sha, version, count, still_current = verified_execution(report, get_settings())
+    dag = db.scalar(select(HubDag).where(HubDag.dag_id == report.dag_id).with_for_update())
+    if not dag:
+        raise ConflictError("unregistered DAG")
+    prior = db.scalar(identity.with_for_update())
+    if prior:
+        if prior.dag_id != report.dag_id:
+            raise ConflictError("execution identity mismatch")
+        return
+    if not still_current():
+        raise ConflictError("publication changed during verification")
     job = db.scalar(select(HubJob).join(HubJobDag, HubJob.job_id == HubJobDag.job_id).where(
-        HubJobDag.dag_id == dag.dag_id, HubJob.job_id == cfg["job_id"], not_deleted(HubJob)))
+        HubJobDag.dag_id == dag.dag_id, HubJob.job_id == cfg["job_id"], not_deleted(HubJob)).with_for_update())
     table = cfg["target"]["ods_table"]
     if (not job or job.ingest_type != cfg["ingest_type"] or dag.run_kind != cfg["run_kind"]
             or dag.ods_table != table or cfg["source"]["source_ref"] != job.source_ref):

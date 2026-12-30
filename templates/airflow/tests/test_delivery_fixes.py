@@ -31,7 +31,7 @@ def seed_day(storage, spec, config, *, missing=None):
         if hour == missing:
             continue
         part = f"20261229{hour:02d}"
-        request = {"config": {"template_name": "cdc_binlog_load"}, "target": target,
+        request = {"schema_receipt_sha256": digest(part), "config": {"template_name": "cdc_binlog_load"}, "target": target,
                    "interval": {"partition_key": part}}
         base = digest(request)
         storage.immutable("runs/" + base + "/request.json", request)
@@ -144,6 +144,8 @@ def test_daily_remote_warehouse_uses_day_end_source_and_daily_target_partition(m
     snapshot = SimpleNamespace(version=1, history=[], source={"evolved_version": 1,
         "primary_keys": ["id"], "table_comment": ""})
     monkeypatch.setattr("starhub_runtime.remote.source_lock", lambda *args: nullcontext())
+    snapshot.source["columns_json"] = columns
+    monkeypatch.setattr("starhub_runtime.remote.converged_schema", lambda row, key: row)
     monkeypatch.setattr("starhub_runtime.remote.capture", lambda *args: snapshot)
     monkeypatch.setattr("starhub_runtime.remote.desired_columns", lambda *args: columns)
     target = SimpleNamespace(verify=lambda *args: columns, reconcile=lambda *args, **kwargs: columns)
@@ -162,7 +164,13 @@ def test_daily_remote_warehouse_uses_day_end_source_and_daily_target_partition(m
     publication, quality = runner.cdc_ods(config)
     assert calls[0] == ("source", "2026122923")
     assert calls[1][2] == "`__partition_key`='20261229'" and "VERSION AS OF 24" in calls[1][1]
-    assert publication["committed"] and quality["checks_passed"]
+    assert publication["committed"] and quality["checks_passed"] and publication["schema_version"] == 1
+    newer = SimpleNamespace(version=2, history=[], source={**snapshot.source, "evolved_version": 2})
+    snapshots = iter([snapshot, newer])
+    monkeypatch.setattr("starhub_runtime.remote.capture", lambda *args: next(snapshots))
+    with pytest.raises(RuntimeFailure, match="latest schema changed"):
+        runner.cdc_ods(config)
+    assert sum(call[0] == "commit" for call in calls) == 1
 
 
 @pytest.mark.parametrize("frequency,start,end", [
