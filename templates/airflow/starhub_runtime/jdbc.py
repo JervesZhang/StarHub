@@ -73,6 +73,7 @@ def parquet_batches(config, interval, binding):
     if not jpype.isJVMStarted():
         jpype.startJVM()
     props = jpype.JClass("java.util.Properties")()
+    props.setProperty("sslMode", "VERIFY_IDENTITY")
     props.setProperty("user", connection.login)
     props.setProperty("password", connection.password)
     props.setProperty("useCursorFetch", "true")
@@ -103,6 +104,8 @@ def parquet_batches(config, interval, binding):
             buf = io.BytesIO()
             pq.write_table(pa.Table.from_pylist(rows, schema=schema), buf)
             yield buf.getvalue()
+            if len(rows) < 20000:
+                break
     finally:
         conn.close()
 
