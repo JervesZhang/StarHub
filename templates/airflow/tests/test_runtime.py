@@ -303,3 +303,25 @@ def test_closed_partition_cannot_be_replaced(mutation):
     with pytest.raises(RuntimeFailure):
         run(c, values)
     assert not values[2].tokens
+
+
+@pytest.mark.parametrize("empty", [True, False])
+def test_jdbc_landing_roundtrip_and_repair(empty):
+    c = configs()[3]
+    spec, storage, jobs, kms = clients(c)
+    spec["landings"]["landing"]["producers"].append("starhub-jdbc")
+    runner = RemoteRunner(spec=spec, storage=storage, jobs=jobs, kms=kms, spark=None, secret=None, metadata_connection=None)
+    runner.request = {"base": "test", "interval": interval_for(c, context())}
+    runner.guard = lambda: None
+    etag = storage.call("put_object", Bucket=storage.bucket, Key="stage", Body=b"data")["ETag"]
+    runner._stage_jdbc = lambda _: [] if empty else [{"key": "stage", "etag": etag}]
+    frozen = runner.jdbc_landing(c)
+    assert frozen["marker"]["file_count"] == (0 if empty else 1)
+    assert frozen["marker"]["total_bytes"] == (0 if empty else 4)
+    if not empty:
+        assert runner.frozen_bytes(frozen["files"][0]) == b"data"
+    runner._stage_jdbc = lambda _: pytest.fail("unexpected re-extract")
+    assert runner.jdbc_landing(c) == frozen
+    runner.request["base"] = "another"
+    with pytest.raises(RuntimeFailure, match="another execution"):
+        runner.jdbc_landing(c)

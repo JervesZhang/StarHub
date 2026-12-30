@@ -138,17 +138,19 @@ def verify_job(jobs, binding):
         raise RuntimeFailure("pinned remote task missing")
 
 
-def freeze_inputs(config, interval, spec, storage, base):
-    key = f"runs/{base}/inputs.json"
+def freeze_inputs(config, interval, spec, storage, base, *, jdbc_ready=False):
+    # The request precedes JDBC extraction. Keep its binding immutable and freeze
+    # the actual Landing data under a separate execution key inside the Job.
+    key = f"runs/{base}/" + ("jdbc-inputs.json" if jdbc_ready else "inputs.json")
     existing, _ = storage.get(key)
     if existing is not None:
         if existing.get("config_sha256") != digest(config) or existing.get("interval") != interval:
             raise RuntimeFailure("frozen input identity mismatch")
         return existing
     # Warehouse jobs read immutable Delta versions, captured by the remote runner under the target lease.
-    # JDBC reads are materialized to Delta before publication; retries reuse the same execution binding.
+    # The remote runner closes JDBC Landing before requesting jdbc_ready.
     result = {"config_sha256": digest(config), "interval": interval, "files": [], "marker": None}
-    if config["ingest_type"] == "jdbc" or (config["ingest_type"] == "cdc" and config["run_kind"] == "ods_load"):
+    if (config["ingest_type"] == "jdbc" and not jdbc_ready) or (config["ingest_type"] == "cdc" and config["run_kind"] == "ods_load"):
         storage.immutable(key, result)
         return result
     source = config["source"]

@@ -129,3 +129,8 @@ inspect 为只读外部查询；repair/release 默认只输出本地 review plan
 Manager 和运行包单测覆盖模拟外部组件；真实 Airflow DagBag 验证五类 DAG、序列化/反序列化、调度、公共 Provider 端点和零解析网络请求。真实 Spark 校验 CDC 投影、生命周期和六种数仓 SQL。Apache Spark 用同类型内存关系替换 Databricks 专有 read_files 输入，不能证明真实 UC/Delta/MySQL 写入成功。GitHub workflow 已加入这些门禁，但本地通过不等于 workflow 已在远端执行。
 
 第三轮两项整改后，运行包 156 项、bundle 及真实 Airflow 重跑通过；真实 Airflow 14 个 DAG 变体、1,458 次月末边界检查及 14 DAG 独立进程插件反序列化通过，网络请求为 0。Manager 668 项、前端 23 项、类型检查/生产构建及 Spark 沿用未改模块的已有记录。完整结果与命令见 [最新整改交付](../../star-hub-manager/docs/starhub_dag_round3_fixes.md)。该验证不代表已在 MWAA 安装插件或执行真实数据提交。
+
+
+### JDBC Landing prerequisites
+
+Allowlist `starhub-jdbc` in the bound Landing producers. Grant the Databricks runtime conditional creation and read/list on its JDBC prefix only, plus isolated execution staging. Keep stage and ownership evidence through the recovery window. Verify Spark Parquet staging, IAM and empty partitions on real compute before enabling. Files must fit the runtime size/count limits.
