@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import threading
 from typing import Any
-from urllib.parse import quote
+from urllib.parse import quote, urlsplit
 
 import httpx
 
@@ -52,17 +52,15 @@ def close_client() -> None:
 def _raise_for_status(resp: httpx.Response, action: str) -> None:
     if resp.is_success:
         return
-    body = resp.text[:800]
-    raise ConnectError(
-        f"{action} failed HTTP {resp.status_code}: {body}",
-        status_code=resp.status_code,
-        body=body,
-    )
+    # 上游响应可包含配置值，禁止传入异常、审计或 HTTP 响应。
+    raise ConnectError(f"{action} failed HTTP {resp.status_code}", status_code=resp.status_code)
 
 
 def _request(method: str, url: str, action: str, **kwargs: Any) -> httpx.Response:
     from urllib.parse import unquote
     base = get_settings().kafka_connect_url.rstrip("/")
+    endpoint = urlsplit(base)
+    base = f"{endpoint.scheme}://{endpoint.netloc.rsplit('@', 1)[-1]}"
     with component_call("kafka_connect", method, url, instance=base) as event:
         parts = url.split("/")
         detail = {"cluster": base, "operation": action}
@@ -79,10 +77,10 @@ def _request_audited(method: str, url: str, action: str, event: dict, **kwargs: 
     missing_ok = kwargs.pop("_missing_ok", False)
     try:
         resp = _client().request(method, url, **kwargs)
-    except httpx.TimeoutException as exc:
-        raise ConnectError(f"{action} timed out: {exc}", status_code=504) from exc
-    except httpx.HTTPError as exc:
-        raise ConnectError(f"{action} failed: {exc}", status_code=502) from exc
+    except httpx.TimeoutException:
+        raise ConnectError(f"{action} timed out", status_code=504) from None
+    except httpx.HTTPError:
+        raise ConnectError(f"{action} transport failed", status_code=502) from None
     event["status_code"] = str(resp.status_code)
     event["external_request_id"] = resp.headers.get("x-request-id")
     if not (missing_ok and resp.status_code == 404):
@@ -94,8 +92,8 @@ def list_connectors() -> list[str]:
     resp = _request("GET", "/connectors", "list connectors")
     try:
         data = resp.json()
-    except Exception as exc:
-        raise ConnectError(f"list connectors invalid JSON: {exc}", status_code=502) from exc
+    except Exception:
+        raise ConnectError("list connectors invalid JSON", status_code=502) from None
     return [str(x) for x in data] if isinstance(data, list) else []
 
 
@@ -106,8 +104,8 @@ def _mapping(value: Any) -> dict[str, Any]:
 def _json_object(resp: httpx.Response, action: str) -> dict[str, Any]:
     try:
         data = resp.json()
-    except Exception as exc:
-        raise ConnectError(f"{action} invalid JSON: {exc}", status_code=502) from exc
+    except Exception:
+        raise ConnectError(f"{action} invalid JSON", status_code=502) from None
     if not isinstance(data, dict):
         raise ConnectError(f"{action} unexpected payload", status_code=502)
     return dict(data)

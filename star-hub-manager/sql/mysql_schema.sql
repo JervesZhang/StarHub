@@ -108,7 +108,7 @@ CREATE TABLE IF NOT EXISTS cdc_connector (
     instance_name   VARCHAR(64)  NOT NULL COMMENT '源实例名称',
     schema_name     VARCHAR(128) NULL COMMENT 'schema_sink 全局复用，库级为空',
     desired_state   VARCHAR(32)  NOT NULL DEFAULT 'RUNNING' COMMENT 'RUNNING|PAUSED|STOPPED',
-    config_json     JSON         NOT NULL COMMENT 'secret 键 Fernet 密文 enc:v1:',
+    config_json     JSON         NOT NULL COMMENT '实例密码引用 ${db_password}，其他 secret 使用 Fernet 密文 enc:v1:',
     created_at      DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间 UTC',
     updated_at      DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT '更新时间 UTC',
     deleted_at      DATETIME     NULL COMMENT '软删除 UTC；NULL=有效',

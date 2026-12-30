@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import threading
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any
 
@@ -10,6 +10,8 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.config import get_settings
+from app.crypto import encrypt_secret
+from app.redact import redact_config, safe_tasks, safe_status_error, TRACE_SUMMARY
 from app.models import (
     CdcConnector,
     CdcConnectorStatus,
@@ -26,7 +28,7 @@ class CachedInstance:
     db_host: str
     db_port: int
     db_user: str
-    db_password: str
+    db_password: str = field(repr=False)  # 缓存仅存密文
     created_by: str
     updated_by: str
     created_at: datetime | None
@@ -104,7 +106,7 @@ def _copy_instance(row: CdcInstance) -> CachedInstance:
         db_host=row.db_host,
         db_port=row.db_port,
         db_user=row.db_user,
-        db_password=row.db_password,
+        db_password=encrypt_secret(row.db_password),
         instance_source_server_id=row.instance_source_server_id,
         created_by=getattr(row, "created_by", "") or "",
         updated_by=getattr(row, "updated_by", "") or "",
@@ -147,7 +149,7 @@ def copy_connector(row: CdcConnector) -> CachedConnector:
         instance_name=row.instance_name,
         schema_name=row.schema_name,
         desired_state=row.desired_state,
-        config_json=dict(row.config_json or {}),
+        config_json=redact_config(row.config_json),
         created_at=row.created_at,
         updated_at=row.updated_at,
     )
@@ -158,10 +160,10 @@ def copy_status(row: CdcConnectorStatus) -> CachedStatus:
         connector_name=row.connector_name,
         connector_state=row.connector_state,
         healthy=bool(row.healthy),
-        tasks_json=row.tasks_json,
+        tasks_json=safe_tasks(row.tasks_json),
         worker_id=row.worker_id,
-        error_trace=row.error_trace,
-        http_error=row.http_error,
+        error_trace=TRACE_SUMMARY if row.error_trace else None,
+        http_error=safe_status_error(row.http_error),
         checked_at=row.checked_at,
     )
 

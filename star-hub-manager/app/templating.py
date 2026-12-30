@@ -2,6 +2,7 @@ from re import Match, compile as re_compile
 from typing import Any
 
 from app.queries import get_by_business_key
+from app.redact import DB_PASSWORD_REF
 
 _PLACEHOLDER = re_compile(r"\$\{([A-Za-z0-9_]+)\}")
 
@@ -84,10 +85,25 @@ def collect_placeholders(node: Any) -> set[str]:
     return found
 
 
+def validate_connector_fields(role: str, config: dict[str, Any]) -> None:
+    """Connect REST 只接收扁平配置，Source 密码统一由实例提供。"""
+    if any(isinstance(value, (dict, list)) for value in config.values()):
+        raise ValueError("connector config must be flat; objects and arrays are not supported")
+    is_source = role in {"source", "source_init", "source_instance"}
+    if is_source and config.get("database.password") != DB_PASSWORD_REF:
+        raise ValueError("database.password must be ${db_password}")
+    for key, value in config.items():
+        if isinstance(value, str) and DB_PASSWORD_REF in value and (
+            not is_source or key != "database.password"
+        ):
+            raise ValueError("db_password must be the complete Source database.password value")
+
+
 def validate_role_placeholders(role: str, config: dict[str, Any]) -> None:
     allowed = ROLE_PLACEHOLDERS.get(role)
     if allowed is None:
         return
+    validate_connector_fields(role, config)
     unknown = sorted(collect_placeholders(config) - allowed)
     if unknown:
         raise ValueError(f"unknown template placeholders: {unknown}")
@@ -95,7 +111,9 @@ def validate_role_placeholders(role: str, config: dict[str, Any]) -> None:
 
 def render_role(db, role: str, mapping: dict[str, str]) -> dict[str, Any]:
     safe = {k: "" if v is None else str(v) for k, v in mapping.items()}
-    return _walk(get_template_config(db, role), safe)
+    template = get_template_config(db, role)
+    validate_role_placeholders(role, template)
+    return _walk(template, safe)
 
 
 def _walk(node: Any, mapping: dict[str, str]) -> Any:
