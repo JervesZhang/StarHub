@@ -116,6 +116,9 @@ const YMD_RE = /^\d{4}-\d{2}-\d{2}$/
 export const MAX_HOUR_SPAN = 168
 /** 接入数据量曲线最长可选自然日（含起止当天）。 */
 export const MAX_VOLUME_DAY_SPAN = 31
+export const MAX_DAILY_SPAN_DAYS = 31
+export const MAX_WEEKLY_SPAN_WEEKS = 12
+export const MAX_MONTHLY_SPAN_MONTHS = 12
 
 export function addDaysYmd(ymd: string, days: number): string {
   if (!YMD_RE.test(ymd)) return ymd
@@ -192,6 +195,41 @@ export function hourRangeError(range: HourRangeFilter): string | null {
   const spanH = (hourKeyUtcMs(to_hour) - hourKeyUtcMs(from_hour)) / 3600_000 + 1
   if (spanH > MAX_HOUR_SPAN) return `时间范围不能超过 ${MAX_HOUR_SPAN} 小时`
   return null
+}
+
+function monthSpan(fromDate: string, toDate: string): number {
+  const [fy, fm] = fromDate.split('-').map(Number)
+  const [ty, tm] = toDate.split('-').map(Number)
+  return ((ty || 0) - (fy || 0)) * 12 + ((tm || 1) - (fm || 1)) + 1
+}
+
+/** 加载记录：小时 168h、日 31 天、周 12 周、月 12 个月。 */
+export function loadRangeError(range: HourRangeFilter, frequency?: string): string | null {
+  if (!range.fromDate || !range.toDate) return null
+  if (!YMD_RE.test(range.fromDate) || !YMD_RE.test(range.toDate)) return '日期格式无效'
+  if (range.fromDate > range.toDate) return '开始日期必须早于或等于结束日期'
+  const freq = frequency || 'hourly'
+  if (freq === 'daily') {
+    if (ymdDayCount(range.fromDate, range.toDate) > MAX_DAILY_SPAN_DAYS) {
+      return `时间范围不能超过 ${MAX_DAILY_SPAN_DAYS} 天`
+    }
+    return null
+  }
+  if (freq === 'weekly') {
+    const maxDays = MAX_WEEKLY_SPAN_WEEKS * 7
+    if (ymdDayCount(range.fromDate, range.toDate) > maxDays) {
+      return `时间范围不能超过 ${MAX_WEEKLY_SPAN_WEEKS} 周`
+    }
+    return null
+  }
+  if (freq === 'monthly') {
+    if (monthSpan(range.fromDate, range.toDate) > MAX_MONTHLY_SPAN_MONTHS) {
+      return `时间范围不能超过 ${MAX_MONTHLY_SPAN_MONTHS} 个月`
+    }
+    return null
+  }
+  if (!range.fromHour || !range.toHour) return '请选择完整的开始和结束时间'
+  return hourRangeError(range)
 }
 
 /** 墙钟区间校验：同属一个分区时区，可直接比较字符串。 */

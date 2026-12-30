@@ -162,7 +162,7 @@ function onConnectorChanged(updated: Connector) {
     <a-button
       v-if="conn.role !== 'schema_sink' && conn.schema_name"
       v-resource="'button.connector.task_detail'"
-      @click="router.push(`/tasks/${conn.instance_name}.${conn.schema_name}`)"
+      @click="router.push(`/jobs/${encodeURIComponent(`${conn.instance_name}.${conn.schema_name}`)}`)"
       >打开接入详情</a-button
     >
 

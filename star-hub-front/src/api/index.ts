@@ -53,32 +53,31 @@ import type {
   WarehouseTablesResp,
   Job,
   JobListResp,
-  JdbcInstance,
   JdbcSource,
   S3Source,
   WarehouseCatalog,
   WarehouseSchemaListResp,
-  ParsePathResult,
-  ParquetSchemaResult,
   JdbcDescribeResult,
   DoneObservationResp,
   DagRunListResp,
   DagRunDetail,
   HubDag,
   HubDagListResp,
-  ClassifyTask,
-  ClassifyTaskListResp,
   SqlEngineConfig,
   ConsoleSummary,
   WarehouseJobTable,
   JobOdsTarget,
   JobSchedule,
+  ReleaseAccepted,
+  ReleaseTask,
+  AuditPage,
+  DagPublication,
+  UnifiedAuditRow,
 } from '@/api/types'
 import type {
   AlertQuery,
   ApprovalQuery,
   AuditQuery,
-  ClassifyQuery,
   ConnectorQuery,
   DoneQuery,
   JobQuery,
@@ -92,7 +91,6 @@ export type {
   AlertQuery,
   ApprovalQuery,
   AuditQuery,
-  ClassifyQuery,
   ConnectorQuery,
   DoneQuery,
   JobQuery,
@@ -191,6 +189,7 @@ export async function patchTaskTables(
   add: string[],
   remove: string[],
   odsTables: DwdTableCreateBody[] = [],
+  skipInitTables: string[] = [],
 ): Promise<{
   tables?: string[]
   source?: string
@@ -203,6 +202,7 @@ export async function patchTaskTables(
   const { data } = await http.patch(`/api/v1/instances/${seg(inst)}/schemas/${seg(schema)}/tables`, {
     add,
     remove,
+    skip_init_tables: skipInitTables,
     ods_tables: odsTables,
   }, {
     timeout: 120000,
@@ -233,8 +233,9 @@ export async function cancelOnboardTask(
   return withOperatorDisplay(data)
 }
 
-export async function disableTask(inst: string, schema: string): Promise<void> {
-  await http.delete(`/api/v1/instances/${seg(inst)}/schemas/${seg(schema)}`)
+export async function disableTask(inst: string, schema: string): Promise<ReleaseAccepted> {
+  const { data } = await http.delete<ReleaseAccepted>(`/api/v1/instances/${seg(inst)}/schemas/${seg(schema)}`)
+  return data
 }
 
 export async function enableTask(
@@ -643,13 +644,14 @@ export async function collectBinlogOffsets(): Promise<{ collected: number }> {
 }
 
 export async function getLoadRecords(params: {
+  ingest_type?: string
+  job_id?: string
   instance?: string
   schema?: string
   table?: string
   layer?: string
-  biz_hour_key?: string
-  from_hour?: string
-  to_hour?: string
+  from_partition?: string
+  to_partition?: string
   status?: string
   limit?: number
   offset?: number
@@ -670,17 +672,21 @@ export async function getLoadSummary(params?: {
 export async function getIngestVolume(params: {
   from_hour: string
   to_hour: string
+  ingest_type?: string
   instance?: string
   schema?: string
   table?: string
+  job_id?: string
 }): Promise<IngestVolume> {
   const { data } = await http.get<IngestVolume>('/api/v1/status/ingest-volume', {
     params: {
       from_hour: params.from_hour,
       to_hour: params.to_hour,
+      ingest_type: params.ingest_type || undefined,
       instance: params.instance || undefined,
-      schema: params.instance && params.schema ? params.schema : undefined,
-      table: params.instance && params.schema && params.table ? params.table : undefined,
+      schema: params.schema || undefined,
+      table: params.table || undefined,
+      job_id: params.job_id || undefined,
     },
   })
   return data
@@ -691,19 +697,6 @@ export async function getDwdStats(params?: {
   schema?: string
 }): Promise<DwdStats> {
   const { data } = await http.get<DwdStats>('/api/v1/status/dwd-stats', { params })
-  return data
-}
-
-export async function deleteLoadRecord(
-  inst: string,
-  schema: string,
-  table: string,
-  layer: string,
-  bizHourKey: string,
-): Promise<{ deleted: string }> {
-  const { data } = await http.delete<{ deleted: string }>(
-    `/api/v1/status/load-records/${seg(inst)}/${seg(schema)}/${seg(table)}/${seg(layer)}/${seg(bizHourKey)}`,
-  )
   return data
 }
 
@@ -1047,6 +1040,10 @@ export async function getJobs(query?: JobQuery): Promise<Job[]> {
       ingest_type: query?.ingest_type || undefined,
       source_ref: query?.source_ref || undefined,
       run_status: query?.run_status || undefined,
+      release_status: query?.release_status,
+      airflow_ready: query?.airflow_ready,
+      actual_enabled: query?.actual_enabled,
+      has_release_error: query?.has_release_error,
       missing_done: query?.missing_done || undefined,
       limit: query?.limit,
       offset: query?.offset,
@@ -1070,28 +1067,24 @@ export async function updateJob(jobId: string, body: Record<string, unknown>): P
   return data
 }
 
-export async function disableJob(jobId: string): Promise<void> {
-  await http.post(`/api/v1/jobs/${seg(jobId)}/disable`)
+export async function disableJob(jobId: string): Promise<ReleaseAccepted> {
+  const { data } = await http.post<ReleaseAccepted>(`/api/v1/jobs/${seg(jobId)}/disable`)
+  return data
 }
 
 export async function enableJob(
   jobId: string,
-  body?: { tables?: string[]; source_connector_mode?: string; ods_targets?: unknown },
-): Promise<Job> {
-  const { data } = await http.post<Job>(`/api/v1/jobs/${seg(jobId)}/enable`, body ?? {})
+  body?: { tables?: string[]; skip_init_tables?: string[]; source_connector_mode?: string; ods_targets?: unknown },
+): Promise<ReleaseAccepted> {
+  const { data } = await http.post<ReleaseAccepted>(`/api/v1/jobs/${seg(jobId)}/enable`, body ?? {})
   return data
 }
 
 export async function patchJobTables(
   jobId: string,
-  body: { add?: string[]; remove?: string[]; ods_tables?: unknown[] },
+  body: { add?: string[]; remove?: string[]; skip_init_tables?: string[]; ods_tables?: unknown[] },
 ): Promise<unknown> {
   const { data } = await http.patch(`/api/v1/jobs/${seg(jobId)}/tables`, body, { timeout: 120000 })
-  return data
-}
-
-export async function snapshotJob(jobId: string, tables: string[]): Promise<unknown> {
-  const { data } = await http.post(`/api/v1/jobs/${seg(jobId)}/snapshot`, { tables })
   return data
 }
 
@@ -1108,11 +1101,6 @@ export async function cancelJobOnboardTask(jobId: string, taskId: number): Promi
   return withOperatorDisplay(data)
 }
 
-export async function extractJob(jobId: string, partitionKey: string): Promise<unknown> {
-  const { data } = await http.post(`/api/v1/jobs/${seg(jobId)}/extract`, { partition_key: partitionKey })
-  return data
-}
-
 export async function updateJobOdsTarget(jobId: string, body: Partial<JobOdsTarget>): Promise<Job> {
   const { data } = await http.put<Job>(`/api/v1/jobs/${seg(jobId)}/ods-target`, body)
   return data
@@ -1120,9 +1108,24 @@ export async function updateJobOdsTarget(jobId: string, body: Partial<JobOdsTarg
 
 export async function updateJobSchedule(
   jobId: string,
-  body: { run_at?: string; retries_by_kind?: JobSchedule['retries_by_kind'] },
-): Promise<Job> {
-  const { data } = await http.put<Job>(`/api/v1/jobs/${seg(jobId)}/schedule`, body)
+  body: { run_at?: string; month_day_mode?: JobSchedule['month_day_mode']; retries_by_kind?: JobSchedule['retries_by_kind'] },
+): Promise<ReleaseAccepted> {
+  const { data } = await http.put<ReleaseAccepted>(`/api/v1/jobs/${seg(jobId)}/schedule`, body)
+  return data
+}
+
+export async function getJobReleaseTasks(jobId: string): Promise<AuditPage<ReleaseTask>> {
+  const { data } = await http.get<AuditPage<ReleaseTask>>(`/api/v1/jobs/${seg(jobId)}/release-tasks`)
+  return data
+}
+
+export async function getDagPublications(dagId: string, offset = 0): Promise<AuditPage<DagPublication>> {
+  const { data } = await http.get<AuditPage<DagPublication>>(`/api/v1/dags/${seg(dagId)}/publish-history`, { params: { limit: 20, offset } })
+  return data
+}
+
+export async function getUnifiedAudit(kind: 'api' | 'component-calls', params: Record<string, unknown>): Promise<AuditPage<UnifiedAuditRow>> {
+  const { data } = await http.get<AuditPage<UnifiedAuditRow>>(`/api/v1/audit/${kind}`, { params })
   return data
 }
 
@@ -1138,41 +1141,15 @@ export async function getJobSchemaHistory(jobId: string): Promise<unknown> {
 
 // ── JDBC / S3 sources ─────────────────────────────────────────────────────────
 
-export async function getJdbcInstances(): Promise<JdbcInstance[]> {
-  const { data } = await http.get<JdbcInstance[] | { items?: JdbcInstance[] }>('/api/v1/jdbc-instances')
-  return asItems(data)
-}
-
-export async function createJdbcInstance(body: {
-  name: string
-  engine: string
-  host: string
-  port: number
-}): Promise<JdbcInstance> {
-  const { data } = await http.post<JdbcInstance>('/api/v1/jdbc-instances', body)
-  return data
-}
-
-export async function updateJdbcInstance(
-  name: string,
-  body: { engine?: string; host?: string; port?: number },
-): Promise<JdbcInstance> {
-  const { data } = await http.put<JdbcInstance>(`/api/v1/jdbc-instances/${seg(name)}`, body)
-  return data
-}
-
-export async function deleteJdbcInstance(name: string): Promise<void> {
-  await http.delete(`/api/v1/jdbc-instances/${seg(name)}`)
-}
-
 export async function getJdbcSources(): Promise<JdbcSource[]> {
   const { data } = await http.get<JdbcSource[] | { items?: JdbcSource[] }>('/api/v1/jdbc-sources')
   return asItems(data)
 }
 
 export async function createJdbcSource(body: {
-  name: string
-  instance: string
+  region: string
+  host: string
+  port: number
   database: string
   user: string
   password: string
@@ -1182,40 +1159,40 @@ export async function createJdbcSource(body: {
 }
 
 export async function updateJdbcSource(
-  name: string,
-  body: { instance?: string; database?: string; user?: string; password?: string },
+  region: string,
+  body: { host?: string; port?: number; database?: string; user?: string; password?: string },
 ): Promise<JdbcSource> {
-  const { data } = await http.put<JdbcSource>(`/api/v1/jdbc-sources/${seg(name)}`, body)
+  const { data } = await http.put<JdbcSource>(`/api/v1/jdbc-sources/${seg(region)}`, body)
   return data
 }
 
-export async function deleteJdbcSource(name: string): Promise<void> {
-  await http.delete(`/api/v1/jdbc-sources/${seg(name)}`)
+export async function deleteJdbcSource(region: string): Promise<void> {
+  await http.delete(`/api/v1/jdbc-sources/${seg(region)}`)
 }
 
-export async function probeJdbcSource(name: string): Promise<unknown> {
-  const { data } = await http.post(`/api/v1/jdbc-sources/${seg(name)}/probe`)
+export async function probeJdbcSource(region: string): Promise<unknown> {
+  const { data } = await http.post(`/api/v1/jdbc-sources/${seg(region)}/probe`)
   return data
 }
 
 export async function describeJdbcSource(
-  name: string,
+  region: string,
   body: Record<string, unknown>,
 ): Promise<JdbcDescribeResult> {
-  const { data } = await http.post<JdbcDescribeResult>(`/api/v1/jdbc-sources/${seg(name)}/describe`, body, {
+  const { data } = await http.post<JdbcDescribeResult>(`/api/v1/jdbc-sources/${seg(region)}/describe`, body, {
     timeout: 120000,
   })
   return data
 }
 
-export async function validateJdbcSource(name: string, body: Record<string, unknown>): Promise<unknown> {
-  const { data } = await http.post(`/api/v1/jdbc-sources/${seg(name)}/validate`, body, { timeout: 120000 })
+export async function validateJdbcSource(region: string, body: Record<string, unknown>): Promise<unknown> {
+  const { data } = await http.post(`/api/v1/jdbc-sources/${seg(region)}/validate`, body, { timeout: 120000 })
   return data
 }
 
-export async function getJdbcSourceTables(name: string, schema?: string): Promise<string[]> {
+export async function getJdbcSourceTables(region: string, schema?: string): Promise<string[]> {
   const { data } = await http.get<string[] | { items?: { table_name?: string; name?: string }[] | string[] }>(
-    `/api/v1/jdbc-sources/${seg(name)}/tables`,
+    `/api/v1/jdbc-sources/${seg(region)}/tables`,
     { params: { schema: schema || undefined } },
   )
   if (Array.isArray(data)) return data.map((x) => (typeof x === 'string' ? x : String(x)))
@@ -1244,20 +1221,6 @@ export async function deleteS3Source(name: string): Promise<void> {
 
 export async function probeS3Source(name: string): Promise<unknown> {
   const { data } = await http.post(`/api/v1/s3-sources/${seg(name)}/probe`)
-  return data
-}
-
-export async function parseS3Path(name: string, path: string): Promise<ParsePathResult> {
-  const { data } = await http.post<ParsePathResult>(`/api/v1/s3-sources/${seg(name)}/parse-path`, { path })
-  return data
-}
-
-export async function parseParquetSchema(name: string, path: string): Promise<ParquetSchemaResult> {
-  const { data } = await http.post<ParquetSchemaResult>(
-    `/api/v1/s3-sources/${seg(name)}/parquet-schema`,
-    { path },
-    { timeout: 120000 },
-  )
   return data
 }
 
@@ -1335,27 +1298,7 @@ export async function getRunDetail(dagId: string, runId: string): Promise<DagRun
   return data
 }
 
-// ── Classify / SQL engine ─────────────────────────────────────────────────────
-
-export async function getClassifyTasks(query?: ClassifyQuery): Promise<ClassifyTask[]> {
-  const { data } = await http.get<ClassifyTask[] | ClassifyTaskListResp>('/api/v1/classify/tasks', { params: query })
-  return asItems(data)
-}
-
-export async function getClassifyTask(taskId: string): Promise<ClassifyTask> {
-  const { data } = await http.get<ClassifyTask>(`/api/v1/classify/tasks/${seg(taskId)}`)
-  return data
-}
-
-export async function saveClassifyTask(taskId: string, body: Record<string, unknown>): Promise<ClassifyTask> {
-  const { data } = await http.put<ClassifyTask>(`/api/v1/classify/tasks/${seg(taskId)}`, body)
-  return data
-}
-
-export async function submitClassifyTask(taskId: string, body?: Record<string, unknown>): Promise<ClassifyTask> {
-  const { data } = await http.post<ClassifyTask>(`/api/v1/classify/tasks/${seg(taskId)}/submit`, body ?? {})
-  return data
-}
+// ── SQL engine ────────────────────────────────────────────────────────────────
 
 export async function getSqlEngine(): Promise<SqlEngineConfig> {
   const { data } = await http.get<SqlEngineConfig>('/api/v1/sql-engine')

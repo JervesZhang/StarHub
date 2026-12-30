@@ -893,6 +893,10 @@ class SharedSourceCompensationTest(unittest.TestCase):
             patch.object(catalog, "render_role", return_value={}),
             patch.object(catalog, "ensure_business_topics", return_value={"errors": []}),
             patch.object(catalog, "topic_settings_from_config", return_value=(1, 3)),
+            patch(
+                "app.services.s3_sources.resolve_unique_source",
+                return_value=SimpleNamespace(bucket="bucket", region="cn-test"),
+            ),
             patch.object(
                 catalog, "sync_instance_source",
                 return_value=(shared.name, False), side_effect=topic_error,

@@ -1,10 +1,11 @@
 <script setup lang="ts">
 import { computed, reactive, ref, watch } from 'vue'
-import { useRouter } from 'vue-router'
 import { message } from 'ant-design-vue'
 import AppOverlay from '@/components/AppOverlay.vue'
 import ColumnMappingTable from '@/components/ColumnMappingTable.vue'
 import PathPreview from '@/components/PathPreview.vue'
+import ScheduleRunAtPicker from '@/components/ScheduleRunAtPicker.vue'
+import MonthDayPicker from '@/components/MonthDayPicker.vue'
 import {
   createJob,
   describeJdbcSource,
@@ -14,24 +15,22 @@ import {
   getMysqlDatabases,
   getS3Sources,
   getWarehouseCatalog,
-  getWarehouseSchemaList,
-  parseParquetSchema,
-  parseS3Path,
   validateJdbcSource,
 } from '@/api/index'
 import type {
   IngestType,
   JobExtractColumn,
-  JobRegisteredColumn,
+  JdbcSource,
   LoadMode,
   MysqlLatestItem,
-  S3Source,
   ScheduleFrequency,
+  MonthDayMode,
   SourceConnectorMode,
 } from '@/api/types'
 import { useAppStore } from '@/stores/app'
 import { useOptionsCacheStore } from '@/stores/optionsCache'
 import { handleApiError } from '@/utils/error'
+import { monthlySchedule } from '@/utils/schedule'
 import { tablePagination } from '@/utils/pagination'
 import { filterSelectOption } from '@/utils/select'
 import {
@@ -40,23 +39,20 @@ import {
   needsPartitionLive,
   needsTrackColumns,
   newOdsRowCfg,
+  skipInitTables,
   ODS_ONBOARD_MODE_OPTIONS,
   parseIdentList,
   pkColumnsOf,
   type OdsRowCfg,
 } from '@/utils/odsOnboard'
 import {
-  apiOdsTable,
   cdcBinlogTable,
   defaultPartitionLive,
-  detectFrequencyFromPath,
+  defaultRunAt,
   injectWindowSql,
   jdbcOdsTable,
-  jdbcPathPreview,
   jobRunKinds,
   OUT_NAME_RE,
-  partitionKeyFmt,
-  stripPartitionFromPath,
   windowBounds,
 } from '@/utils/jobs'
 
@@ -71,25 +67,21 @@ const emit = defineEmits<{
   created: [jobId: string]
 }>()
 
-const router = useRouter()
 const app = useAppStore()
 const cache = useOptionsCacheStore()
 
 const ingestType = ref<IngestType>('cdc')
 const creating = ref(false)
-const classifyDeferred = ref(false)
-const createLake = ref(true)
-const s3Sources = ref<S3Source[]>([])
-const jdbcSources = ref<{ name: string; instance: string; user: string; host?: string }[]>([])
+const s3Ready = ref(false)
+const jdbcSources = ref<JdbcSource[]>([])
 const catalog = ref('')
 const binlogSchema = ref('')
-const warehouseSchemas = ref<string[]>([])
+const odsSchema = ref('')
 
 const cdc = reactive({
   inst: '',
   schema: '',
   sourceMode: 'schema' as SourceConnectorMode,
-  s3: '',
   hand: '',
   runAt: '05',
 })
@@ -98,29 +90,13 @@ const sourceTables = ref<MysqlLatestItem[]>([])
 const tableQ = ref('')
 const sourceLoading = ref(false)
 const sourceError = ref('')
-const odsCfg = reactive<Record<string, OdsRowCfg>>({})
+const odsCfg = reactive<Record<string, OdsRowCfg>>(Object.create(null))
 const dbOptions = ref<{ value: string; label: string }[]>([])
-
-const s3Form = reactive({
-  source: '',
-  path: '',
-  parsed: false,
-  sourceType: '',
-  loadMode: '' as string,
-  frequency: 'daily' as ScheduleFrequency,
-  runAt: '01:00',
-  schemaName: '',
-  table: '',
-  pk: '',
-  live: 90,
-  dims: {} as Record<string, string>,
-})
-const s3Schema = ref<JobRegisteredColumn[]>([])
 
 const jdbcStep = ref(1)
 const jdbc = reactive({
   mode: 'form' as 'form' | 'sql',
-  source: '',
+  region: '',
   schema: '',
   table: '',
   where: '',
@@ -129,70 +105,46 @@ const jdbc = reactive({
   incrCol: '',
   validated: false,
   parsed: false,
-  s3: '',
   frequency: 'hourly' as ScheduleFrequency,
   runAt: '05',
-  schemaName: '',
+  weekday: '1',
+  monthDay: 1,
+  monthDayMode: 'day' as MonthDayMode,
+  clock: '01:00',
   pk: '',
   live: 720,
 })
 const jdbcCols = ref<JobExtractColumn[]>([])
 const jdbcTables = ref<string[]>([])
 
-const apiForm = reactive({
-  source: '',
-  path: '',
-  parsed: false,
-  sourceType: '',
-  collectMethod: '',
-  sourceName: '',
-  module: '',
-  table: '',
-  loadMode: '' as string,
-  frequency: 'daily' as ScheduleFrequency,
-  runAt: '01:00',
-  schemaName: '',
-  pk: '',
-  live: 90,
-})
-const apiSchema = ref<JobRegisteredColumn[]>([])
-
 const enableMode = computed(() => !!props.enableJobId || (!!props.enableInst && !!props.enableSchema))
-const localS3 = computed(() => s3Sources.value.filter((s) => s.scope !== 'cross_region'))
-const crossS3 = computed(() => s3Sources.value.filter((s) => s.scope === 'cross_region'))
-const s3Options = computed(() =>
-  (createLake.value ? localS3.value : crossS3.value).map((s) => ({
-    value: s.name,
-    label: `${s.name} · ${s.region} · ${s.bucket}`,
-  })),
-)
-const defaultLanding = computed(
-  () => localS3.value.find((s) => s.is_default_landing)?.name || localS3.value[0]?.name || '',
+const currentRegion = computed(() => app.region || app.currentRegion)
+const remoteJdbcSources = computed(() =>
+  jdbcSources.value.filter((s) => s.region && s.region !== currentRegion.value),
 )
 const retries = reactive<Record<string, { retries: number; retry_delay_sec: number }>>({})
 
 function resetRetries(type: IngestType) {
   for (const k of Object.keys(retries)) delete retries[k]
-  for (const kind of jobRunKinds({ ingest_type: type, create_lake: createLake.value })) {
+  for (const kind of jobRunKinds({ ingest_type: type })) {
     retries[kind] = { retries: 2, retry_delay_sec: 60 }
   }
 }
 
 async function loadMeta() {
   try {
-    const [s3, jdbcList, cat, schemas] = await Promise.allSettled([
+    const [s3, jdbcList, cat] = await Promise.allSettled([
       getS3Sources(),
       getJdbcSources(),
       getWarehouseCatalog(),
-      getWarehouseSchemaList(),
     ])
-    if (s3.status === 'fulfilled') s3Sources.value = s3.value
+    s3Ready.value = s3.status === 'fulfilled' && s3.value.length > 0
     if (jdbcList.status === 'fulfilled') jdbcSources.value = jdbcList.value
     if (cat.status === 'fulfilled') {
       catalog.value = cat.value.catalog || ''
-      binlogSchema.value = cat.value.binlog_schema || cat.value.schema || ''
+      binlogSchema.value = cat.value.cdc_binlog_schema || cat.value.binlog_schema || ''
+      odsSchema.value = cat.value.ods_schema || cat.value.schema || ''
     }
-    if (schemas.status === 'fulfilled') warehouseSchemas.value = schemas.value
   } catch (e) {
     handleApiError(e, '加载接入选项失败')
   }
@@ -204,39 +156,50 @@ watch(
   async (open) => {
     if (!open) return
     ingestType.value = 'cdc'
-    createLake.value = true
-    classifyDeferred.value = false
     jdbcStep.value = 1
     await loadMeta()
     resetRetries('cdc')
     cdc.inst = props.enableInst || app.instances[0]?.name || ''
     cdc.schema = props.enableSchema || ''
-    cdc.s3 = defaultLanding.value
-    s3Form.source = defaultLanding.value
-    jdbc.s3 = defaultLanding.value
-    apiForm.source = defaultLanding.value
-    s3Form.schemaName = warehouseSchemas.value[0] || ''
-    jdbc.schemaName = warehouseSchemas.value[0] || ''
-    apiForm.schemaName = warehouseSchemas.value[0] || ''
+    jdbc.region = ''
+    jdbc.schema = ''
+    jdbc.table = ''
     if (cdc.inst) await loadCdcDbs()
+    if (enableMode.value) await loadCdcTables()
   },
 )
 
 watch(ingestType, (t) => {
   resetRetries(t)
 })
-watch(createLake, () => {
-  resetRetries(ingestType.value)
-  const next = defaultLanding.value
-  if (ingestType.value === 'cdc') cdc.s3 = next
-  if (ingestType.value === 's3') s3Form.source = next
-  if (ingestType.value === 'jdbc') jdbc.s3 = next
-  if (ingestType.value === 'api') apiForm.source = next
-})
+
+watch(
+  () => jdbc.frequency,
+  (freq) => {
+    jdbc.runAt = defaultRunAt(freq)
+    jdbc.weekday = '1'
+    jdbc.monthDay = 1
+    jdbc.monthDayMode = 'day'
+    jdbc.clock = freq === 'hourly' ? '00:05' : '01:00'
+    jdbc.live = defaultPartitionLive(freq)
+  },
+)
+
+function syncJdbcRunAt() {
+  if (jdbc.frequency === 'hourly') return
+  if (jdbc.frequency === 'weekly') jdbc.runAt = `${jdbc.weekday} ${jdbc.clock}`
+  else if (jdbc.frequency === 'monthly') jdbc.runAt = monthlySchedule(jdbc.monthDay, jdbc.clock, jdbc.monthDayMode).run_at
+  else jdbc.runAt = jdbc.clock
+}
+
+function resetTableSelection() {
+  selectedTables.value = []
+  for (const name of Object.keys(odsCfg)) delete odsCfg[name]
+}
 
 async function loadCdcDbs() {
   cdc.schema = enableMode.value ? cdc.schema : ''
-  selectedTables.value = []
+  resetTableSelection()
   sourceTables.value = []
   if (!cdc.inst) return
   try {
@@ -251,7 +214,7 @@ async function loadCdcDbs() {
 }
 
 async function loadCdcTables() {
-  selectedTables.value = []
+  resetTableSelection()
   sourceError.value = ''
   if (!cdc.inst || !cdc.schema) {
     sourceTables.value = []
@@ -275,7 +238,7 @@ function sourceCommentOf(name: string) {
 
 function bindCreateOds(name: string): OdsRowCfg {
   if (!odsCfg[name]) {
-    odsCfg[name] = newOdsRowCfg(warehouseSchemas.value[0] || '', 'di', pkColumnsOf(name, sourceTables.value).join(','))
+    odsCfg[name] = newOdsRowCfg(odsSchema.value, 'di', pkColumnsOf(name, sourceTables.value).join(','))
   }
   return odsCfg[name]
 }
@@ -326,12 +289,12 @@ function applyHandCreate() {
 }
 
 watch(() => cdc.schema, () => {
-  if (props.open && ingestType.value === 'cdc') void loadCdcTables()
+  if (props.open && !enableMode.value && ingestType.value === 'cdc') void loadCdcTables()
 })
 watch(
-  () => [jdbc.source, jdbc.schema, jdbc.table, jdbc.mode] as const,
+  () => [jdbc.region, jdbc.schema, jdbc.table, jdbc.mode] as const,
   () => {
-    if (props.open && ingestType.value === 'jdbc' && jdbc.mode === 'form' && jdbc.source && jdbc.schema && jdbc.table) {
+    if (props.open && ingestType.value === 'jdbc' && jdbc.mode === 'form' && jdbc.region && jdbc.schema && jdbc.table) {
       void describeJdbcForm()
     }
   },
@@ -345,109 +308,25 @@ const filteredSource = computed(() => {
 function toggleTable(name: string, checked: boolean) {
   if (checked) {
     if (!selectedTables.value.includes(name)) selectedTables.value.push(name)
-    if (!odsCfg[name]) odsCfg[name] = newOdsRowCfg(warehouseSchemas.value[0] || '', 'di', pkColumnsOf(name, sourceTables.value).join(','))
+    bindCreateOds(name)
   } else {
     selectedTables.value = selectedTables.value.filter((n) => n !== name)
+    if (odsCfg[name]) odsCfg[name].fullInit = true
   }
 }
 
-async function parseS3() {
-  if (!s3Form.source || !s3Form.path) {
-    message.warning('请选择 S3 源并填写接入路径')
-    return
-  }
-  try {
-    const res = await parseS3Path(s3Form.source, s3Form.path)
-    s3Form.parsed = true
-    s3Form.sourceType = String(res.source_type || res.ingest_type || '')
-    s3Form.loadMode = String(res.load_mode || '')
-    s3Form.frequency = (res.suggested_frequency as ScheduleFrequency) || detectFrequencyFromPath(s3Form.path) || s3Form.frequency
-    s3Form.live = defaultPartitionLive(s3Form.frequency)
-    s3Form.dims = {
-      instance: String(res.instance || ''),
-      schema: String(res.schema || ''),
-      topic: String(res.topic || ''),
-      table: String(res.table || ''),
-      collect_method: String(res.collect_method || ''),
-      source_name: String(res.source_name || ''),
-      module: String(res.module || ''),
-      source_type: String(res.source_type || ''),
-    }
-    s3Form.table = odsNameForS3()
-    try {
-      const schema = await parseParquetSchema(s3Form.source, stripPartitionFromPath(s3Form.path))
-      s3Schema.value = schema.columns ?? []
-    } catch (e) {
-      handleApiError(e, '解析 Schema 失败')
-    }
-  } catch (e) {
-    s3Form.parsed = false
-    handleApiError(e, '解析路径失败')
-  }
-}
-
-function odsNameForS3(): string {
-  const freq = s3Form.frequency
-  if (s3Form.sourceType === 'cdc') {
-    const topic = s3Form.dims.topic || ''
-    const table = topic.split('.').pop() || s3Form.dims.table || ''
-    return `ods_cdc_${s3Form.dims.schema}__${table}_${s3Form.dims.instance}_hi`
-  }
-  if (s3Form.sourceType === 'jdbc') {
-    return jdbcOdsTable(s3Form.dims.schema || '', s3Form.dims.table || '', s3Form.dims.instance || '', s3Form.loadMode, freq)
-  }
-  return apiOdsTable(s3Form.sourceType, s3Form.dims.source_name || '', s3Form.dims.table || '', s3Form.dims.module || '', s3Form.loadMode, freq)
-}
-
-watch(() => s3Form.frequency, () => {
-  if (s3Form.parsed) s3Form.table = odsNameForS3()
-})
-
-async function parseApiPath() {
-  if (!apiForm.source || !apiForm.path) {
-    message.warning('请选择 S3 源并填写接入路径')
-    return
-  }
-  try {
-    const res = await parseS3Path(apiForm.source, apiForm.path)
-    apiForm.parsed = true
-    apiForm.sourceType = String(res.source_type || '')
-    apiForm.collectMethod = String(res.collect_method || '')
-    apiForm.sourceName = String(res.source_name || '')
-    apiForm.module = String(res.module || '')
-    apiForm.table = String(res.table || '')
-    apiForm.loadMode = String(res.load_mode || '')
-    apiForm.frequency = (res.suggested_frequency as ScheduleFrequency) || detectFrequencyFromPath(apiForm.path) || apiForm.frequency
-    apiForm.live = defaultPartitionLive(apiForm.frequency)
-  } catch (e) {
-    apiForm.parsed = false
-    handleApiError(e, '解析路径失败')
-  }
-}
-
-async function parseApiSchema() {
-  try {
-    const schema = await parseParquetSchema(apiForm.source, stripPartitionFromPath(apiForm.path))
-    apiSchema.value = schema.columns ?? []
-  } catch (e) {
-    handleApiError(e, '解析 Schema 失败')
-  }
-}
-
-const apiOdsName = computed(() =>
-  apiForm.parsed
-    ? apiOdsTable(apiForm.sourceType, apiForm.sourceName, apiForm.table, apiForm.module, apiForm.loadMode, apiForm.frequency)
-    : '',
-)
-
-async function loadJdbcTables() {
+async function onJdbcRegionChange() {
   jdbc.table = ''
   jdbcTables.value = []
-  if (!jdbc.source || !jdbc.schema) return
+  jdbc.parsed = false
+  jdbc.validated = false
+  const src = remoteJdbcSources.value.find((s) => s.region === jdbc.region)
+  jdbc.schema = src?.database || ''
+  if (!jdbc.region) return
   try {
-    jdbcTables.value = await getJdbcSourceTables(jdbc.source, jdbc.schema)
+    jdbcTables.value = await getJdbcSourceTables(jdbc.region, jdbc.schema)
   } catch (e) {
-    handleApiError(e, '加载 JDBC 表失败')
+    handleApiError(e, '加载公共数仓表失败')
   }
 }
 
@@ -468,7 +347,7 @@ function mapJdbcCols(cols: JobExtractColumn[] | undefined): JobExtractColumn[] {
 
 async function describeJdbcForm() {
   try {
-    const res = await describeJdbcSource(jdbc.source, { schema: jdbc.schema, table: jdbc.table, where: jdbc.where || undefined })
+    const res = await describeJdbcSource(jdbc.region, { schema: jdbc.schema, table: jdbc.table, where: jdbc.where || undefined })
     jdbcCols.value = mapJdbcCols(res.columns)
     jdbc.pk = (res.primary_keys || []).join(',')
     const timeCol = jdbcCols.value.find((c) => /time|date/i.test(c.src_type))
@@ -513,11 +392,11 @@ function assertJdbcIncrSql() {
 async function validateJdbc() {
   try {
     if (jdbc.mode === 'form') {
-      if (jdbc.where.trim()) await validateJdbcSource(jdbc.source, { schema: jdbc.schema, table: jdbc.table, where: jdbc.where })
+      if (jdbc.where.trim()) await validateJdbcSource(jdbc.region, { schema: jdbc.schema, table: jdbc.table, where: jdbc.where })
       await describeJdbcForm()
     } else {
       if (!assertJdbcIncrSql()) return
-      await validateJdbcSource(jdbc.source, { sql: jdbc.sql })
+      await validateJdbcSource(jdbc.region, { sql: jdbc.sql })
     }
     jdbc.validated = true
     message.success('语法校验通过')
@@ -535,7 +414,7 @@ async function parseJdbcSqlSchema() {
     }
     if (!assertJdbcIncrSql()) return
     const w = windowBounds('hourly', app.timezone || 'UTC')
-    const res = await describeJdbcSource(jdbc.source, { sql: injectWindowSql(jdbc.sql, w.start, w.end) })
+    const res = await describeJdbcSource(jdbc.region, { sql: injectWindowSql(jdbc.sql, w.start, w.end) })
     jdbcCols.value = mapJdbcCols(res.columns)
     jdbc.parsed = true
     message.success('已解析输出 Schema')
@@ -547,9 +426,13 @@ async function parseJdbcSqlSchema() {
 
 function nextJdbc() {
   if (jdbcStep.value === 1) {
+    if (!jdbc.region || !jdbc.schema) {
+      message.error('请选择源数据中心')
+      return
+    }
     if (jdbc.mode === 'form') {
       if (!jdbc.parsed) {
-        message.error('请先选择 schema 与 table 并读取采集字段')
+        message.error('请先选择 table 并读取采集字段')
         return
       }
       if (jdbc.where.trim() && !jdbc.validated) {
@@ -587,27 +470,28 @@ function nextJdbc() {
   }
 }
 
-const jdbcOdsName = computed(() => {
-  const src = jdbcSources.value.find((s) => s.name === jdbc.source)
-  return jdbcOdsTable(jdbc.schema, jdbc.table || 'query', src?.instance || jdbc.source, jdbc.loadMode, jdbc.frequency)
-})
+const jdbcOdsName = computed(() => jdbcOdsTable(jdbc.schema, jdbc.table || 'query', jdbc.region, jdbc.loadMode, jdbc.frequency))
 
 async function submit() {
+  if (!s3Ready.value) {
+    message.error('本区 S3 未配置，请联系管理员 / 数据治理配置')
+    return
+  }
   creating.value = true
   try {
+    if (ingestType.value === 'jdbc') syncJdbcRunAt()
     let body: Record<string, unknown> = {
       ingest_type: ingestType.value,
-      create_lake: createLake.value,
-      classify_deferred: classifyDeferred.value,
       schedule: {
-        frequency: ingestType.value === 'cdc' ? 'hourly' : ingestType.value === 'jdbc' ? jdbc.frequency : ingestType.value === 's3' ? s3Form.frequency : apiForm.frequency,
-        run_at: ingestType.value === 'cdc' ? cdc.runAt : ingestType.value === 'jdbc' ? jdbc.runAt : ingestType.value === 's3' ? s3Form.runAt : apiForm.runAt,
+        frequency: ingestType.value === 'cdc' ? 'hourly' : jdbc.frequency,
+        run_at: ingestType.value === 'cdc' ? cdc.runAt : jdbc.runAt,
+        ...(ingestType.value !== 'cdc' && jdbc.frequency === 'monthly' ? { month_day_mode: jdbc.monthDayMode } : {}),
         retries_by_kind: retries,
       },
     }
     if (ingestType.value === 'cdc') {
-      if (!cdc.inst || !cdc.schema || !cdc.s3) {
-        message.error('请完整填写 CDC 基础信息并选择 S3 源')
+      if (!cdc.inst || !cdc.schema) {
+        message.error('请完整填写 CDC 基础信息')
         return
       }
       const tables = [...new Set(selectedTables.value)]
@@ -615,60 +499,47 @@ async function submit() {
         message.error('至少选择 1 张表')
         return
       }
+      const skipInit = skipInitTables(tables, odsCfg)
+      const dwdTables = tables
+        .map((n) => {
+          const cfg = odsCfg[n]
+          if (!cfg?.mode) return null
+          return {
+            src_table: n,
+            table_mode: cfg.mode,
+            business_db: odsSchema.value,
+            pk_columns: parseIdentList(cfg.pk),
+            track_columns: needsTrackColumns(cfg.mode) ? parseIdentList(cfg.track) : [],
+            partition_live_number: cfg.live,
+          }
+        })
+        .filter((x): x is NonNullable<typeof x> => !!x)
       body = {
         ...body,
         instance: cdc.inst,
         schema_name: cdc.schema,
         source_connector_mode: cdc.sourceMode,
-        s3_source: cdc.s3,
         tables,
-        dwd_tables: createLake.value
-          ? tables
-              .map((n) => {
-                const cfg = odsCfg[n]
-                if (!cfg?.mode) return null
-                return {
-                  src_table: n,
-                  table_mode: cfg.mode,
-                  business_db: cfg.business_db,
-                  pk_columns: parseIdentList(cfg.pk),
-                  track_columns: needsTrackColumns(cfg.mode) ? parseIdentList(cfg.track) : [],
-                  partition_live_number: cfg.live,
-                }
-              })
-              .filter((x): x is NonNullable<typeof x> => !!x)
-          : undefined,
+        skip_init_tables: skipInit,
+        dwd_tables: dwdTables,
       }
       if (enableMode.value && props.enableJobId) {
         await enableJob(props.enableJobId, {
           tables,
+          skip_init_tables: skipInit,
           source_connector_mode: cdc.sourceMode,
-          ods_targets: body.dwd_tables,
+          ods_targets: dwdTables,
         })
         message.success('已提交启用')
         emit('update:open', false)
         emit('created', props.enableJobId)
         return
       }
-    } else if (ingestType.value === 's3') {
-      if (!s3Form.parsed) {
-        message.error('请先解析接入路径')
-        return
-      }
-      body = {
-        ...body,
-        s3_source: s3Form.source,
-        landing: { path: stripPartitionFromPath(s3Form.path), load_mode: s3Form.loadMode || undefined },
-        registered_schema: s3Schema.value,
-        ods_target: createLake.value
-          ? { catalog: catalog.value, schema: s3Form.schemaName, table: s3Form.table, pk_columns: s3Form.pk, partition_live_number: s3Form.live }
-          : undefined,
-      }
     } else if (ingestType.value === 'jdbc') {
       body = {
         ...body,
-        source_ref: jdbc.source,
-        s3_source: jdbc.s3,
+        source_ref: jdbc.region,
+        source_region: jdbc.region,
         extract: {
           mode: jdbc.mode,
           schema: jdbc.schema,
@@ -682,45 +553,19 @@ async function submit() {
         registered_schema: jdbcCols.value
           .filter((c) => c.selected !== false)
           .map((c) => ({ name: c.out_name, type: c.out_type })),
-        ods_target: createLake.value
-          ? { catalog: catalog.value, schema: jdbc.schemaName, table: jdbcOdsName.value, pk_columns: jdbc.pk, partition_live_number: jdbc.live }
-          : undefined,
-      }
-    } else {
-      if (!apiForm.parsed) {
-        message.error('请先解析接入路径')
-        return
-      }
-      if (!apiSchema.value.filter((c) => c.name.trim()).length) {
-        message.error('API 必须登记至少 1 列 Schema')
-        return
-      }
-      body = {
-        ...body,
-        s3_source: apiForm.source,
-        source_type: apiForm.sourceType,
-        producer: {
-          source_type: apiForm.sourceType,
-          collect_method: apiForm.collectMethod,
-          source_name: apiForm.sourceName,
-          module: apiForm.module,
-          table: apiForm.table,
-          load_mode: apiForm.loadMode,
+        ods_target: {
+          catalog: catalog.value,
+          schema: odsSchema.value,
+          table: jdbcOdsName.value,
+          pk_columns: jdbc.pk,
+          partition_live_number: jdbc.live,
         },
-        landing: { path: stripPartitionFromPath(apiForm.path), load_mode: apiForm.loadMode },
-        registered_schema: apiSchema.value.filter((c) => c.name.trim()),
-        ods_target: createLake.value
-          ? { catalog: catalog.value, schema: apiForm.schemaName, table: apiOdsName.value, pk_columns: apiForm.pk, partition_live_number: apiForm.live }
-          : undefined,
       }
     }
     const job = await createJob(body)
-    message.success(classifyDeferred.value ? '已提交，可稍后在标注任务列表处理' : '已提交，进入分级分类')
+    message.success('已提交，进入接入审批')
     emit('update:open', false)
     emit('created', job.job_id)
-    if (!classifyDeferred.value && job.job_id) {
-      router.push(`/classify/${encodeURIComponent(job.job_id)}`)
-    }
   } catch (e) {
     handleApiError(e, '提交接入失败')
   } finally {
@@ -737,11 +582,10 @@ function close() {
   <AppOverlay :open="open" :title="enableMode ? '启用接入' : '新建接入'" @update:open="(v) => emit('update:open', v)">
     <div style="display: flex; flex-direction: column; gap: 16px">
       <a-radio-group v-if="!enableMode" v-model:value="ingestType" button-style="solid">
-        <a-radio-button value="cdc">CDC</a-radio-button>
-        <a-radio-button value="s3">S3</a-radio-button>
-        <a-radio-button value="jdbc">JDBC</a-radio-button>
-        <a-radio-button value="api">API</a-radio-button>
+        <a-radio-button value="cdc">CDC同步</a-radio-button>
+        <a-radio-button value="jdbc">湖仓同步</a-radio-button>
       </a-radio-group>
+      <p v-if="!s3Ready" class="st-warn">本区 S3 未配置，请联系管理员 / 数据治理配置。</p>
 
       <template v-if="ingestType === 'cdc'">
         <a-alert
@@ -749,7 +593,7 @@ function close() {
           type="warning"
           show-icon
           message="启用等价于重新接入"
-          :description="`库 ${cdc.inst}.${cdc.schema} 已停用。请重新选表并确认 Source 模式：库级模式重建独立 Source，实例模式加入共享 Source；两者都会重建本库 Sink 并触发全量初始化。`"
+          :description="`库 ${cdc.inst}.${cdc.schema} 已停用。请重新选表并确认 Source 模式：库级模式重建独立 Source，实例模式加入共享 Source；两者都会重建本库 Sink，仅对选择「是」的表执行全量初始化。`"
         />
         <a-card title="基础信息" size="small">
           <div class="form-grid">
@@ -766,8 +610,6 @@ function close() {
                 <a-radio-button value="instance">实例共享</a-radio-button>
               </a-radio-group>
             </div>
-            <div class="f"><span>S3 源</span><a-select v-model:value="cdc.s3" :options="s3Options" /></div>
-            <div class="f"><span>不入湖</span><a-checkbox :checked="!createLake" @change="(e: { target: { checked: boolean } }) => (createLake = !e.target.checked)">不入湖</a-checkbox></div>
           </div>
           <a-alert
             type="info"
@@ -778,7 +620,6 @@ function close() {
               ? '与同实例中选择实例模式的库共用一个 binlog reader，降低重复 IO；共享吞吐与反压故障域，适合表量和流量可控的库。'
               : '本库独立消费 binlog，隔离吞吐与反压；适合表多、高流量或需要独立运维的库。'"
           />
-          <p v-if="!s3Sources.length" class="st-warn">暂无 S3 源，请先到数据源页新建。</p>
         </a-card>
         <a-card size="small">
           <template #title>
@@ -786,11 +627,16 @@ function close() {
             <a-tag style="margin-left: 8px">已选 {{ selectedTables.length }} 张</a-tag>
           </template>
           <a-input v-model:value="tableQ" placeholder="表名或描述" allow-clear style="width: 220px; margin-bottom: 8px" />
+          <p class="hint">全量初始化默认「是」。选「否」只同步增量变更，不补历史数据。</p>
           <a-spin :spinning="sourceLoading">
             <a-alert v-if="sourceError" type="warning" :message="sourceError" show-icon style="margin-bottom: 8px" />
-            <a-table :data-source="filteredSource" row-key="table_name" size="small" :pagination="tablePagination()" :scroll="{ y: 320 }" :columns="[{ title: '', key: 'chk', width: 40 }, { title: '表名', dataIndex: 'table_name' }, { title: '表描述', dataIndex: 'table_comment' }]">
+            <a-table :data-source="filteredSource" row-key="table_name" size="small" :pagination="tablePagination()" :scroll="{ y: 320 }" :columns="[{ title: '', key: 'chk', width: 40 }, { title: '表名', dataIndex: 'table_name' }, { title: '表描述', dataIndex: 'table_comment' }, { title: '全量初始化', key: 'fullInit', width: 120 }]">
               <template #bodyCell="{ column, record }">
                 <a-checkbox v-if="column.key === 'chk'" :checked="selectedTables.includes(record.table_name)" @change="(e: { target: { checked: boolean } }) => toggleTable(record.table_name, e.target.checked)" />
+                <template v-else-if="column.key === 'fullInit'">
+                  <a-switch v-if="selectedTables.includes(record.table_name)" v-model:checked="bindCreateOds(record.table_name).fullInit" checked-children="是" un-checked-children="否" />
+                  <span v-else class="st-muted">—</span>
+                </template>
               </template>
               <template #emptyText>
                 <span v-if="cdc.schema" class="st-muted">{{
@@ -807,24 +653,24 @@ function close() {
             </div>
           </div>
         </a-card>
-        <a-card v-if="createLake" size="small">
+        <a-card size="small">
           <template #title>
             已选配置
             <a-tag style="margin-left: 8px">{{ selectedTables.length }} 张</a-tag>
           </template>
-          <p>catalog {{ catalog || '—' }} · ODS（binlog）schema {{ binlogSchema || '—' }}</p>
+          <p>catalog {{ catalog || '—' }} · ODS（binlog）schema {{ binlogSchema || '—' }} · ODS schema {{ odsSchema || '—' }}</p>
           <a-table
             :data-source="selectedTables.map((name) => ({ name }))"
             row-key="name"
             size="small"
             :pagination="tablePagination()"
-            :scroll="{ x: 1180 }"
+            :scroll="{ x: 1220 }"
             :columns="[
               { title: '表', dataIndex: 'name', width: 140 },
               { title: '表描述', key: 'comment', width: 120 },
+              { title: '全量初始化', key: 'fullInit', width: 110 },
               { title: 'ODS（binlog）', key: 'binlog', width: 220 },
               { title: '模式', key: 'mode', width: 110 },
-              { title: 'business_db', key: 'db', width: 150 },
               { title: 'partition_live_number', key: 'live', width: 160 },
               { title: 'pk_columns', key: 'pk', width: 140 },
               { title: 'track_columns', key: 'tr', width: 150 },
@@ -834,12 +680,10 @@ function close() {
             <template #bodyCell="{ column, record }">
               <template v-if="column.dataIndex === 'name'"><span class="mono">{{ record.name }}</span></template>
               <template v-else-if="column.key === 'comment'"><span class="t2">{{ sourceCommentOf(record.name) }}</span></template>
+              <a-switch v-else-if="column.key === 'fullInit'" v-model:checked="bindCreateOds(record.name).fullInit" checked-children="是" un-checked-children="否" />
               <template v-else-if="column.key === 'binlog'"><span class="mono">{{ cdcBinlogTable(cdc.schema, record.name, cdc.inst) }}</span></template>
               <template v-else-if="column.key === 'mode'">
                 <a-select :value="bindCreateOds(record.name).mode" :options="[...ODS_ONBOARD_MODE_OPTIONS]" style="width: 88px" @change="(m) => applyOdsMode(bindCreateOds(record.name), (m || '') as never)" />
-              </template>
-              <template v-else-if="column.key === 'db'">
-                <a-select v-model:value="bindCreateOds(record.name).business_db" :disabled="!bindCreateOds(record.name).mode" :options="warehouseSchemas.map((s) => ({ value: s, label: s }))" />
               </template>
               <template v-else-if="column.key === 'live'">
                 <a-input-number v-model:value="bindCreateOds(record.name).live" :min="1" :disabled="!needsPartitionLive(bindCreateOds(record.name).mode)" />
@@ -860,79 +704,13 @@ function close() {
         </a-card>
         <a-card title="调度与重跑" size="small">
           <div class="form-grid">
-            <div class="f"><span>频率</span><a-input value="hourly" disabled /></div>
-            <div class="f"><span>运行时间</span><a-input v-model:value="cdc.runAt" placeholder="每小时第 M 分钟" /></div>
+            <div class="f"><span>调度频率</span><a-input value="hourly" disabled /></div>
+            <div class="f"><span>运行时间</span><ScheduleRunAtPicker v-model="cdc.runAt" hourly /></div>
           </div>
           <div v-for="(cfg, kind) in retries" :key="kind" class="form-grid" style="margin-top: 8px">
             <div class="f"><span>{{ kind }} 重跑次数</span><a-input-number v-model:value="cfg.retries" :min="0" :max="10" /></div>
             <div class="f"><span>间隔（秒）</span><a-input-number v-model:value="cfg.retry_delay_sec" :min="1" /></div>
           </div>
-        </a-card>
-      </template>
-
-      <template v-else-if="ingestType === 's3'">
-        <a-card title="数据源配置" size="small">
-          <div class="form-grid">
-            <div class="f"><span>S3 源</span><a-select v-model:value="s3Form.source" :options="s3Options" /></div>
-            <div class="f span2"><span>接入路径</span><a-input v-model:value="s3Form.path" /></div>
-            <div class="f"><span /><a-button @click="parseS3">解析路径</a-button></div>
-          </div>
-        </a-card>
-        <a-card title="数据集配置" size="small">
-          <p v-if="!s3Form.parsed" class="st-muted">请先解析接入路径</p>
-          <div v-else class="form-grid">
-            <div class="f"><span>源类型</span><a-input :value="s3Form.sourceType" disabled /></div>
-            <div v-if="s3Form.sourceType === 'cdc'" class="f"><span>instance</span><a-input :value="s3Form.dims.instance" disabled /></div>
-            <div v-if="s3Form.sourceType === 'cdc'" class="f"><span>schema</span><a-input :value="s3Form.dims.schema" disabled /></div>
-            <div v-if="s3Form.sourceType === 'cdc'" class="f"><span>topic</span><a-input :value="s3Form.dims.topic" disabled /></div>
-            <div v-if="s3Form.sourceType === 'jdbc'" class="f"><span>instance</span><a-input :value="s3Form.dims.instance" disabled /></div>
-            <div v-if="s3Form.sourceType === 'jdbc'" class="f"><span>schema</span><a-input :value="s3Form.dims.schema" disabled /></div>
-            <div v-if="s3Form.sourceType === 'jdbc'" class="f"><span>table</span><a-input :value="s3Form.dims.table" disabled /></div>
-            <div v-if="s3Form.sourceType === 'api' || s3Form.sourceType === 'crawler'" class="f"><span>source_type</span><a-input :value="s3Form.dims.source_type || s3Form.sourceType" disabled /></div>
-            <div v-if="s3Form.sourceType === 'api' || s3Form.sourceType === 'crawler'" class="f"><span>collect_method</span><a-input :value="s3Form.dims.collect_method" disabled /></div>
-            <div v-if="s3Form.sourceType === 'api' || s3Form.sourceType === 'crawler'" class="f"><span>source_name</span><a-input :value="s3Form.dims.source_name" disabled /></div>
-            <div v-if="s3Form.sourceType === 'api' || s3Form.sourceType === 'crawler'" class="f"><span>module</span><a-input :value="s3Form.dims.module" disabled /></div>
-            <div v-if="s3Form.sourceType === 'api' || s3Form.sourceType === 'crawler'" class="f"><span>table</span><a-input :value="s3Form.dims.table" disabled /></div>
-            <div v-if="s3Form.sourceType !== 'cdc'" class="f"><span>接入方式</span><a-input :value="s3Form.loadMode || '—'" disabled /></div>
-            <div class="f"><span>时区</span><a-input :value="app.timezone" disabled /></div>
-            <div class="f"><span>文件格式</span><a-input value="Parquet" disabled /></div>
-          </div>
-        </a-card>
-        <a-card title="自动填充" size="small">
-          <p v-if="!s3Form.parsed" class="st-muted">请先解析接入路径</p>
-          <div v-else class="form-grid">
-            <div class="f"><span>调度频率</span><a-input :value="s3Form.frequency" disabled /></div>
-            <div class="f"><span>partition_key</span><a-input :value="partitionKeyFmt(s3Form.frequency)" disabled /></div>
-            <div class="f"><span>ODS table</span><a-input :value="s3Form.table" disabled /></div>
-          </div>
-          <a-table v-if="s3Form.parsed" :data-source="s3Schema" row-key="name" size="small" :pagination="false" :columns="[{ title: '字段名', dataIndex: 'name' }, { title: '类型', dataIndex: 'type' }]" />
-        </a-card>
-        <a-card title="调度配置" size="small">
-          <div class="form-grid">
-            <div class="f"><span>任务名</span><a-input :value="s3Form.table" disabled /></div>
-            <div class="f"><span>不入湖</span><a-checkbox :checked="!createLake" @change="(e: { target: { checked: boolean } }) => (createLake = !e.target.checked)">不入湖</a-checkbox></div>
-            <div class="f"><span>调度频率</span>
-              <a-select v-model:value="s3Form.frequency" :options="['hourly','daily','weekly','monthly'].map((v) => ({ value: v, label: v }))" />
-            </div>
-            <div class="f"><span>运行时间</span><a-input v-model:value="s3Form.runAt" /></div>
-            <div class="f"><span>partition_key</span><a-input :value="partitionKeyFmt(s3Form.frequency)" disabled /></div>
-          </div>
-          <div v-for="(cfg, kind) in retries" :key="kind" class="form-grid" style="margin-top: 8px">
-            <div class="f"><span>{{ kind }} 重跑次数</span><a-input-number v-model:value="cfg.retries" :min="0" :max="10" /></div>
-            <div class="f"><span>间隔（秒）</span><a-input-number v-model:value="cfg.retry_delay_sec" :min="1" /></div>
-          </div>
-        </a-card>
-        <a-card v-if="createLake" title="ODS 目标" size="small">
-          <div class="form-grid">
-            <div class="f"><span>catalog</span><a-input :value="catalog" disabled /></div>
-            <div class="f"><span>schema</span><a-select v-model:value="s3Form.schemaName" :options="warehouseSchemas.map((s) => ({ value: s, label: s }))" /></div>
-            <div class="f"><span>table</span><a-input :value="s3Form.table" disabled /></div>
-            <div class="f"><span>pk_columns</span><a-input v-model:value="s3Form.pk" /></div>
-            <div class="f"><span>partition_live_number</span><a-input-number v-model:value="s3Form.live" :min="1" /></div>
-          </div>
-        </a-card>
-        <a-card title="完成约定" size="small">
-          <p>done 文件名只读 done.json。责任分区窗口结束后等待 done；空分区须有 done 且 file_count=0。</p>
         </a-card>
       </template>
 
@@ -946,8 +724,14 @@ function close() {
                 <a-radio-button value="sql">SQL</a-radio-button>
               </a-radio-group>
             </div>
-            <div class="f"><span>JDBC 源</span><a-select v-model:value="jdbc.source" :options="jdbcSources.map((s) => ({ value: s.name, label: `${s.name} · ${s.instance} · ${s.user}@${s.host || ''}` }))" /></div>
-            <div class="f"><span>schema</span><a-input v-model:value="jdbc.schema" @change="loadJdbcTables" /></div>
+            <div class="f"><span>源数据中心</span>
+              <a-select
+                v-model:value="jdbc.region"
+                :options="remoteJdbcSources.map((s) => ({ value: s.region, label: s.region }))"
+                @change="onJdbcRegionChange"
+              />
+            </div>
+            <div class="f"><span>schema</span><a-input :value="jdbc.schema" disabled /></div>
             <div v-if="jdbc.mode === 'form'" class="f"><span>table</span><a-select v-model:value="jdbc.table" :options="jdbcTables.map((t) => ({ value: t, label: t }))" /></div>
             <div class="f"><span>接入方式</span>
               <a-select v-model:value="jdbc.loadMode" :options="[{ value: 'incr', label: 'incr' }, { value: 'full', label: 'full' }]" />
@@ -960,6 +744,7 @@ function close() {
             <div v-else class="f span2"><span>SQL</span><a-textarea v-model:value="jdbc.sql" :rows="4" /></div>
             <div class="f span2"><span>抽取 SQL</span><PathPreview :path="jdbcPreviewSql" /></div>
           </div>
+          <p v-if="!remoteJdbcSources.length" class="st-warn">暂无其它数据中心公共数仓，请联系管理员 / 数据治理配置。</p>
           <a-space style="margin-top: 8px">
             <a-button @click="validateJdbc">语法校验</a-button>
             <a-button v-if="jdbc.mode === 'sql'" @click="parseJdbcSqlSchema">解析输出 Schema</a-button>
@@ -984,31 +769,36 @@ function close() {
         <template v-else>
           <a-card title="数据源配置" size="small">
             <div class="form-grid">
-              <div class="f"><span>S3 源</span><a-select v-model:value="jdbc.s3" :options="s3Options" /></div>
-              <div class="f span2"><span>接入路径</span><PathPreview :path="jdbcPathPreview('', jdbcSources.find((s) => s.name === jdbc.source)?.instance || jdbc.source, jdbc.schema, jdbc.table || 'query', jdbc.loadMode)" /></div>
+              <div class="f"><span>源 region</span><a-input :value="jdbc.region" disabled /></div>
+              <div class="f"><span>schema</span><a-input :value="jdbc.schema" disabled /></div>
+              <div class="f"><span>表</span><a-input :value="jdbc.table || 'query'" disabled /></div>
               <div class="f"><span>接入方式</span><a-input :value="jdbc.loadMode" disabled /></div>
               <div class="f span2"><span>抽取 SQL</span><PathPreview :path="jdbcPreviewSql" /></div>
               <div v-if="jdbc.loadMode === 'incr'" class="f"><span>增量字段</span><a-input :value="jdbc.incrCol" disabled /></div>
-              <div v-if="jdbc.loadMode === 'incr'" class="f span2"><span>注入预览</span><PathPreview :path="jdbcInjectedSql" /></div>
+              <div v-if="jdbc.loadMode === 'incr'" class="f span2"><span>分区抽取样例</span><PathPreview :path="jdbcInjectedSql" /></div>
             </div>
           </a-card>
           <a-card title="调度配置" size="small">
             <div class="form-grid">
-              <div class="f"><span>任务名</span><a-input :value="jdbcOdsName" disabled /></div>
-              <div class="f"><span>不入湖</span><a-checkbox :checked="!createLake" @change="(e: { target: { checked: boolean } }) => (createLake = !e.target.checked)">不入湖</a-checkbox></div>
               <div class="f"><span>调度频率</span><a-select v-model:value="jdbc.frequency" :options="['hourly','daily','weekly','monthly'].map((v) => ({ value: v, label: v }))" /></div>
-              <div class="f"><span>运行时间</span><a-input v-model:value="jdbc.runAt" /></div>
-            <div class="f"><span>partition_key</span><a-input :value="partitionKeyFmt(jdbc.frequency)" disabled /></div>
+              <div v-if="jdbc.frequency === 'weekly'" class="f"><span>星期</span>
+                <a-select v-model:value="jdbc.weekday" :options="[{value:'1',label:'周一'},{value:'2',label:'周二'},{value:'3',label:'周三'},{value:'4',label:'周四'},{value:'5',label:'周五'},{value:'6',label:'周六'},{value:'7',label:'周日'}]" @change="syncJdbcRunAt" />
+              </div>
+              <div v-else-if="jdbc.frequency === 'monthly'" class="f"><span>日期</span>
+                <MonthDayPicker v-model="jdbc.monthDay" v-model:mode="jdbc.monthDayMode" />
+              </div>
+              <div v-if="jdbc.frequency === 'hourly'" class="f"><span>运行时间</span><ScheduleRunAtPicker v-model="jdbc.runAt" hourly /></div>
+              <div v-else class="f"><span>运行时间</span><ScheduleRunAtPicker v-model="jdbc.clock" @change="syncJdbcRunAt" /></div>
             </div>
             <div v-for="(cfg, kind) in retries" :key="kind" class="form-grid" style="margin-top: 8px">
               <div class="f"><span>{{ kind }} 重跑次数</span><a-input-number v-model:value="cfg.retries" :min="0" :max="10" /></div>
               <div class="f"><span>间隔（秒）</span><a-input-number v-model:value="cfg.retry_delay_sec" :min="1" /></div>
             </div>
           </a-card>
-          <a-card v-if="createLake" title="ODS 目标" size="small">
+          <a-card title="ODS 目标" size="small">
             <div class="form-grid">
               <div class="f"><span>catalog</span><a-input :value="catalog" disabled /></div>
-              <div class="f"><span>schema</span><a-select v-model:value="jdbc.schemaName" :options="warehouseSchemas.map((s) => ({ value: s, label: s }))" /></div>
+              <div class="f"><span>schema</span><a-input :value="odsSchema" disabled /></div>
               <div class="f"><span>table</span><a-input :value="jdbcOdsName" disabled /></div>
               <div class="f"><span>pk_columns</span><a-input v-model:value="jdbc.pk" /></div>
               <div class="f"><span>partition_live_number</span><a-input-number v-model:value="jdbc.live" :min="1" /></div>
@@ -1016,68 +806,6 @@ function close() {
           </a-card>
         </template>
       </template>
-
-      <template v-else>
-        <a-card title="数据源配置" size="small">
-          <div class="form-grid">
-            <div class="f"><span>S3 源</span><a-select v-model:value="apiForm.source" :options="s3Options" /></div>
-            <div class="f span2"><span>接入路径</span><a-input v-model:value="apiForm.path" /></div>
-            <div class="f"><span /><a-button @click="parseApiPath">解析路径</a-button></div>
-          </div>
-        </a-card>
-        <a-card title="数据集配置" size="small">
-          <p v-if="!apiForm.parsed" class="st-muted">请先解析接入路径</p>
-          <div v-else class="form-grid">
-            <div class="f"><span>source_type</span><a-input :value="apiForm.sourceType" disabled /></div>
-            <div class="f"><span>collect_method</span><a-input :value="apiForm.collectMethod" disabled /></div>
-            <div class="f"><span>source_name</span><a-input :value="apiForm.sourceName" disabled /></div>
-            <div class="f"><span>module</span><a-input :value="apiForm.module" disabled /></div>
-            <div class="f"><span>table</span><a-input :value="apiForm.table" disabled /></div>
-            <div class="f"><span>接入方式</span><a-input :value="apiForm.loadMode" disabled /></div>
-            <div class="f"><span>文件格式</span><a-input value="Parquet" disabled /></div>
-            <div class="f span2"><span>路径预览</span><PathPreview :path="apiForm.path" /></div>
-          </div>
-        </a-card>
-        <a-card title="调度配置" size="small">
-          <div class="form-grid">
-            <div class="f"><span>任务名</span><a-input :value="apiOdsName" disabled /></div>
-            <div class="f"><span>不入湖</span><a-checkbox :checked="!createLake" @change="(e: { target: { checked: boolean } }) => (createLake = !e.target.checked)">不入湖</a-checkbox></div>
-            <div class="f"><span>调度频率</span><a-select v-model:value="apiForm.frequency" :options="['hourly','daily','weekly','monthly'].map((v) => ({ value: v, label: v }))" /></div>
-            <div class="f"><span>运行时间</span><a-input v-model:value="apiForm.runAt" /></div>
-            <div class="f"><span>partition_key</span><a-input :value="partitionKeyFmt(apiForm.frequency)" disabled /></div>
-          </div>
-          <div v-for="(cfg, kind) in retries" :key="kind" class="form-grid" style="margin-top: 8px">
-            <div class="f"><span>{{ kind }} 重跑次数</span><a-input-number v-model:value="cfg.retries" :min="0" :max="10" /></div>
-            <div class="f"><span>间隔（秒）</span><a-input-number v-model:value="cfg.retry_delay_sec" :min="1" /></div>
-          </div>
-        </a-card>
-        <a-card title="Schema" size="small">
-          <a-button @click="parseApiSchema">解析 Schema</a-button>
-          <a-table :data-source="apiSchema" :row-key="(_r, i) => String(i)" size="small" :pagination="false" :columns="[{ title: '字段名', key: 'name' }, { title: '类型', key: 'type' }, { title: '可空', dataIndex: 'nullable' }, { title: '注释', key: 'comment' }]">
-            <template #bodyCell="{ column, record }">
-              <a-input v-if="column.key === 'name'" v-model:value="record.name" />
-              <a-input v-else-if="column.key === 'type'" v-model:value="record.type" />
-              <a-input v-else-if="column.key === 'comment'" v-model:value="record.comment" />
-            </template>
-          </a-table>
-          <p class="hint">解析失败可手工登记。至少 1 列。</p>
-          <a-button style="margin-top: 8px" @click="apiSchema.push({ name: '', type: 'string', nullable: true, comment: '' })">手工登记列</a-button>
-        </a-card>
-        <a-card v-if="createLake" title="ODS 目标" size="small">
-          <div class="form-grid">
-            <div class="f"><span>catalog</span><a-input :value="catalog" disabled /></div>
-            <div class="f"><span>schema</span><a-select v-model:value="apiForm.schemaName" :options="warehouseSchemas.map((s) => ({ value: s, label: s }))" /></div>
-            <div class="f"><span>table</span><a-input :value="apiOdsName" disabled /></div>
-            <div class="f"><span>pk_columns</span><a-input v-model:value="apiForm.pk" /></div>
-            <div class="f"><span>partition_live_number</span><a-input-number v-model:value="apiForm.live" :min="1" /></div>
-          </div>
-        </a-card>
-        <a-card title="完成约定" size="small">
-          <p>done 文件名只读 done.json。责任分区窗口结束后等待 done；空分区须有 done 且 file_count=0。</p>
-        </a-card>
-      </template>
-
-      <a-checkbox v-model:checked="classifyDeferred">延后标注</a-checkbox>
     </div>
     <template #footer>
       <div style="display: flex; justify-content: flex-end; width: 100%">
@@ -1085,7 +813,7 @@ function close() {
           <a-button @click="close">取消</a-button>
           <a-button v-if="ingestType === 'jdbc' && jdbcStep > 1" @click="jdbcStep -= 1">上一步</a-button>
           <a-button v-if="ingestType === 'jdbc' && jdbcStep < 3" type="primary" @click="nextJdbc">下一步</a-button>
-          <a-button v-else type="primary" :loading="creating" @click="submit">提交</a-button>
+          <a-button v-else type="primary" :loading="creating" :disabled="!s3Ready" @click="submit">提交</a-button>
         </a-space>
       </div>
     </template>

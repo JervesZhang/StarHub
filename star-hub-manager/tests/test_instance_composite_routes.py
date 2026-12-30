@@ -43,7 +43,7 @@ class CompositeInstanceRouteTest(unittest.TestCase):
         create_ods.assert_not_called()
 
     def test_patch_executes_onboarding_and_ods_in_one_backend_request(self):
-        body = TablesPatch(add=["orders"], remove=["legacy"], ods_tables=[ods()])
+        body = TablesPatch(add=["orders"], remove=["legacy"], skip_init_tables=["orders"], ods_tables=[ods()])
         events: list[str] = []
         with (
             patch.object(instances, "_enabled_table_names", return_value={"legacy"}),
@@ -56,7 +56,22 @@ class CompositeInstanceRouteTest(unittest.TestCase):
         self.assertEqual(1, result["ods_created"])
         self.assertEqual([{"src_table": "orders"}], result["ods_tables"])
         preflight.assert_called_once_with(self.db, "mysql_a", "sales", body.ods_tables, {"orders"})
-        patch_tables.assert_called_once_with(self.db, "mysql_a", "sales", ["orders"], ["legacy"])
+        patch_tables.assert_called_once_with(
+            self.db, "mysql_a", "sales", ["orders"], ["legacy"], skip_init_tables=["orders"]
+        )
+
+    def test_skip_init_must_be_a_subset_of_selected_tables(self):
+        for model, fields in (
+            (SchemaCreate, {"schema_name": "sales", "tables": ["orders"]}),
+            (SchemaEnable, {"tables": ["orders"]}),
+            (TablesPatch, {"add": ["orders"], "remove": ["legacy"]}),
+        ):
+            with self.subTest(model=model.__name__):
+                self.assertEqual(model(**fields).skip_init_tables, [])
+                body = model(**fields, skip_init_tables=["orders", "orders"])
+                self.assertEqual(body.skip_init_tables, ["orders"])
+                with self.assertRaisesRegex(ValueError, "skip_init_tables"):
+                    model(**fields, skip_init_tables=["legacy"])
 
     def test_patch_can_create_ods_for_existing_onboarded_table_without_connector_change(self):
         body = TablesPatch(ods_tables=[ods()])
@@ -74,21 +89,14 @@ class CompositeInstanceRouteTest(unittest.TestCase):
     def test_create_and_enable_preflight_before_connector_mutation(self):
         create_body = SchemaCreate(schema_name="sales", tables=["orders"], ods_tables=[ods()])
         enable_body = SchemaEnable(tables=["orders"], ods_tables=[ods()])
-        for method_name, body in (("create_schema", create_body), ("enable_schema", enable_body)):
-            events: list[str] = []
-            catalog_method = getattr(instances.catalog, method_name)
-            with (
-                patch.object(instances, "_preflight_ods_tables", side_effect=lambda *a, **k: events.append("preflight")),
-                patch.object(instances.catalog, method_name, side_effect=lambda *a, **k: events.append("connector") or {"schema": "sales"}),
-                patch.object(instances, "_create_ods_tables", side_effect=lambda *a, **k: events.append("ods") or [{"src_table": "orders"}]),
-            ):
-                if method_name == "create_schema":
-                    result = instances.create_schema("mysql_a", body, self.db, MagicMock())
-                else:
-                    result = instances.enable_schema("mysql_a", "sales", body, self.db, MagicMock())
-            self.assertEqual(["preflight", "connector", "ods"], events)
-            self.assertEqual(1, result["ods_created"])
-            self.assertIsNotNone(catalog_method)
+        with self.assertRaises(HTTPException) as raised:
+            instances.create_schema("mysql_a", create_body, self.db, MagicMock())
+        self.assertEqual(400, raised.exception.status_code)
+        self.assertIn("POST /api/v1/jobs", str(raised.exception.detail))
+        with self.assertRaises(HTTPException) as enable_raised:
+            instances.enable_schema("mysql_a", "sales", enable_body, self.db, MagicMock())
+        self.assertEqual(400, enable_raised.exception.status_code)
+        self.assertIn("POST /api/v1/jobs/{job_id}/enable", str(enable_raised.exception.detail))
 
     def test_batch_dwd_create_preflights_and_creates_all_items_once(self):
         body = DwdTableBatchCreate(tables=[ods("orders"), ods("customers", "cur")])

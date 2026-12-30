@@ -97,6 +97,7 @@ class ManualMetadataContractTest(unittest.TestCase):
             match[1]: match[0]
             for match in _TABLE_PATTERN.finditer(_SCHEMA.read_text(encoding="utf-8"))
         }
+        alter_sql = (Path(__file__).resolve().parents[1] / "sql" / "mysql_alter_starhub_dag_release.sql").read_text(encoding="utf-8")
         count = 0
         for path in sorted(_SCHEMA.parent.glob("mysql_alter*.sql")):
             contents = path.read_text(encoding="utf-8")

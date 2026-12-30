@@ -9,6 +9,7 @@ import httpx
 
 from app.config import get_settings
 from app.exceptions import DatabricksError, DependencyNotConfigured
+from app.services.audit import component_call, sql_summary
 
 LOG = logging.getLogger("star-hub-manager.databricks")
 
@@ -42,8 +43,16 @@ def _host_token(engine: dict[str, Any] | None = None) -> tuple[str, str, str]:
 
 
 def execute_sql(sql: str, engine: dict[str, Any] | None = None) -> list[dict[str, Any]]:
+    with component_call("databricks", "execute_sql", "sql/statements", summary=sql_summary(sql)) as event:
+        return _execute_sql(sql, engine, event)
+
+
+def _execute_sql(sql: str, engine: dict[str, Any] | None, event: dict) -> list[dict[str, Any]]:
     """通过 Databricks SQL Statement API 执行只读 SQL。"""
     host, token, warehouse = _host_token(engine)
+    event["component_instance"] = host
+    event["component_detail_json"].update(workspace=host, warehouse_id=warehouse,
+                                         identity_type="configured_token")
     if not warehouse:
         raise DependencyNotConfigured("Databricks warehouse id is not configured")
     url = f"{host}/api/2.0/sql/statements"
@@ -63,9 +72,12 @@ def execute_sql(sql: str, engine: dict[str, Any] | None = None) -> list[dict[str
         raise DatabricksError("Databricks timeout") from exc
     except httpx.HTTPError as exc:
         raise DatabricksError(f"Databricks unreachable: {exc}") from exc
+    event["status_code"] = str(resp.status_code)
     if resp.status_code >= 400:
         raise DatabricksError(f"Databricks HTTP {resp.status_code}: {resp.text[:500]}")
     payload = resp.json()
+    event["external_request_id"] = payload.get("statement_id")
+    event["component_detail_json"]["statement_id"] = payload.get("statement_id")
     status = ((payload.get("status") or {}).get("state") or "").upper()
     if status not in ("SUCCEEDED", "SUCCESS"):
         raise DatabricksError(f"Databricks statement {status}: {payload.get('status')}")

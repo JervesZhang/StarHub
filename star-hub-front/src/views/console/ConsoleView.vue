@@ -1,179 +1,71 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
-import { useRouter } from 'vue-router'
-import { getAlerts, getConnectors, getConsoleSummary, getInventory, getJobs, getRuns } from '@/api/index'
-import type { Connector, ConsoleSummary, DagRun, Job } from '@/api/types'
-import JobTypeTag from '@/components/JobTypeTag.vue'
-import DoneStatusTag from '@/components/DoneStatusTag.vue'
-import StatusTag from '@/components/StatusTag.vue'
+import { computed, onMounted, ref, watch } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
+import { getConsoleSummary, getLoadSummary } from '@/api/index'
+import type { ConsoleSummary, LoadSummarySchema } from '@/api/types'
+import IngestVolumeCard from '@/components/IngestVolumeCard.vue'
 import { useAppStore } from '@/stores/app'
-import { connectorRun, connectorRunState } from '@/utils/status'
 import { handleApiError } from '@/utils/error'
 import { tablePagination } from '@/utils/pagination'
-import { DONE_ALERT_GRACE_MINUTES } from '@/utils/jobs'
+import { INGEST_TYPE_LABEL } from '@/utils/jobs'
+import { previousHourParts } from '@/utils/time'
 
 const router = useRouter()
+const route = useRoute()
 const app = useAppStore()
 
 const loading = ref(false)
 const summary = ref<ConsoleSummary | null>(null)
 const summaryFailed = ref(false)
-const conns = ref<Connector[]>([])
-const connFailed = ref(false)
-const jobs = ref<Job[]>([])
-const jobsFailed = ref(false)
-const failedRuns = ref<DagRun[]>([])
-const runsFailed = ref(false)
-const inventoryFailed = ref(false)
-const alertsFailed = ref(false)
-const alertCount = ref(0)
+const cdcRows = ref<LoadSummarySchema[]>([])
+const cdcFailed = ref(false)
+const activeTab = ref(route.query.tab === 'cdc' ? 'cdc' : 'volume')
 
-const watchConns = computed(() =>
-  conns.value.filter((c) => {
-    const s = connectorRunState(c)
-    if (c.role === 'source_init' && s === 'STOPPED') return false
-    return s === 'FAILED' || s === 'PAUSED' || s === 'STOPPED'
-  }),
+const jobCounts = computed(() => summary.value?.job_counts || { cdc: 0, jdbc: 0, api: 0 })
+const jobTotal = computed(() => summary.value?.job_total ?? 0)
+const landing = computed(() => summary.value?.landing || { ready: 0, empty: 0, missing: 0, invalid: 0, waiting: 0 })
+const odsLoad = computed(() => summary.value?.ods_load || { success: 0, failed: 0, running: 0, not_run: 0 })
+const dagSummary = computed(() => summary.value?.dag_summary || { success: 0, failed: 0, running: 0, not_run: 0 })
+const failRows = computed(() =>
+  (summary.value?.failures || []).map((f, i) => ({
+    key: `${f.kind || 'fail'}.${f.object || f.job_id || f.connector || i}`,
+    object: f.object || f.job_id || f.connector || '—',
+    reason: f.reason || '—',
+    href: f.job_id
+      ? `/jobs/${encodeURIComponent(f.job_id)}`
+      : f.connector
+        ? `/connectors/${encodeURIComponent(f.connector)}`
+        : undefined,
+  })),
 )
 
-const jobCounts = computed(() => {
-  const counts = summary.value?.job_counts
-  if (counts) return counts
-  const next = { cdc: 0, s3: 0, jdbc: 0, api: 0 }
-  for (const job of jobs.value) {
-    if (job.ingest_type in next) next[job.ingest_type] += 1
-  }
-  return next
-})
-
-const jobTotal = computed(() => summary.value?.job_total ?? jobs.value.length)
-
-function connLabel(c: Connector) {
-  if (c.role === 'schema_sink') return { t1: 'Schema Sink', t2: '全局 · 不阻断闸门' }
-  return { t1: `${c.instance_name}.${c.schema_name || ''}`, t2: c.role }
+function bucketText(row: LoadSummarySchema, prefix: 'binlog' | 'warehouse') {
+  const ok = prefix === 'binlog' ? (row.binlog_ok ?? row.ods_ok ?? 0) : (row.warehouse_ok ?? row.dwd_ok ?? 0)
+  const failed = prefix === 'binlog' ? (row.binlog_failed ?? row.ods_failed ?? 0) : (row.warehouse_failed ?? row.dwd_failed ?? 0)
+  const skipped = prefix === 'binlog' ? (row.binlog_skipped ?? row.ods_skipped ?? 0) : (row.warehouse_skipped ?? row.dwd_skipped ?? 0)
+  const total = prefix === 'binlog' ? (row.binlog_total ?? row.ods_total ?? 0) : (row.warehouse_total ?? row.dwd_total ?? 0)
+  const enabled = prefix === 'binlog' ? row.enabled_tables : (row.warehouse_enabled ?? row.dwd_enabled ?? 0)
+  return { ok, failed, skipped, total, enabled }
 }
-
-function doneAlertDue(): boolean {
-  const now = new Date()
-  return now.getUTCMinutes() >= DONE_ALERT_GRACE_MINUTES
-}
-
-const failRows = computed(() => {
-  const rows: Array<{ key: string; object: string; reason: string; kind: string; href?: string }> = []
-  if (!connFailed.value) {
-    for (const c of watchConns.value) {
-      rows.push({
-        key: `conn.${c.name}`,
-        object: connLabel(c).t1,
-        reason: connectorRunState(c) === 'FAILED' && c.status?.error_trace ? c.status.error_trace : connectorRun(c)[0],
-        kind: 'conn',
-        href: `/connectors/${encodeURIComponent(c.name)}`,
-      })
-    }
-  }
-  if (summary.value?.failures?.length) {
-    for (const f of summary.value.failures) {
-      rows.push({
-        key: `sum.${f.object || f.job_id || f.connector || rows.length}`,
-        object: f.object || f.job_id || f.connector || '—',
-        reason: f.reason || '—',
-        kind: f.kind || 'summary',
-        href: f.job_id ? `/jobs/${encodeURIComponent(f.job_id)}` : undefined,
-      })
-    }
-  } else if (doneAlertDue()) {
-    for (const job of jobs.value) {
-      if (job.last_done_status === 'missing' || job.last_done_status === 'invalid') {
-        rows.push({
-          key: `done.${job.job_id}`,
-          object: job.job_name,
-          reason: job.last_done_status === 'missing' ? '上一分区 done 缺失' : '上一分区 done 异常',
-          kind: 'done',
-          href: `/jobs/${encodeURIComponent(job.job_id)}`,
-        })
-      }
-    }
-  }
-  if (!runsFailed.value) {
-    for (const run of failedRuns.value) {
-      rows.push({
-        key: `run.${run.dag_id}.${run.run_id}`,
-        object: run.task_name || run.dag_id,
-        reason: `DagRun ${run.state}`,
-        kind: 'run',
-        href: `/runs/${encodeURIComponent(run.dag_id)}/${encodeURIComponent(run.run_id)}`,
-      })
-    }
-  }
-  return rows
-})
-
-const partitionRows = computed(() => {
-  const parts = summary.value?.partitions
-  if (Array.isArray(parts) && parts.length) return parts
-  return jobs.value.map((job) => ({
-    job_id: job.job_id,
-    job_name: job.job_name,
-    ingest_type: job.ingest_type,
-    extract: job.overview?.extract_status,
-    done: job.last_done_status,
-    schema_done: job.overview?.schema_done,
-    ods: job.create_lake === false ? '不入湖' : job.overview?.ods_status,
-  }))
-})
 
 async function load() {
   loading.value = true
   summaryFailed.value = false
-  connFailed.value = false
-  jobsFailed.value = false
-  runsFailed.value = false
-  inventoryFailed.value = false
-  alertsFailed.value = false
-  const [inv, connList, sum, runList, jobList, alertList] = await Promise.allSettled([
-    getInventory(),
-    getConnectors(),
-    getConsoleSummary(),
-    getRuns({ state: 'failed', limit: 50 }),
-    getJobs(),
-    getAlerts({ limit: 20 }),
-  ])
-  if (inv.status === 'fulfilled') app.inventory = inv.value
-  else {
-    inventoryFailed.value = true
-    handleApiError(inv.reason, '加载目录失败')
-  }
-  if (connList.status === 'fulfilled') {
-    conns.value = connList.value
-    app.connectors = connList.value
-  } else {
-    connFailed.value = true
-    conns.value = []
-    handleApiError(connList.reason, '加载 Connector 失败')
-  }
-  if (sum.status === 'fulfilled') summary.value = sum.value
-  else {
+  cdcFailed.value = false
+  try {
+    summary.value = await getConsoleSummary()
+  } catch (e) {
     summaryFailed.value = true
     summary.value = null
-    handleApiError(sum.reason, '加载控制台汇总失败')
+    handleApiError(e, '加载控制台汇总失败')
   }
-  if (runList.status === 'fulfilled') failedRuns.value = runList.value.items ?? []
-  else {
-    runsFailed.value = true
-    failedRuns.value = []
-    handleApiError(runList.reason, '加载失败运行失败')
-  }
-  if (jobList.status === 'fulfilled') jobs.value = jobList.value
-  else {
-    jobsFailed.value = true
-    jobs.value = []
-    handleApiError(jobList.reason, '加载接入任务失败')
-  }
-  if (alertList.status === 'fulfilled') alertCount.value = alertList.value.items?.length ?? 0
-  else {
-    alertsFailed.value = true
-    alertCount.value = 0
-    handleApiError(alertList.reason, '加载告警摘要失败')
+  try {
+    const sum = await getLoadSummary()
+    cdcRows.value = sum.by_schema ?? []
+  } catch (e) {
+    cdcFailed.value = true
+    cdcRows.value = []
+    handleApiError(e, '加载上一小时 CDC 任务状态失败')
   }
   loading.value = false
 }
@@ -186,6 +78,20 @@ onMounted(async () => {
   }
   await load()
 })
+
+watch(activeTab, (tab) => {
+  router.replace({ query: { ...route.query, tab } })
+})
+
+function previousHourQuery(): Record<string, string> {
+  const p = previousHourParts(app.timezone || 'UTC')
+  const ymd = `${p.year}-${p.month}-${p.day}`
+  return { fromDate: ymd, fromHour: p.hour, toDate: ymd, toHour: p.hour }
+}
+
+function goRuns(extra: Record<string, string> = {}) {
+  router.push({ path: '/runs', query: { ...previousHourQuery(), ...extra } })
+}
 </script>
 
 <template>
@@ -198,118 +104,120 @@ onMounted(async () => {
       <a-button v-resource="'action.job.create'" type="primary" @click="router.push({ path: '/jobs', query: { create: '1' } })">新建接入</a-button>
     </div>
 
-    <div class="stat-row">
-      <div class="stat-card">
-        <div class="stat-v">{{ summaryFailed && jobsFailed ? '加载失败' : jobTotal }}</div>
-        <div class="stat-l">接入任务数</div>
-        <div class="t2">CDC {{ jobCounts.cdc ?? 0 }} · S3 {{ jobCounts.s3 ?? 0 }} · JDBC {{ jobCounts.jdbc ?? 0 }} · API {{ jobCounts.api ?? 0 }}</div>
-      </div>
-      <div class="stat-card">
-        <div class="stat-v">
-          {{ summaryFailed ? '加载失败' : `${summary?.done_valid ?? 0} / ${summary?.done_expected ?? 0}` }}
+    <div class="stat-row stat-row-2">
+      <div class="stat-card" style="cursor: pointer" @click="router.push('/jobs')">
+        <div class="stat-l">接入任务</div>
+        <div class="stat-v">{{ summaryFailed ? '加载失败' : jobTotal }}</div>
+        <div class="t2" style="margin-top: 8px" @click.stop>
+          <div style="cursor: pointer" @click="router.push({ path: '/jobs', query: { ingest_type: 'cdc' } })">
+            {{ INGEST_TYPE_LABEL.cdc }} {{ jobCounts.cdc ?? 0 }}
+          </div>
+          <div style="cursor: pointer" @click="router.push({ path: '/jobs', query: { ingest_type: 'jdbc' } })">
+            {{ INGEST_TYPE_LABEL.jdbc }} {{ jobCounts.jdbc ?? 0 }}
+          </div>
+          <div style="cursor: pointer" @click="router.push({ path: '/jobs', query: { ingest_type: 'api' } })">
+            {{ INGEST_TYPE_LABEL.api }} {{ jobCounts.api ?? 0 }}
+          </div>
         </div>
-        <div class="stat-l">上一分区业务 done（有效 / 应完成）</div>
       </div>
       <div class="stat-card">
-        <div class="stat-v">{{ summaryFailed ? '加载失败' : (summary?.ods_success ?? 0) }}</div>
-        <div class="stat-l">上一分区 ODS 成功</div>
-      </div>
-      <div class="stat-card">
-        <div class="stat-v" :class="(summary?.failed_dags || failedRuns.length) ? 'st-warn' : 'st-ok'">
-          {{ runsFailed && summaryFailed ? '加载失败' : (summary?.failed_dags ?? failedRuns.length) }}
+        <div style="display: flex; justify-content: space-between; gap: 8px">
+          <div class="stat-l">上一周期统计</div>
+          <div class="t2" style="white-space: nowrap">{{ summary?.previous_window || '—' }}</div>
         </div>
-        <div class="stat-l">失败 DAG</div>
+        <div class="stat-grid" style="margin-top: 8px">
+          <div style="cursor: pointer" @click="router.push('/readiness')">
+            <div class="t2">落地就绪</div>
+            <div>就绪 {{ landing.ready }} · 空分区 {{ landing.empty }} · 缺失 {{ landing.missing }}<span v-if="landing.invalid"> · 异常 {{ landing.invalid }}</span> · 等待中 {{ landing.waiting }}</div>
+          </div>
+          <div style="cursor: pointer" @click="goRuns()">
+            <div class="t2">ODS 加载</div>
+            <div>
+              <span @click.stop="goRuns({ state: 'success' })">成功 {{ odsLoad.success }}</span>
+              ·
+              <span @click.stop="goRuns({ state: 'failed' })">失败 {{ odsLoad.failed }}</span>
+              ·
+              <span @click.stop="goRuns({ state: 'running' })">运行中 {{ odsLoad.running }}</span>
+              · 未运行 {{ odsLoad.not_run }}
+            </div>
+          </div>
+          <div style="cursor: pointer" @click="goRuns()">
+            <div class="t2">DAG 汇总</div>
+            <div>
+              <span @click.stop="goRuns({ state: 'success' })">成功 {{ dagSummary.success }}</span>
+              ·
+              <span @click.stop="goRuns({ state: 'failed' })">失败 {{ dagSummary.failed }}</span>
+              ·
+              <span @click.stop="goRuns({ state: 'running' })">运行中 {{ dagSummary.running }}</span>
+              · 未运行 {{ dagSummary.not_run }}
+            </div>
+          </div>
+        </div>
       </div>
     </div>
 
-    <div class="two">
-      <a-card title="失败与告警" size="small">
-        <p v-if="connFailed || runsFailed || summaryFailed" class="st-warn">部分卡片加载失败</p>
-        <p v-if="alertsFailed" class="st-warn">告警摘要加载失败</p>
-        <p v-else-if="alertCount" class="t2">最近告警 {{ alertCount }} 条</p>
-        <a-table
-          :data-source="failRows"
-          row-key="key"
-          size="small"
-          :pagination="tablePagination()"
-          :columns="[
-            { title: '对象', dataIndex: 'object', width: 180 },
-            { title: '原因', dataIndex: 'reason' },
-            { title: '详情', key: 'ops', width: 60 },
-          ]"
-        >
-          <template #bodyCell="{ column, record }">
-            <template v-if="column.key === 'ops'">
-              <a v-if="record.href" @click="router.push(record.href)">详情</a>
-              <span v-else>—</span>
-            </template>
-          </template>
-          <template #emptyText><span class="st-ok">全部正常</span></template>
-        </a-table>
-      </a-card>
-
-      <a-card title="接入任务" size="small">
-        <p v-if="jobsFailed" class="st-warn">加载失败</p>
-        <a-table
-          v-else
-          :data-source="jobs"
-          row-key="job_id"
-          size="small"
-          :pagination="tablePagination()"
-          :columns="[
-            { title: '任务', key: 'job', width: 180 },
-            { title: '类型', key: 'type', width: 70 },
-            { title: '上一分区落地', key: 'done', width: 120 },
-            { title: 'ODS', key: 'ods', width: 70 },
-            { title: '', key: 'ops', width: 50 },
-          ]"
-        >
-          <template #bodyCell="{ column, record }">
-            <template v-if="column.key === 'job'">
-              <div class="t1">{{ record.job_name }}</div>
-            </template>
-            <template v-else-if="column.key === 'type'"><JobTypeTag :type="record.ingest_type" /></template>
-            <template v-else-if="column.key === 'done'"><DoneStatusTag :status="record.last_done_status" /></template>
-            <template v-else-if="column.key === 'ods'">{{ record.create_lake === false ? '—' : (record.ods_count ?? '—') }}</template>
-            <template v-else-if="column.key === 'ops'">
-              <a @click="router.push(`/jobs/${encodeURIComponent(record.job_id)}`)">详情</a>
-            </template>
-          </template>
-          <template #emptyText><span class="st-muted">暂无接入任务</span></template>
-        </a-table>
-      </a-card>
-    </div>
-
-    <a-card title="上一分区接入汇总" size="small" style="margin-top: 12px">
-      <p v-if="inventoryFailed" class="t2">目录加载失败，汇总仍按任务列表展示。</p>
+    <a-card title="失败与告警" size="small" style="margin-bottom: 12px">
+      <p v-if="summaryFailed" class="st-warn">加载失败</p>
       <a-table
-        :data-source="partitionRows"
-        :row-key="(r: Record<string, unknown>) => String(r.job_id || r.job_name || '')"
+        v-else
+        :data-source="failRows"
+        row-key="key"
         size="small"
         :pagination="tablePagination()"
         :columns="[
-          { title: '任务', key: 'job' },
-          { title: '抽取', key: 'extract', width: 100 },
-          { title: '业务 done', key: 'done', width: 120 },
-          { title: 'Schema done', key: 'schema', width: 120 },
-          { title: 'ODS', key: 'ods', width: 100 },
+          { title: '对象', dataIndex: 'object', width: 180 },
+          { title: '原因', dataIndex: 'reason' },
+          { title: '详情', key: 'ops', width: 60 },
         ]"
       >
         <template #bodyCell="{ column, record }">
-          <template v-if="column.key === 'job'">{{ record.job_name || record.job_id }}</template>
-          <template v-else-if="column.key === 'extract'">
-            <span v-if="record.ingest_type === 'jdbc'"><StatusTag :value="String(record.extract || '未开始')" /></span>
+          <template v-if="column.key === 'ops'">
+            <a v-if="record.href" @click="router.push(record.href)">详情</a>
             <span v-else>—</span>
           </template>
-          <template v-else-if="column.key === 'done'"><DoneStatusTag :status="String(record.done || '')" /></template>
-          <template v-else-if="column.key === 'schema'">
-            <span v-if="record.ingest_type === 'cdc'"><DoneStatusTag :status="String(record.schema_done || '')" /></span>
-            <span v-else>—</span>
-          </template>
-          <template v-else-if="column.key === 'ods'">{{ record.ods || '—' }}</template>
         </template>
-        <template #emptyText><span class="st-muted">无数据</span></template>
+        <template #emptyText><span class="st-ok">全部正常</span></template>
       </a-table>
     </a-card>
+
+    <a-tabs v-model:active-key="activeTab" size="small">
+      <a-tab-pane key="volume" tab="接入数据量">
+        <IngestVolumeCard show-ingest-type />
+      </a-tab-pane>
+      <a-tab-pane key="cdc" tab="上一小时 CDC 任务状态">
+        <p v-if="cdcFailed" class="st-warn">加载失败</p>
+        <a-table
+          v-else
+          :data-source="cdcRows"
+          :row-key="(r: LoadSummarySchema) => `${r.instance}.${r.schema}`"
+          size="small"
+          :pagination="tablePagination()"
+          :columns="[
+            { title: '实例.库', key: 'name' },
+            { title: 'ODS（Binlog）', key: 'binlog' },
+            { title: 'ODS（数仓）', key: 'ods' },
+          ]"
+        >
+          <template #bodyCell="{ column, record }">
+            <template v-if="column.key === 'name'"><span class="mono">{{ record.instance }}.{{ record.schema }}</span></template>
+            <template v-else-if="column.key === 'binlog'">
+              <span>{{ bucketText(record as LoadSummarySchema, 'binlog').ok }} · </span>
+              <span class="st-warn">{{ bucketText(record as LoadSummarySchema, 'binlog').failed }}</span>
+              <span> · </span>
+              <span class="st-info">{{ bucketText(record as LoadSummarySchema, 'binlog').skipped }}</span>
+              <span> · {{ bucketText(record as LoadSummarySchema, 'binlog').total }} · {{ bucketText(record as LoadSummarySchema, 'binlog').enabled }}</span>
+            </template>
+            <template v-else-if="column.key === 'ods'">
+              <span>{{ bucketText(record as LoadSummarySchema, 'warehouse').ok }} · </span>
+              <span class="st-warn">{{ bucketText(record as LoadSummarySchema, 'warehouse').failed }}</span>
+              <span> · </span>
+              <span class="st-info">{{ bucketText(record as LoadSummarySchema, 'warehouse').skipped }}</span>
+              <span> · {{ bucketText(record as LoadSummarySchema, 'warehouse').total }} · {{ bucketText(record as LoadSummarySchema, 'warehouse').enabled }}</span>
+            </template>
+          </template>
+          <template #emptyText><span class="st-muted">无数据</span></template>
+        </a-table>
+      </a-tab-pane>
+    </a-tabs>
   </div>
 </template>

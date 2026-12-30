@@ -220,17 +220,26 @@ def _g(row: Any, key: str) -> Any:
 
 
 def load_record_out(row: CdcLoadRecord | dict[str, Any]) -> dict[str, Any]:
+    layer = _g(row, "layer")
+    partition_key = _g(row, "partition_key") or _g(row, "biz_hour_key")
     return {
+        "ingest_type": _g(row, "ingest_type") or "cdc",
+        "job_id": _g(row, "job_id"),
+        "job_name": _g(row, "job_name"),
+        "object": _g(row, "object"),
         "src_instance": _g(row, "src_instance"),
         "src_schema": _g(row, "src_schema"),
         "src_table": _g(row, "src_table"),
-        "layer": _g(row, "layer"),
-        "biz_hour_key": _g(row, "biz_hour_key"),
+        "layer": layer,
+        "partition_key": partition_key,
+        "biz_hour_key": _g(row, "biz_hour_key") or partition_key,
         "partition_timezone": partition_tz_name(),
         "status": _g(row, "status"),
         "clear_mode": _g(row, "clear_mode"),
         "rows_hint": _g(row, "rows_hint"),
         "message": _g(row, "message"),
+        "dag_id": _g(row, "dag_id"),
+        "run_id": _g(row, "run_id"),
         "loaded_at": dt_iso(_g(row, "loaded_at")),
     }
 

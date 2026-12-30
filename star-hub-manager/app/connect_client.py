@@ -12,6 +12,7 @@ from urllib.parse import quote
 import httpx
 
 from app.config import get_settings
+from app.services.audit import component_call
 
 
 class ConnectError(RuntimeError):
@@ -60,13 +61,32 @@ def _raise_for_status(resp: httpx.Response, action: str) -> None:
 
 
 def _request(method: str, url: str, action: str, **kwargs: Any) -> httpx.Response:
+    from urllib.parse import unquote
+    base = get_settings().kafka_connect_url.rstrip("/")
+    with component_call("kafka_connect", method, url, instance=base) as event:
+        parts = url.split("/")
+        detail = {"cluster": base, "operation": action}
+        if "connectors" in parts and parts.index("connectors") + 1 < len(parts):
+            detail["connector_name"] = unquote(parts[parts.index("connectors") + 1])
+        body = kwargs.get("json")
+        if isinstance(body, dict):
+            event["request_summary_json"] = {"config_fields": sorted(str(k) for k in body)}
+        event["component_detail_json"].update(detail)
+        return _request_audited(method, url, action, event, **kwargs)
+
+
+def _request_audited(method: str, url: str, action: str, event: dict, **kwargs: Any) -> httpx.Response:
+    missing_ok = kwargs.pop("_missing_ok", False)
     try:
         resp = _client().request(method, url, **kwargs)
     except httpx.TimeoutException as exc:
         raise ConnectError(f"{action} timed out: {exc}", status_code=504) from exc
     except httpx.HTTPError as exc:
         raise ConnectError(f"{action} failed: {exc}", status_code=502) from exc
-    _raise_for_status(resp, action)
+    event["status_code"] = str(resp.status_code)
+    event["external_request_id"] = resp.headers.get("x-request-id")
+    if not (missing_ok and resp.status_code == 404):
+        _raise_for_status(resp, action)
     return resp
 
 
@@ -145,15 +165,7 @@ def put_config(name: str, config: dict[str, Any]) -> dict[str, Any]:
 
 def delete_connector(name: str) -> None:
     encoded = quote(name, safe="")
-    try:
-        resp = _client().request("DELETE", f"/connectors/{encoded}")
-    except httpx.TimeoutException as exc:
-        raise ConnectError(f"delete {name} timed out: {exc}", status_code=504) from exc
-    except httpx.HTTPError as exc:
-        raise ConnectError(f"delete {name} failed: {exc}", status_code=502) from exc
-    if resp.status_code == 404:
-        return
-    _raise_for_status(resp, f"delete {name}")
+    _request("DELETE", f"/connectors/{encoded}", f"delete {name}", _missing_ok=True)
 
 
 def pause(name: str) -> None:

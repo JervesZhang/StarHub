@@ -7,8 +7,6 @@ import {
   createTask,
   disableTask,
   enableTask,
-  triggerSnapshot,
-  getInventory,
 } from '@/api/index'
 import type { DwdTableMode, MysqlLatestItem, SourceConnectorMode, Task } from '@/api/types'
 import { useAppStore } from '@/stores/app'
@@ -441,8 +439,8 @@ async function confirmDisable(inst: string, schema: string) {
   )
   if (!ok) return
   try {
-    await disableTask(inst, schema)
-    message.success(`已停用 ${inst}.${schema}`)
+    const accepted = await disableTask(inst, schema)
+    message.success(`停用请求已受理，发布任务 #${accepted.release_task_id}`)
     load()
   } catch (e) {
     handleApiError(e, '无法停用库')
@@ -452,36 +450,6 @@ async function confirmDisable(inst: string, schema: string) {
 // 启用等价于重新接入：直接打开新建接入流程（预填实例与库，须重新选表）。
 function startEnable(inst: string, schema: string) {
   return openCreate(inst, schema)
-}
-
-async function confirmSnapshot(inst: string, schema: string) {
-  let tables: string[] = []
-  try {
-    const inv = await getInventory({ instance: inst })
-    const sch = inv[0]?.schemas.find((s) => s.schema_name === schema)
-    tables = (sch?.tables ?? []).filter((t) => t.enabled).map((t) => t.table_name)
-  } catch (e) {
-    handleApiError(e, '加载接入表失败')
-    return
-  }
-  if (!tables.length) {
-    message.warning('没有已接入表可初始化')
-    return
-  }
-  Modal.confirm({
-    title: '触发全量初始化',
-    content: `将加入接入队列：${tables.join(', ')}。接入队列在增量 connector 已有落盘位点后，删除旧 init connector 与其位点并重建（冷启动快照，全表重刷）；本轮由初始化监测线程判定成功/失败。`,
-    okText: '加入队列',
-    async onOk() {
-      try {
-        await triggerSnapshot(inst, schema, tables)
-        message.success(`已触发全量初始化 ${inst}.${schema}`)
-      } catch (e) {
-        handleApiError(e, '触发初始化失败')
-        throw e
-      }
-    },
-  })
 }
 </script>
 
@@ -574,7 +542,6 @@ async function confirmSnapshot(inst: string, schema: string) {
               <template #overlay>
                 <a-menu>
                   <a-menu-item v-resource="'button.task.detail'" @click="router.push(`/tasks/${record.instance}.${record.schema}`)">详情</a-menu-item>
-                  <a-menu-item v-resource="'button.onboard.snapshot'" @click="confirmSnapshot(record.instance, record.schema)">触发初始化</a-menu-item>
                   <a-menu-item v-resource="'button.onboard.disable'" danger @click="confirmDisable(record.instance, record.schema)">停用库</a-menu-item>
                 </a-menu>
               </template>

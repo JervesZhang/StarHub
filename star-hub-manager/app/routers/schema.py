@@ -143,7 +143,9 @@ def get_warehouse_catalog():
     return {
         "catalog": s.databricks_catalog,
         "schema": s.databricks_ods_schema,
-        "cdc_binlog_schema": s.databricks_ods_schema,
+        "ods_schema": s.databricks_ods_schema,
+        "cdc_binlog_schema": s.databricks_binlog_schema or s.databricks_ods_schema,
+        "binlog_schema": s.databricks_binlog_schema or s.databricks_ods_schema,
     }
 
 
@@ -295,7 +297,7 @@ def get_warehouse_jobs(
                     "enabled": bool(row.enabled),
                 }
             )
-    jobs = db.scalars(select(HubJob).where(not_deleted(HubJob), HubJob.create_lake == 1)).all()
+    jobs = db.scalars(select(HubJob).where(not_deleted(HubJob))).all()
     for job in jobs:
         if job.ingest_type == "cdc":
             continue

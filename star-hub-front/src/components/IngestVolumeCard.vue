@@ -2,11 +2,12 @@
 import { ref, computed, watch, onMounted, onUnmounted } from 'vue'
 import dayjs, { type Dayjs } from 'dayjs'
 import { RangePicker } from 'ant-design-vue/es/date-picker/dayjs'
-import { getIngestVolume } from '@/api/index'
-import type { IngestVolume } from '@/api/types'
+import { getIngestVolume, getJdbcSources, getJobs } from '@/api/index'
+import type { IngestVolume, Job, JdbcSource } from '@/api/types'
 import { useAppStore } from '@/stores/app'
 import { filterSelectOption, toSelectOptions, type SelectOption } from '@/utils/select'
 import { handleApiError, withCatalogLoad } from '@/utils/error'
+import { INGEST_TYPE_LABEL } from '@/utils/jobs'
 import {
   MAX_VOLUME_DAY_SPAN,
   dayRangeError,
@@ -24,8 +25,9 @@ const props = withDefaults(
     showInstance?: boolean
     showSchema?: boolean
     showTable?: boolean
+    showIngestType?: boolean
   }>(),
-  { showInstance: true, showSchema: true, showTable: true },
+  { showInstance: true, showSchema: true, showTable: true, showIngestType: false },
 )
 
 const CHART_H = 320
@@ -40,6 +42,11 @@ const data = ref<IngestVolume | null>(null)
 const inst = ref<string | undefined>()
 const schema = ref<string | undefined>()
 const table = ref<string | undefined>()
+const ingestType = ref<string | undefined>()
+const jobId = ref<string | undefined>()
+const sourceRegion = ref<string | undefined>()
+const jobs = ref<Job[]>([])
+const jdbcSources = ref<JdbcSource[]>([])
 const week0 = defaultWeekHourRange('Asia/Shanghai')
 const dateRange = ref<[string, string]>([week0.fromDate, week0.toDate])
 const picking = ref<Dayjs | null>(null)
@@ -60,13 +67,33 @@ const resolvedTableOptions = computed(() => {
 })
 const schemaSelectable = computed(() => !!inst.value || !!props.lockedInstance)
 const tableSelectable = computed(() => !!filterInst.value && !!filterSchema.value)
+const showCdcObject = computed(() => !props.showIngestType || !ingestType.value || ingestType.value === 'cdc')
+const showJdbcObject = computed(() => props.showIngestType && ingestType.value === 'jdbc')
+const showApiObject = computed(() => props.showIngestType && ingestType.value === 'api')
+const jobOptions = computed(() =>
+  jobs.value
+    .filter((j) => !ingestType.value || j.ingest_type === ingestType.value)
+    .filter((j) => ingestType.value !== 'jdbc' || !sourceRegion.value || (j.source_region || j.source_ref) === sourceRegion.value)
+    .map((j) => ({ value: j.job_id, label: j.job_name })),
+)
+const regionOptions = computed(() => jdbcSources.value.map((s) => ({ value: s.region, label: s.region })))
 
 const scopeHint = computed(() => {
+  if (jobId.value) return jobs.value.find((j) => j.job_id === jobId.value)?.job_name || jobId.value
   if (table.value) return `${filterInst.value}.${filterSchema.value}.${table.value}`
   if (filterInst.value && filterSchema.value) return `${filterInst.value}.${filterSchema.value} 全库`
   if (filterInst.value) return `${filterInst.value} 全实例`
+  if (ingestType.value) return INGEST_TYPE_LABEL[ingestType.value as keyof typeof INGEST_TYPE_LABEL] || ingestType.value
   return '全局'
 })
+
+function onIngestTypeChange() {
+  inst.value = undefined
+  schema.value = undefined
+  table.value = undefined
+  jobId.value = undefined
+  sourceRegion.value = undefined
+}
 
 function onInstChange() {
   schema.value = undefined
@@ -219,9 +246,11 @@ async function load() {
     const next = await getIngestVolume({
       from_hour: keys.from_hour,
       to_hour: keys.to_hour,
-      instance: filterInst.value,
-      schema: filterInst.value ? filterSchema.value : undefined,
-      table: filterInst.value && filterSchema.value ? table.value || undefined : undefined,
+      ingest_type: props.showIngestType ? ingestType.value : undefined,
+      instance: showCdcObject.value ? filterInst.value : undefined,
+      schema: showCdcObject.value && filterInst.value ? filterSchema.value : undefined,
+      table: showCdcObject.value && filterInst.value && filterSchema.value ? table.value || undefined : undefined,
+      job_id: jobId.value || undefined,
     })
     if (gen !== loadGen) return
     data.value = next
@@ -250,6 +279,10 @@ onMounted(async () => {
   if (!props.lockedInstance) {
     await withCatalogLoad(() => app.loadCatalog())
   }
+  if (props.showIngestType) {
+    jobs.value = await getJobs().catch(() => [])
+    jdbcSources.value = await getJdbcSources().catch(() => [])
+  }
   ready = true
   await load()
 })
@@ -259,7 +292,7 @@ onUnmounted(() => {
   resizeObs = null
 })
 
-watch([dateRange, inst, schema, table], () => {
+watch([dateRange, inst, schema, table, ingestType, jobId, sourceRegion], () => {
   if (ready) load()
 })
 </script>
@@ -281,7 +314,21 @@ watch([dateRange, inst, schema, table], () => {
           @calendar-change="onCalendarChange"
         />
       </div>
-      <div v-if="showInstance && !lockedInstance" class="f">
+      <div v-if="showIngestType" class="f">
+        <span>接入任务类型</span>
+        <a-select
+          v-model:value="ingestType"
+          style="width: 140px"
+          allow-clear
+          placeholder="全部"
+          @change="onIngestTypeChange"
+        >
+          <a-select-option value="cdc">CDC同步</a-select-option>
+          <a-select-option value="jdbc">湖仓同步</a-select-option>
+          <a-select-option value="api">二三方采集</a-select-option>
+        </a-select>
+      </div>
+      <div v-if="showCdcObject && showInstance && !lockedInstance" class="f">
         <span>实例</span>
         <a-select
           v-model:value="inst"
@@ -294,7 +341,7 @@ watch([dateRange, inst, schema, table], () => {
           @change="onInstChange"
         />
       </div>
-      <div v-if="showSchema && !lockedSchema" class="f">
+      <div v-if="showCdcObject && showSchema && !lockedSchema" class="f">
         <span>库</span>
         <a-select
           v-model:value="schema"
@@ -308,7 +355,32 @@ watch([dateRange, inst, schema, table], () => {
           @change="onSchemaChange"
         />
       </div>
-      <div v-if="showTable" class="f">
+      <div v-if="showJdbcObject" class="f">
+        <span>源 region</span>
+        <a-select
+          v-model:value="sourceRegion"
+          style="width: 140px"
+          allow-clear
+          placeholder="全部"
+          show-search
+          :filter-option="filterSelectOption"
+          :options="regionOptions"
+          @change="jobId = undefined"
+        />
+      </div>
+      <div v-if="showJdbcObject || showApiObject" class="f">
+        <span>任务</span>
+        <a-select
+          v-model:value="jobId"
+          style="width: 200px"
+          allow-clear
+          placeholder="全部任务"
+          show-search
+          :filter-option="filterSelectOption"
+          :options="jobOptions"
+        />
+      </div>
+      <div v-if="showCdcObject && showTable" class="f">
         <span>表</span>
         <a-select
           v-model:value="table"
@@ -379,7 +451,7 @@ watch([dateRange, inst, schema, table], () => {
           <div>{{ hover.label }}</div>
           <div><b>{{ fmtRows(hover.rows) }}</b> 行</div>
         </div>
-        <div v-if="!loading && !data" class="empty st-muted">暂无数据</div>
+        <div v-if="!loading && (!data || !(data.points || []).length)" class="empty st-muted">暂无接入数据量</div>
       </div>
     </a-spin>
   </a-card>

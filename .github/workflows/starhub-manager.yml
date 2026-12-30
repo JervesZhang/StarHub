@@ -1,0 +1,92 @@
+name: StarHub Manager validation
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - 'star-hub-manager/**'
+      - 'star-hub-front/**'
+      - 'templates/airflow/starhub_dags.py'
+      - 'templates/airflow/starhub_factory/**'
+      - 'templates/airflow/starhub_runtime/**'
+      - 'templates/airflow/tests/**'
+      - 'templates/airflow/*.py'
+      - 'templates/databricks/starhub_job.py'
+      - 'templates/databricks/overseas_cdc/**'
+      - '.github/workflows/starhub-manager.yml'
+      - '.github/workflows/starhub-code-release.yml'
+permissions:
+  contents: read
+jobs:
+  local-validation:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install test dependencies
+        run: python -m pip install -r star-hub-manager/requirements.txt pytest pytest-subtests
+      - name: Unit tests (external components mocked)
+        working-directory: star-hub-manager
+        run: python -m pytest -q
+      - name: Compile Manager and validate bundle parity
+        run: |
+          python -m compileall -q star-hub-manager/app
+          python templates/airflow/validate_starhub_bundle.py
+      - name: Runtime, failure recovery and code publication regressions
+        run: python -m pytest -q templates/airflow/tests
+  real-airflow:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install pinned upstream Airflow test baseline
+        run: >-
+          python -m pip install
+          --constraint https://raw.githubusercontent.com/apache/airflow/constraints-3.1.8/constraints-3.12.txt
+          apache-airflow==3.1.8 apache-airflow-providers-databricks==7.10.0 aiofiles==24.1.0
+      - name: Real five-DAG import, serialization and timetable validation
+        run: python templates/airflow/validate_starhub_airflow.py --output evidence/airflow.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: starhub-airflow-validation
+          path: evidence/
+  real-spark:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Install pinned Spark SQL test baseline
+        run: python -m pip install pyspark==3.5.3 py4j==0.10.9.7
+      - name: Real CDC projection and six warehouse modes
+        run: python templates/airflow/validate_starhub_spark.py --output evidence/spark.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: starhub-spark-validation
+          path: evidence/
+  frontend:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: '11.21.0'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24.12.0'
+          cache: pnpm
+          cache-dependency-path: star-hub-front/pnpm-lock.yaml
+      - name: Install and verify frontend
+        working-directory: star-hub-front
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm test
+          pnpm run build

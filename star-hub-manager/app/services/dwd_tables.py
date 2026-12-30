@@ -9,7 +9,7 @@ from app.queries import get_by_business_key
 from app.auth import current_operator
 from app.exceptions import ConflictError
 from app.models import CdcDwdTable, CdcSchema, CdcTable
-from app.services.dag_registry import pause_job_dags, register_dags
+from app.services.dag_registry import pause_dag, register_dags
 from app.services.ods_names import cdc_warehouse_ods
 from app.soft_delete import is_alive, mark_deleted, not_deleted, require_alive, revive
 from app.tz import now_utc_naive
@@ -331,8 +331,7 @@ def update_dwd_table(
         was_enabled = bool(row.enabled)
         if was_enabled and not body.enabled:
             from app.services.dag_registry import pause_dag
-
-            pause_dag(db, cdc_warehouse_ods(schema, table, instance, mode), True)
+            _detach_dag(db, instance, schema, table, mode)
         row.enabled = 1 if body.enabled else 0
         if body.enabled and not was_enabled:
             row.first_hour_key = _later_first_hour_key(
@@ -362,6 +361,16 @@ def delete_dwd_table(
         get_by_business_key(db, CdcDwdTable, (instance, schema, table, mode)),
         f"dwd table not found: {instance}.{schema}.{table}.{mode}",
     )
-    pause_job_dags(db, f"{instance}.{schema}", True)
+    _detach_dag(db, instance, schema, table, mode)
     mark_deleted(row, now_utc_naive())
     row.enabled = 0
+
+
+def _detach_dag(db: Session, instance: str, schema: str, table: str, mode: str) -> None:
+    # Remove only this table DAG association, never pause the entire CDC job.
+    from app.models import HubJobDag
+    from sqlalchemy import delete
+    dag_id = cdc_warehouse_ods(schema, table, instance, mode)
+    db.execute(delete(HubJobDag).where(HubJobDag.job_id == f"{instance}.{schema}",
+                                      HubJobDag.dag_id == dag_id))
+    pause_dag(db, dag_id, True)

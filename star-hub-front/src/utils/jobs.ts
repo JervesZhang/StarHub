@@ -8,14 +8,12 @@ import type {
 import { datePartsInTz } from '@/utils/time'
 
 export const INGEST_TYPE_LABEL: Record<IngestType, string> = {
-  cdc: 'CDC',
-  s3: 'S3',
-  jdbc: 'JDBC',
-  api: 'API',
+  cdc: 'CDC同步',
+  jdbc: '湖仓同步',
+  api: '二三方采集',
 }
 
 export const RUN_KIND_LABEL: Record<RunKind, string> = {
-  done_ready: 'done_ready',
   schema_load: 'schema_load',
   binlog_load: 'binlog_load',
   ods_load: 'ods_load',
@@ -26,16 +24,6 @@ export const FREQUENCY_LABEL: Record<ScheduleFrequency, string> = {
   daily: 'daily',
   weekly: 'weekly',
   monthly: 'monthly',
-}
-
-export const CLASSIFY_LEVELS = ['L1', 'L2', 'L3', 'L4', 'L5'] as const
-
-export const CLASSIFY_LEVEL_HINT: Record<string, string> = {
-  L1: '公开',
-  L2: '内部',
-  L3: '敏感',
-  L4: '重要',
-  L5: '核心',
 }
 
 export const OUT_NAME_RE = /^[a-z][a-z0-9_]*$/
@@ -112,10 +100,10 @@ export function jobObjectText(job: Job): string {
     return inst && schema ? `${inst}.${schema}` : job.job_name
   }
   if (job.ingest_type === 'jdbc') {
-    const inst = job.source_ref || job.instance || ''
+    const region = job.source_region || job.source_ref || ''
     const schema = job.schema_name || job.extract?.schema || ''
     const table = job.table || job.extract?.source_table || ''
-    return [inst, schema, table].filter(Boolean).join('.')
+    return [region, schema, table].filter(Boolean).join('.')
   }
   if (job.ingest_type === 'api') {
     const p = job.producer
@@ -126,15 +114,9 @@ export function jobObjectText(job: Job): string {
   return job.landing?.path || job.table || job.job_name
 }
 
-export function jobRunKinds(job: Pick<Job, 'ingest_type' | 'create_lake'>): RunKind[] {
-  const lake = job.create_lake !== false
-  if (job.ingest_type === 'cdc') {
-    return lake ? ['schema_load', 'binlog_load', 'ods_load'] : ['done_ready']
-  }
-  if (job.ingest_type === 'jdbc') {
-    return lake ? ['ods_load'] : ['done_ready']
-  }
-  return lake ? ['ods_load'] : ['done_ready']
+export function jobRunKinds(job: Pick<Job, 'ingest_type'>): RunKind[] {
+  if (job.ingest_type === 'cdc') return ['schema_load', 'binlog_load', 'ods_load']
+  return ['ods_load']
 }
 
 export function mondayYmd(ymd: string): string {
@@ -159,20 +141,6 @@ export function partitionKeyOf(
   const ymd = `${p.year}-${p.month}-${p.day}`
   if (frequency === 'weekly') return mondayYmd(ymd).replace(/-/g, '')
   return `${p.year}${p.month}${p.day}`
-}
-
-export function previousPartitionKey(frequency: ScheduleFrequency | string, tz: string): string {
-  const now = new Date()
-  if (frequency === 'hourly') return partitionKeyOf('hourly', tz, new Date(now.getTime() - 3600_000))
-  if (frequency === 'monthly') {
-    const p = datePartsInTz(tz, now)
-    const y = Number(p.year)
-    const m = Number(p.month)
-    const prev = m === 1 ? { y: y - 1, m: 12 } : { y, m: m - 1 }
-    return `${prev.y}${String(prev.m).padStart(2, '0')}`
-  }
-  const days = frequency === 'weekly' ? 7 : 1
-  return partitionKeyOf(frequency, tz, new Date(now.getTime() - days * 86_400_000))
 }
 
 export function windowBounds(

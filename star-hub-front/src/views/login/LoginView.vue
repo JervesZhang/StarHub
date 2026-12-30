@@ -114,7 +114,7 @@ onBeforeUnmount(() => {
     <div class="login-card">
       <div class="login-logo">
         <span class="login-logo-mark">S</span>
-        <span class="login-logo-text">StarHub 控制台</span>
+        <span class="login-logo-text">数据集成</span>
       </div>
       <p class="hint" style="margin-bottom: 20px">本地账号登录</p>
 

@@ -14,6 +14,7 @@ export const DWD_MODE_HINTS = [
 export type OdsOnboardMode = '' | DwdTableMode
 
 export interface OdsRowCfg {
+  fullInit: boolean
   mode: OdsOnboardMode
   business_db: string
   live?: number
@@ -34,12 +35,17 @@ export function defaultBizDb(dbs: string[], fallback: string): string {
 
 export function newOdsRowCfg(business_db: string, mode: OdsOnboardMode = 'di', pk = ''): OdsRowCfg {
   return {
+    fullInit: true,
     mode,
     business_db,
     live: defaultLiveNumber(mode) ?? undefined,
     pk,
     track: '',
   }
+}
+
+export function skipInitTables(tables: string[], configs: Record<string, OdsRowCfg>): string[] {
+  return tables.filter((name) => configs[name]?.fullInit === false)
 }
 
 export function applyOdsMode(cfg: OdsRowCfg, mode: OdsOnboardMode) {

@@ -1,4 +1,4 @@
-"""JDBC 实例与数据源。密码只写不读。"""
+"""各数据中心 StarRocks 公共数仓。按 region 至多一条，到库级别。密码只写不读。"""
 
 from __future__ import annotations
 
@@ -9,49 +9,42 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.auth import current_operator
+from app.config import get_settings
+from app.services.audit import audited, component_details, sql_summary
 from app.exceptions import ConflictError, DownstreamRefError, SourceMysqlError
-from app.models import HubJdbcInstance, HubJdbcSource, HubJob
+from app.models import HubJdbcSource, HubJob
 from app.serialize import dt_iso
 from app.soft_delete import is_alive, mark_deleted, not_deleted
 from app.tz import now_utc_naive
 from app.validate import require_ident
 
-ENGINES = frozenset({"mysql", "starrocks"})
+ENGINE = "starrocks"
 MASK = "***"
 _SELECT_ONLY = re.compile(r"^\s*select\b", re.IGNORECASE)
 _FORBIDDEN = re.compile(
     r"\b(insert|update|delete|drop|alter|truncate|create|grant|revoke|replace)\b",
     re.IGNORECASE,
 )
+_FROM_JOIN = re.compile(
+    r"\b(?:from|join)\s+`?([A-Za-z0-9_]+)`?(?:\s*\.\s*`?([A-Za-z0-9_]+)`?)?",
+    re.IGNORECASE,
+)
 
 
-def instance_out(row: HubJdbcInstance, source_count: int = 0) -> dict[str, Any]:
+def _execute(cursor, sql, parameters=()):
+    component_details(**sql_summary(sql))
+    return cursor.execute(sql, parameters)
+
+
+def source_out(row: HubJdbcSource, job_count: int = 0) -> dict[str, Any]:
     return {
-        "name": row.name,
-        "engine": row.engine,
-        "host": row.host,
-        "port": row.port,
-        "source_count": source_count,
-        "created_at": dt_iso(row.created_at),
-        "updated_at": dt_iso(row.updated_at),
-        "created_by": row.created_by,
-        "updated_by": row.updated_by,
-    }
-
-
-def source_out(row: HubJdbcSource, inst: HubJdbcInstance | None, job_count: int = 0) -> dict[str, Any]:
-    host = inst.host if inst else ""
-    port = inst.port if inst else 0
-    engine = inst.engine if inst else ""
-    return {
-        "name": row.name,
-        "instance": row.instance_name,
-        "engine": engine,
+        "region": row.region or row.name,
+        "engine": row.engine or ENGINE,
+        "host": row.host or "",
+        "port": int(row.port or 9030),
         "database": row.database_name,
         "user": row.db_user,
         "password": MASK,
-        "host": host,
-        "port": port,
         "job_count": job_count,
         "created_at": dt_iso(row.created_at),
         "updated_at": dt_iso(row.updated_at),
@@ -60,112 +53,25 @@ def source_out(row: HubJdbcSource, inst: HubJdbcInstance | None, job_count: int 
     }
 
 
-def get_instance(db: Session, name: str) -> HubJdbcInstance:
-    name = require_ident(name, "jdbc_instance")
-    row = db.scalar(
-        select(HubJdbcInstance).where(
-            HubJdbcInstance.name == name, not_deleted(HubJdbcInstance)
-        )
-    )
-    if not is_alive(row):
-        raise KeyError(f"jdbc instance not found: {name}")
-    return row
-
-
-def get_source(db: Session, name: str) -> HubJdbcSource:
-    name = require_ident(name, "jdbc_source")
+def get_source(db: Session, region: str) -> HubJdbcSource:
+    region = require_ident(region, "region")
     row = db.scalar(
         select(HubJdbcSource).where(
-            HubJdbcSource.name == name, not_deleted(HubJdbcSource)
+            HubJdbcSource.region == region, not_deleted(HubJdbcSource)
         )
     )
     if not is_alive(row):
-        raise KeyError(f"jdbc source not found: {name}")
+        row = db.scalar(
+            select(HubJdbcSource).where(
+                HubJdbcSource.name == region, not_deleted(HubJdbcSource)
+            )
+        )
+    if not is_alive(row):
+        raise KeyError(f"jdbc source not found: {region}")
     return row
-
-
-def list_instances(db: Session) -> list[dict[str, Any]]:
-    counts = dict(
-        db.execute(
-            select(HubJdbcSource.instance_name, func.count())
-            .where(not_deleted(HubJdbcSource))
-            .group_by(HubJdbcSource.instance_name)
-        ).all()
-    )
-    rows = db.scalars(
-        select(HubJdbcInstance)
-        .where(not_deleted(HubJdbcInstance))
-        .order_by(HubJdbcInstance.name)
-    ).all()
-    return [instance_out(r, int(counts.get(r.name, 0))) for r in rows]
-
-
-def create_instance(db: Session, body: dict[str, Any]) -> dict[str, Any]:
-    name = require_ident(body.get("name"), "name")
-    if is_alive(db.scalar(select(HubJdbcInstance).where(HubJdbcInstance.name == name))):
-        raise ConflictError(f"jdbc instance already exists: {name}")
-    engine = (body.get("engine") or "").strip().lower()
-    if engine not in ENGINES:
-        raise ValueError("engine must be mysql or starrocks")
-    host = (body.get("host") or "").strip()
-    if not host:
-        raise ValueError("host required")
-    port = int(body.get("port") or (9030 if engine == "starrocks" else 3306))
-    now = now_utc_naive()
-    row = HubJdbcInstance(
-        name=name,
-        engine=engine,
-        host=host,
-        port=port,
-        created_by=current_operator(),
-        updated_by=current_operator(),
-        created_at=now,
-        updated_at=now,
-    )
-    db.add(row)
-    db.flush()
-    return instance_out(row)
-
-
-def update_instance(db: Session, name: str, body: dict[str, Any]) -> dict[str, Any]:
-    row = get_instance(db, name)
-    if body.get("engine"):
-        engine = str(body["engine"]).strip().lower()
-        if engine not in ENGINES:
-            raise ValueError("engine must be mysql or starrocks")
-        row.engine = engine
-    if body.get("host"):
-        row.host = str(body["host"]).strip()
-    if body.get("port") is not None:
-        row.port = int(body["port"])
-    row.updated_by = current_operator()
-    row.updated_at = now_utc_naive()
-    db.flush()
-    return instance_out(row)
-
-
-def delete_instance(db: Session, name: str) -> None:
-    row = get_instance(db, name)
-    n = db.scalar(
-        select(func.count()).select_from(HubJdbcSource).where(
-            HubJdbcSource.instance_name == name, not_deleted(HubJdbcSource)
-        )
-    )
-    if n:
-        raise DownstreamRefError(
-            f"jdbc instance {name} still has sources",
-            refs=[{"type": "jdbc_instance", "id": name}],
-        )
-    mark_deleted(row, now_utc_naive())
 
 
 def list_sources(db: Session) -> list[dict[str, Any]]:
-    insts = {
-        r.name: r
-        for r in db.scalars(
-            select(HubJdbcInstance).where(not_deleted(HubJdbcInstance))
-        ).all()
-    }
     counts = dict(
         db.execute(
             select(HubJob.source_ref, func.count())
@@ -174,42 +80,50 @@ def list_sources(db: Session) -> list[dict[str, Any]]:
         ).all()
     )
     rows = db.scalars(
-        select(HubJdbcSource).where(not_deleted(HubJdbcSource)).order_by(HubJdbcSource.name)
+        select(HubJdbcSource).where(not_deleted(HubJdbcSource)).order_by(HubJdbcSource.region)
     ).all()
-    return [source_out(r, insts.get(r.instance_name), int(counts.get(r.name, 0))) for r in rows]
+    return [source_out(r, int(counts.get(r.region or r.name, 0))) for r in rows]
 
 
 def create_source_row(db: Session, body: dict[str, Any]) -> dict[str, Any]:
-    name = require_ident(body.get("name"), "name")
-    if is_alive(db.scalar(select(HubJdbcSource).where(HubJdbcSource.name == name))):
-        raise ConflictError(f"jdbc source already exists: {name}")
-    inst = get_instance(db, body.get("instance") or "")
+    region = require_ident(body.get("region") or body.get("name"), "region")
+    existing = db.scalar(select(HubJdbcSource).where(HubJdbcSource.region == region))
+    if is_alive(existing):
+        raise ConflictError(f"jdbc source already exists: {region}")
+    host = (body.get("host") or "").strip()
     database = (body.get("database") or "").strip()
     user = (body.get("user") or "").strip()
     password = body.get("password") or ""
-    if not database or not user or not password or password == MASK:
-        raise ValueError("database, user and password required")
+    if not host or not database or not user or not password or password == MASK:
+        raise ValueError("host, database, user and password required")
+    port = int(body.get("port") or 9030)
     now = now_utc_naive()
-    row = HubJdbcSource(
-        name=name,
-        instance_name=inst.name,
-        database_name=database,
-        db_user=user,
-        db_password=password,
-        created_by=current_operator(),
-        updated_by=current_operator(),
-        created_at=now,
-        updated_at=now,
-    )
-    db.add(row)
+    row = existing or HubJdbcSource(name=region, region=region, created_at=now)
+    row.name = region
+    row.region = region
+    row.engine = ENGINE
+    row.host = host
+    row.port = port
+    row.instance_name = region
+    row.database_name = database
+    row.db_user = user
+    row.db_password = password
+    row.created_by = row.created_by or current_operator()
+    row.updated_by = current_operator()
+    row.updated_at = now
+    row.deleted_at = None
+    if existing is None:
+        db.add(row)
     db.flush()
-    return source_out(row, inst)
+    return source_out(row)
 
 
-def update_source_row(db: Session, name: str, body: dict[str, Any]) -> dict[str, Any]:
-    row = get_source(db, name)
-    inst = get_instance(db, body.get("instance") or row.instance_name)
-    row.instance_name = inst.name
+def update_source_row(db: Session, region: str, body: dict[str, Any]) -> dict[str, Any]:
+    row = get_source(db, region)
+    if body.get("host"):
+        row.host = str(body["host"]).strip()
+    if body.get("port") is not None:
+        row.port = int(body["port"])
     if body.get("database"):
         row.database_name = str(body["database"]).strip()
     if body.get("user"):
@@ -217,39 +131,41 @@ def update_source_row(db: Session, name: str, body: dict[str, Any]) -> dict[str,
     password = body.get("password")
     if password and password != MASK:
         row.db_password = password
+    row.engine = ENGINE
     row.updated_by = current_operator()
     row.updated_at = now_utc_naive()
     db.flush()
-    return source_out(row, inst)
+    return source_out(row)
 
 
-def delete_source_row(db: Session, name: str) -> None:
-    row = get_source(db, name)
+def delete_source_row(db: Session, region: str) -> None:
+    row = get_source(db, region)
     refs = db.scalars(
         select(HubJob).where(
             HubJob.ingest_type == "jdbc",
-            HubJob.source_ref == name,
+            HubJob.source_ref == (row.region or row.name),
             HubJob.enabled == 1,
             not_deleted(HubJob),
         )
     ).all()
     if refs:
         raise DownstreamRefError(
-            f"jdbc source {name} is referenced by enabled jobs",
+            f"jdbc source {region} is referenced by enabled jobs",
             refs=[{"type": "job", "id": j.job_id} for j in refs],
         )
     mark_deleted(row, now_utc_naive())
 
 
-def _connect(db: Session, name: str):
+def _connect(db: Session, region: str):
     import pymysql
 
-    src = get_source(db, name)
-    inst = get_instance(db, src.instance_name)
+    src = get_source(db, region)
+    component_details(datasource=region, host=src.host, port=src.port,
+                      database=src.database_name, principal=src.db_user)
     try:
         return pymysql.connect(
-            host=inst.host,
-            port=inst.port,
+            host=src.host,
+            port=int(src.port or 9030),
             user=src.db_user,
             password=src.db_password,
             database=src.database_name,
@@ -259,26 +175,32 @@ def _connect(db: Session, name: str):
             cursorclass=pymysql.cursors.DictCursor,
         )
     except Exception as exc:
-        raise SourceMysqlError(f"JDBC source unreachable: {exc}") from exc
+        raise SourceMysqlError(f"公共数仓不可达: {exc}") from exc
 
 
-def probe_source(db: Session, name: str) -> dict[str, Any]:
-    conn = _connect(db, name)
+@audited("jdbc", "probe_source")
+def probe_source(db: Session, region: str) -> dict[str, Any]:
+    conn = _connect(db, region)
     try:
         with conn.cursor() as cur:
-            cur.execute("SELECT 1 AS ok")
+            _execute(cur, "SELECT 1 AS ok")
             cur.fetchone()
     finally:
         conn.close()
     return {"ok": True}
 
 
-def list_tables(db: Session, name: str, schema: str) -> list[dict[str, Any]]:
-    schema = require_ident(schema, "schema")
-    conn = _connect(db, name)
+@audited("jdbc", "list_tables")
+def list_tables(db: Session, region: str, schema: str | None = None) -> list[dict[str, Any]]:
+    src = get_source(db, region)
+    schema = require_ident(schema or src.database_name, "schema")
+    component_details(database=schema)
+    if schema != src.database_name:
+        raise ValueError("schema must equal the configured public warehouse database")
+    conn = _connect(db, region)
     try:
         with conn.cursor() as cur:
-            cur.execute(
+            _execute(cur,
                 "SELECT TABLE_NAME AS table_name, TABLE_COMMENT AS table_comment "
                 "FROM information_schema.tables "
                 "WHERE table_schema=%s AND table_type='BASE TABLE' "
@@ -314,6 +236,25 @@ def _column_out(name: str, type_name: str, *, nullable: bool = True, comment: st
     }
 
 
+def _sql_column_type(description: tuple) -> str:
+    """MySQL DB-API type codes are not valid registered warehouse type names."""
+    from pymysql.constants import FIELD_TYPE as F
+    code = description[1]
+    names = {F.TINY: "INT", F.SHORT: "INT", F.LONG: "INT", F.INT24: "INT", F.LONGLONG: "BIGINT",
+             F.FLOAT: "FLOAT", F.DOUBLE: "DOUBLE", F.TIMESTAMP: "TIMESTAMP", F.DATETIME: "TIMESTAMP",
+             F.DATE: "DATE", F.NEWDATE: "DATE", F.YEAR: "INT", F.VARCHAR: "STRING", F.VAR_STRING: "STRING",
+             F.STRING: "STRING", F.JSON: "STRING", F.ENUM: "STRING", F.SET: "STRING"}
+    if code in (F.DECIMAL, F.NEWDECIMAL):
+        scale = description[5]
+        if type(scale) is not int or not 0 <= scale <= 38:
+            raise ValueError("SQL decimal scale is outside the supported warehouse contract")
+        # DB-API precision can be display width; preserve scale and allow exact safe widening.
+        return f"DECIMAL(38,{scale})"
+    if code not in names:
+        raise ValueError(f"SQL output type requires an explicit supported cast: {code}")
+    return names[code]
+
+
 def _require_select(sql: str) -> str:
     text = (sql or "").strip().rstrip(";")
     if not text:
@@ -327,12 +268,26 @@ def _require_select(sql: str) -> str:
     return text
 
 
-def validate_sql(db: Session, name: str, body: dict[str, Any]) -> dict[str, Any]:
+def _assert_single_database(sql: str, database: str) -> None:
+    """SQL 只能访问当前所选 region 已配置库，禁止跨库。"""
+    for match in _FROM_JOIN.finditer(sql):
+        first, second = match.group(1), match.group(2)
+        if second and first.lower() != database.lower():
+            raise ValueError("SQL 禁止跨库关联查询")
+
+
+@audited("jdbc", "validate_sql")
+def validate_sql(db: Session, region: str, body: dict[str, Any]) -> dict[str, Any]:
+    src = get_source(db, region)
     if body.get("sql"):
-        sql = _replace_window_macros(_require_select(str(body["sql"])))
+        sql = _require_select(str(body["sql"]))
+        _assert_single_database(sql, src.database_name)
+        sql = _replace_window_macros(sql)
         wrapped = f"SELECT * FROM ({sql}) AS starhub_validate WHERE 1=0"
     else:
-        schema = require_ident(body.get("schema"), "schema")
+        schema = require_ident(body.get("schema") or src.database_name, "schema")
+        if schema != src.database_name:
+            raise ValueError("schema must equal the configured public warehouse database")
         table = require_ident(body.get("table"), "table")
         where = (body.get("where") or "").strip()
         wrapped = f"SELECT * FROM `{schema}`.`{table}` WHERE 1=0"
@@ -340,10 +295,11 @@ def validate_sql(db: Session, name: str, body: dict[str, Any]) -> dict[str, Any]
             if ";" in where or _FORBIDDEN.search(where):
                 raise ValueError("where clause is invalid")
             wrapped = f"SELECT * FROM `{schema}`.`{table}` WHERE ({where}) AND 1=0"
-    conn = _connect(db, name)
+    conn = _connect(db, region)
+    component_details(table=body.get("table"), database=src.database_name)
     try:
         with conn.cursor() as cur:
-            cur.execute(wrapped)
+            _execute(cur, wrapped)
             cur.fetchall()
     except Exception as exc:
         raise ValueError(f"sql validate failed: {exc}") from exc
@@ -352,19 +308,26 @@ def validate_sql(db: Session, name: str, body: dict[str, Any]) -> dict[str, Any]
     return {"ok": True}
 
 
-def describe_source(db: Session, name: str, body: dict[str, Any]) -> dict[str, Any]:
-    conn = _connect(db, name)
+@audited("jdbc", "describe_source")
+def describe_source(db: Session, region: str, body: dict[str, Any]) -> dict[str, Any]:
+    src = get_source(db, region)
+    conn = _connect(db, region)
+    component_details(table=body.get("table"), database=src.database_name)
     try:
         with conn.cursor() as cur:
             if body.get("sql"):
-                sql = _replace_window_macros(_require_select(str(body["sql"])))
-                cur.execute(f"SELECT * FROM ({sql}) AS starhub_desc WHERE 1=0")
+                sql = _require_select(str(body["sql"]))
+                _assert_single_database(sql, src.database_name)
+                sql = _replace_window_macros(sql)
+                _execute(cur, f"SELECT * FROM ({sql}) AS starhub_desc WHERE 1=0")
                 cols_meta = cur.description or []
-                columns = [_column_out(str(c[0]), str(c[1]), expr=False) for c in cols_meta]
+                columns = [_column_out(str(c[0]), _sql_column_type(c), nullable=c[6] is not False, expr=False) for c in cols_meta]
                 return {"columns": columns, "primary_keys": []}
-            schema = require_ident(body.get("schema"), "schema")
+            schema = require_ident(body.get("schema") or src.database_name, "schema")
+            if schema != src.database_name:
+                raise ValueError("schema must equal the configured public warehouse database")
             table = require_ident(body.get("table"), "table")
-            cur.execute(
+            _execute(cur,
                 "SELECT COLUMN_NAME, COLUMN_TYPE, IS_NULLABLE, COLUMN_COMMENT, COLUMN_KEY "
                 "FROM information_schema.columns "
                 "WHERE table_schema=%s AND table_name=%s ORDER BY ORDINAL_POSITION",
@@ -390,3 +353,11 @@ def describe_source(db: Session, name: str, body: dict[str, Any]) -> dict[str, A
             return {"columns": columns, "primary_keys": pks}
     finally:
         conn.close()
+
+
+def require_remote_region(region: str) -> str:
+    """湖仓同步不可选本区 region。"""
+    current = (get_settings().starhub_region or "").strip()
+    if current and region == current:
+        raise ValueError("湖仓同步不可选择当前数据中心公共数仓")
+    return region

@@ -11,6 +11,10 @@ export interface JobQuery {
   ingest_type?: string
   source_ref?: string
   run_status?: string
+  release_status?: string
+  airflow_ready?: boolean
+  actual_enabled?: boolean
+  has_release_error?: boolean
   missing_done?: boolean
   limit?: number
   offset?: number
@@ -38,14 +42,6 @@ export interface DoneQuery {
   table?: string
   status?: string
   ingest_type?: string
-}
-
-export interface ClassifyQuery {
-  job_id?: string
-  ingest_type?: string
-  status?: string
-  limit?: number
-  offset?: number
 }
 
 export interface ConnectorQuery {

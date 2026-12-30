@@ -10,6 +10,7 @@ from fastapi.responses import JSONResponse
 from sqlalchemy.exc import TimeoutError as SqlAlchemyTimeoutError
 
 from app.auth import ensure_bootstrap_user, require_user
+from app.audit_middleware import AuditMiddleware
 from app.config import get_settings
 from app.logging_setup import setup_logging
 from app.connect_client import ConnectError, close_client
@@ -63,6 +64,7 @@ from app.services.readiness import (
 from app.services.onboard_tasks import drain_onboard_tasks, recover_onboard_tasks
 from app.routers.starhub import router as starhub_router
 from app.services.source_stall import monitor_source_stalls
+from app.services.dag_release_worker import process_pending_tasks_once
 
 setup_logging()
 LOG = logging.getLogger("star-hub-manager")
@@ -213,6 +215,27 @@ def _run_readiness_eval() -> None:
     )
 
 
+def _run_dag_release_worker() -> None:
+    if not get_settings().release_worker_enabled:
+        return
+    try:
+        n = process_pending_tasks_once()
+        if n:
+            LOG.info("dag release worker processed=%s", n)
+    except Exception:
+        LOG.exception("dag release worker failed")
+
+
+def _run_dag_status_sync() -> None:
+    if not get_settings().dag_status_sync_enabled:
+        return
+    from app.services.dag_status_sync import sync_once
+    try:
+        sync_once()
+    except Exception:
+        LOG.exception("DAG status reconciliation failed")
+
+
 async def _collect_eval_loop(stop: asyncio.Event) -> None:
     """位点采集与就绪评估同节拍：先采集 commit，再评估，保证判定读到本轮最新样本。
 
@@ -356,6 +379,14 @@ async def lifespan(_app: FastAPI):
             name="source-stall-monitor",
         ),
         asyncio.create_task(
+            _periodic(stop, settings.release_worker_interval_sec, _run_dag_release_worker),
+            name="dag-release-worker",
+        ),
+        asyncio.create_task(
+            _periodic(stop, settings.airflow_dag_sync_interval_sec, _run_dag_status_sync),
+            name="dag-status-sync",
+        ),
+        asyncio.create_task(
             _periodic(stop, _HISTORY_CLEANUP_INTERVAL_SEC, _run_history_cleanup),
             name="offset-history-cleanup",
         ),
@@ -398,7 +429,7 @@ async def lifespan(_app: FastAPI):
 
 app = FastAPI(
     title="star-hub-manager",
-    description="StarHub 海外接入控制面：CDC / S3 / JDBC / API、S3 done、Airflow 调度与 Databricks 仓",
+    description="数据集成控制面：CDC 同步 / 湖仓同步 / 二三方采集、S3 done、Airflow 调度与 Databricks 仓",
     version="1.0.0",
     lifespan=lifespan,
 )
@@ -407,7 +438,9 @@ app.add_middleware(
     allow_origins=["*"],
     allow_methods=["*"],
     allow_headers=["*"],
+    expose_headers=["X-Trace-ID", "X-Request-ID"],
 )
+app.add_middleware(AuditMiddleware)
 app.include_router(auth_router)
 app.include_router(approvals_router)
 app.include_router(users_router)

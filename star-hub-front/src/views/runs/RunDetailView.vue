@@ -44,7 +44,7 @@ function failedTasks(tasks: DagRunTask[] | undefined) {
     </div>
     <div v-if="loading" style="padding: 40px; text-align: center"><a-spin /></div>
     <template v-else-if="detail">
-      <div class="stat-row">
+      <div class="stat-row stat-row-4">
         <div class="stat-card">
           <StatusTag :value="detail.state" />
           <div class="stat-l">DagRun 状态</div>

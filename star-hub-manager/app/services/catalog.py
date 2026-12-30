@@ -502,7 +502,7 @@ def _enabled_table_names(db: Session, instance: str, schema: str) -> set[str]:
 
 
 def create_schema(db: Session, instance_name: str, body) -> dict[str, Any]:
-    """新建接入：渲染并创建 Source / Sink、预建业务 Topic、入队全量初始化。"""
+    """新建接入：创建 Source / Sink、预建业务 Topic，按表选择是否初始化。"""
     return _upsert_schema(db, instance_name, body, reenable=False)
 
 
@@ -515,7 +515,7 @@ def _upsert_schema(
     reenable: bool = False,
     invalidate: bool = True,
 ) -> dict[str, Any]:
-    """接入/启用共用实现：库目录 enabled=1，按模板重建 Connector 并入队全量初始化。
+    """接入/启用共用实现：库目录 enabled=1，重建 Connector 并按需入队全量初始化。
 
     `reenable=True` 供「启用」复用新建接入流程：仅允许命中「存在且已停用
     （enabled=0）」的库目录行，不存在 404、已启用 409；Connector 已在停用时删除，
@@ -535,6 +535,8 @@ def _upsert_schema(
     elif is_alive(existing_sch_row):
         raise ConflictError(f"schema already exists: {instance_name}.{target}")
     tables = unique_idents(list(body.tables), "table")
+    skip_init = set(getattr(body, "skip_init_tables", []))
+    init_tables = [name for name in tables if name not in skip_init]
     kafka_hosts = body.kafka_hosts or get_settings().kafka_bootstrap
     if not kafka_hosts:
         raise ValueError("kafka_hosts / KAFKA_BOOTSTRAP required")
@@ -543,13 +545,9 @@ def _upsert_schema(
         if body.topic_replication is not None
         else get_settings().topic_replication_factor
     )
-    from app.services.s3_sources import resolve_cdc_source
+    from app.services.s3_sources import resolve_unique_source
 
-    s3_row = resolve_cdc_source(
-        db,
-        getattr(body, "s3_source", None),
-        create_lake=bool(getattr(body, "create_lake", True)),
-    )
+    s3_row = resolve_unique_source(db)
     now = utcnow()
     server_id, init_server_id = ensure_schema_server_ids(
         db,
@@ -726,10 +724,10 @@ def _upsert_schema(
             )
         else:
             schema_sink_reused = True
-        # 全量初始化：入队 create_schema 任务，由接入队列串行创建 init connector
-        # （initial_only）执行；监测线程在快照结束后 stop。
-        onboard_task = enqueue_create_schema_task(
-            db, instance_name, target, tables
+        # 增量 Source 已包含全部接入表；只为需要历史数据的表创建快照任务。
+        onboard_task = (
+            enqueue_create_schema_task(db, instance_name, target, init_tables)
+            if init_tables else None
         )
     except Exception:
         for cname in reversed(created):
@@ -763,7 +761,6 @@ def _upsert_schema(
         target,
         tables,
         dwd_modes,
-        create_lake=bool(getattr(body, "create_lake", True)),
     )
     replace_job_dags(db, f"{instance_name}.{target}", specs, {"frequency": "hourly"})
     dataphin_rows = []
@@ -778,7 +775,8 @@ def _upsert_schema(
             "source_connector_mode": source_mode,
             "source_connector_name": src_name,
             "topics": topics_result,
-            "onboard_task_id": onboard_task.id,
+            "init_tables": init_tables,
+            "onboard_task_id": onboard_task.id if onboard_task else None,
             "dataphin_task_ids": [],
             "reenable": reenable,
         },
@@ -794,10 +792,10 @@ def _upsert_schema(
         "source_connector_name": src_name,
         "tables": tables,
         "connectors": [src_name, snk_name, sch_name],
-        "init_connector": init_source_name(instance_name, target),
+        "init_connector": init_source_name(instance_name, target) if onboard_task else None,
         "schema_sink_reused": schema_sink_reused,
         "topics": topics_result,
-        "onboard_task": task_out(onboard_task),
+        "onboard_task": task_out(onboard_task) if onboard_task else None,
         "dags": specs,
     }
 
@@ -865,6 +863,8 @@ def apply_queued_add_tables(
     instance = require_ident(instance, "instance")
     schema = require_ident(schema, "schema")
     names = unique_idents(add_names, "table")
+    from app.services.cdc_job_config import lock_cdc_job_for_edit
+    lock_cdc_job_for_edit(db, instance, schema)
     row = get_schema_row(db, instance, schema)
     if not row.enabled:
         raise KeyError(f"schema not found: {instance}.{schema}")
@@ -915,6 +915,8 @@ def apply_queued_add_tables(
             "queued": False,
         },
     )
+    from app.services.cdc_job_config import refresh_cdc_job
+    refresh_cdc_job(db, instance, schema)
     cache.invalidate_catalog()
     return {
         "tables": tables,
@@ -924,7 +926,10 @@ def apply_queued_add_tables(
     }
 
 
-def patch_tables(db: Session, instance: str, schema: str, add: list[str], remove: list[str]) -> dict:
+def patch_tables(
+    db: Session, instance: str, schema: str, add: list[str], remove: list[str],
+    *, skip_init_tables: list[str] | None = None,
+) -> dict:
     instance = require_ident(instance, "instance")
     schema = require_ident(schema, "schema")
     row = get_schema_row(db, instance, schema)
@@ -968,7 +973,10 @@ def patch_tables(db: Session, instance: str, schema: str, add: list[str], remove
         raise_if_running_add(db, instance, schema, "移出表")
     now = utcnow()
     old_enabled = _enabled_table_names(db, instance, schema)
-    queued_add = enqueue_add_tables(db, instance, schema, add_names) if add_names else None
+    queued_add = (
+        enqueue_add_tables(db, instance, schema, add_names, skip_init_tables=skip_init_tables)
+        if add_names else None
+    )
     src_name = effective_source_name(instance, schema, row.source_connector_mode)
     if remove_names:
         remain = old_enabled - set(remove_names)
@@ -1009,6 +1017,7 @@ def patch_tables(db: Session, instance: str, schema: str, add: list[str], remove
             f"{instance}.{schema}",
             {
                 "add": add_names,
+                "skip_init_tables": skip_init_tables or [],
                 "remove": remove_names,
                 "tables": tables,
                 "queued": queued_add.id if queued_add is not None else None,
@@ -1030,6 +1039,7 @@ def patch_tables(db: Session, instance: str, schema: str, add: list[str], remove
         f"{instance}.{schema}",
         {
             "add": add_names,
+            "skip_init_tables": skip_init_tables or [],
             "remove": [],
             "tables": tables,
             "queued": queued_add.id,
@@ -1216,7 +1226,7 @@ def enable_schema(
     """启用已停用库：直接复用新建接入流程，按模板重建库级 Connector。
 
     停用已删除接入表与 Source / Sink，故启用等价于重新接入：重新选表 → 预建业务
-    Topic → 重建 Connector → 入队全量初始化（位点重新开始）。Dataphin 库级任务
+    Topic → 重建 Connector → 按表选择是否全量初始化（位点重新开始）。Dataphin 库级任务
     目录行在停用时仅下线、未删除，启用后由控制台同步复用，不重复创建。
     仅对「目录行存在且 enabled=0」的库生效（不存在 404、已启用 409），不会把
     未知库当作新库拉起。

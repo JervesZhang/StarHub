@@ -9,7 +9,7 @@ pnpm install
 pnpm dev
 ```
 
-开发端口 `5176`。Vite 将 `/api`、`/health` 代理到当前数据中心 Manager。默认目标为 `VITE_PROXY_TARGET`（`http://127.0.0.1:8080`）。多数据中心列表由 `VITE_REGIONS` 提供，项含 `region`、展示名、Manager 入口。
+开发端口 `5176`。未配置 `VITE_REGIONS` 时，Vite 将 `/api`、`/health` 代理到 `VITE_PROXY_TARGET`（默认 `http://127.0.0.1:8080`）。多数据中心列表由 `VITE_REGIONS` 提供，项含 `region`、展示名、Manager 入口；切换后前端直连该 Manager。
 
 登录默认走 SSO；本地兜底使用 `/login?local=1`。
 
@@ -18,10 +18,13 @@ pnpm dev
 ## 构建
 
 ```sh
-pnpm type-check
 pnpm build
 ```
 
+`build` 先运行 Vite，生成自动导入和组件类型声明，再执行 TypeScript 类型检查；任一步失败都会使构建失败。首次克隆时使用这个完整流程，避免并行类型检查早于声明生成。声明文件仍由插件生成并保持 Git 忽略。
+
+声明已生成后，可用 `pnpm type-check` 单独检查类型。
+
 ## 部署
 
-静态产物由 Nginx 托管。一套前端配置多个数据中心；用户角标切换后，同源 `/api/` 与 `/health` 反代到该数据中心独立部署的 `star-hub-manager`。区域、环境、时区由当前 Manager `GET /health` 返回，前端只展示。
+静态产物由 Nginx 托管。一套前端配置多个数据中心；用户角标切换后，前端直连该数据中心独立部署的 `star-hub-manager`。区域、时区由当前 Manager `GET /health` 返回，前端只展示。

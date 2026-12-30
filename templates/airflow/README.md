@@ -45,3 +45,7 @@ python -B -m unittest discover -s templates/databricks/tests -p "test_cloud_sche
 ```
 
 这些是本地内容/模拟测试，不证明供应商 DAG 导入、序列化、身份、网络或远程物理执行兼容。状态仍为 **UNWIRED / NOT_ACCEPTED**；阅读 [总索引](../README.md) 和 [采购基线](../../docs/海外CDC-Airflow3-Cloud采购与实施基线.md) 后再进入真实集成阶段。
+
+## StarHub Manager JSON Factory（新增控制面接入）
+
+`starhub_dags.py` / `starhub_factory/` 提供本地 JSON 读取、v1 契约校验和五种模板的 DAG 构造入口。与上面的海外 CDC 候选隔离，不修改 UNWIRED / NOT_ACCEPTED 门禁。当前自带五类运行适配器和固定 Databricks Notebook，保留输入、目标所有权、签名及真实业务发布证据检查。部署布局、契约和验证命令见 [STARHUB_FACTORY.md](STARHUB_FACTORY.md)；固定环境配置、发布与恢复见 [STARHUB_DEPLOYMENT.md](STARHUB_DEPLOYMENT.md)。真实环境尚未验收。

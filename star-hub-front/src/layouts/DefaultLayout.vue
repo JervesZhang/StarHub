@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, computed, onMounted } from 'vue'
+import { ref, computed, onMounted, onUnmounted } from 'vue'
 import { useRouter, useRoute } from 'vue-router'
 import { firstAccessibleRouteName } from '@/router'
 import { storeToRefs } from 'pinia'
@@ -15,6 +15,8 @@ import {
   Avatar,
   Popover,
   Button,
+  Select,
+  message,
 } from 'ant-design-vue'
 import { useAuthStore } from '@/stores/auth'
 import { useAppStore } from '@/stores/app'
@@ -29,7 +31,8 @@ const route = useRoute()
 const authStore = useAuthStore()
 const app = useAppStore()
 const { user, isAdmin } = storeToRefs(authStore)
-const { timezone, region, env } = storeToRefs(app)
+const { timezone, region, currentRegion, regionOptions } = storeToRefs(app)
+const switchingRegion = ref(false)
 const NAV_BASE = [
   {
     g: '接入',
@@ -48,6 +51,7 @@ const NAV_BASE = [
       { key: 'offsets', label: 'CDC 消费延迟', resource: 'menu.offsets' },
       { key: 'readiness', label: '落地就绪', resource: 'menu.readiness' },
       { key: 'runs', label: '调度运行', resource: 'menu.runs' },
+      { key: 'loads', label: '加载记录', resource: 'menu.loads' },
       { key: 'alerts', label: '告警通知', resource: 'menu.alerts' },
     ],
   },
@@ -59,11 +63,6 @@ const NAV_BASE = [
       { key: 'sch-hist', label: 'CDC 变更历史', resource: 'menu.schema.history' },
       { key: 'sch-wh', label: '仓内结构', resource: 'menu.schema.warehouse' },
     ],
-  },
-  {
-    g: '治理',
-    resource: 'module.govern',
-    items: [{ key: 'classify', label: '分级分类标注', resource: 'menu.classify' }],
   },
   {
     g: '系统',
@@ -99,11 +98,11 @@ const routeKeyMap: Record<string, string> = {
   '/readiness': 'readiness',
   '/offsets': 'offsets',
   '/runs': 'runs',
+  '/loads': 'loads',
   '/alerts': 'alerts',
   '/schema/mysql': 'sch-mysql',
   '/schema/warehouse': 'sch-wh',
   '/schema/history': 'sch-hist',
-  '/classify': 'classify',
   '/approvals': 'approvals',
   '/roles-permissions': 'role-access',
   '/templates': 'templates',
@@ -121,7 +120,6 @@ const selectedKeys = computed(() => {
   if (path.startsWith('/jobs/')) return ['jobs']
   if (path.startsWith('/connectors/')) return ['connectors']
   if (path.startsWith('/runs/')) return ['runs']
-  if (path.startsWith('/classify/')) return ['classify']
   if (path.startsWith('/templates/')) return ['templates']
   if (path === '/schema/diff') return ['sch-wh']
   return [routeKeyMap[path] ?? 'console']
@@ -137,6 +135,7 @@ const notificationsLoading = ref(false)
 const notificationOpen = ref(false)
 const hasBadge = computed(() => attentionAlerts.value.length > 0)
 let notificationGen = 0
+let alertPollTimer: ReturnType<typeof setInterval> | null = null
 
 async function loadAttentionAlerts() {
   const gen = ++notificationGen
@@ -208,6 +207,24 @@ async function onLogout(): Promise<void> {
   router.push('/login')
 }
 
+async function onRegionChange(next: string) {
+  if (!next || next === currentRegion.value) return
+  switchingRegion.value = true
+  try {
+    const ok = await app.switchRegion(next)
+    if (!ok) return
+    try {
+      await authStore.loadCurrentUser()
+    } catch {
+      await authStore.loadPermissions(true)
+    }
+    message.success('已切换数据中心')
+    await router.push('/console')
+  } finally {
+    switchingRegion.value = false
+  }
+}
+
 onMounted(async () => {
   try {
     await authStore.loadCurrentUser()
@@ -227,6 +244,12 @@ onMounted(async () => {
     /* ignore */
   }
   if (authStore.canUse('button.alert.query')) await loadAttentionAlerts()
+  alertPollTimer = setInterval(() => {
+    if (authStore.canUse('button.alert.query')) void loadAttentionAlerts()
+  }, 30_000)
+})
+onUnmounted(() => {
+  if (alertPollTimer) clearInterval(alertPollTimer)
 })
 </script>
 
@@ -234,11 +257,11 @@ onMounted(async () => {
   <Layout style="height: 100vh">
     <LayoutHeader class="cdc-header">
       <div class="cdc-logo" @click="router.push({ name: firstAccessibleRouteName(authStore) })">
-        <span class="starhub-logo">StarHub</span>
+        <span class="starhub-logo">数据集成</span>
       </div>
 
       <div class="cdc-utils">
-        <span class="cdc-tz">StarHub · {{ region || '—' }} · {{ env || '—' }} · {{ timezone || '—' }}</span>
+        <span class="cdc-tz">{{ region || currentRegion || '—' }} · {{ timezone || '—' }}</span>
         <Button type="text" size="small" @click="router.push('/health')">帮助</Button>
 
         <Popover v-if="authStore.canUse('button.alert.query')" v-model:open="notificationOpen" trigger="click" placement="bottomRight" @open-change="onNotificationOpenChange">
@@ -276,6 +299,17 @@ onMounted(async () => {
               <div v-for="row in userProfileRows" :key="row.label" class="user-card-row">
                 <span class="user-card-label">{{ row.label }}</span>
                 <span class="user-card-value">{{ row.value }}</span>
+              </div>
+              <div v-if="regionOptions.length" class="user-card-row">
+                <span class="user-card-label">Region</span>
+                <Select
+                  :value="currentRegion || undefined"
+                  :options="regionOptions"
+                  :loading="switchingRegion"
+                  size="small"
+                  style="flex: 1; min-width: 120px"
+                  @change="(v) => onRegionChange(String(v || ''))"
+                />
               </div>
               <Button danger type="link" size="small" class="user-card-logout" @click="onLogout">
                 退出登录

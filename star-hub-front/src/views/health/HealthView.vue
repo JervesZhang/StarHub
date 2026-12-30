@@ -42,10 +42,10 @@ onMounted(load)
 <template>
   <div>
     <div class="crumb">数据集成 / 系统 / 服务健康</div>
-    <h1 style="margin: 0 0 12px; font-size: 22px; font-weight: 700">服务健康</h1>
+    <h1 style="margin: 0 0 12px; font-size: 24px; font-weight: 700">服务健康</h1>
     <div v-if="loading" style="padding: 40px; text-align: center"><a-spin /></div>
     <template v-else-if="data">
-      <div style="display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; margin-bottom: 16px">
+      <div class="stat-row">
         <div class="stat-card">
           <div class="stat-v st-ok">{{ data.status }}</div>
           <div class="stat-l">status</div>

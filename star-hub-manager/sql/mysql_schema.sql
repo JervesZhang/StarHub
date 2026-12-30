@@ -299,7 +299,7 @@ CREATE TABLE IF NOT EXISTS cdc_role (
 INSERT INTO cdc_role (role_key, name, description, builtin, created_by, updated_by) VALUES
     ('admin', '系统管理员', '拥有全部资源权限，所有操作直接执行', 1, 'system', 'system'),
     ('user', '普通用户', '按资源权限配置访问，变更操作可配置审批', 1, 'system', 'system'),
-    ('data_governance', '数据治理', '完成分级分类标注，默认不可发布接入', 1, 'system', 'system')
+    ('data_governance', '数据治理', '配置本区唯一 S3 与各数据中心公共数仓，默认不可发布接入', 1, 'system', 'system')
 ON DUPLICATE KEY UPDATE builtin = 1;
 
 CREATE TABLE IF NOT EXISTS cdc_user (
@@ -336,11 +336,15 @@ CREATE TABLE IF NOT EXISTS cdc_role_permission (
 ) ENGINE=InnoDB COMMENT='CDC 角色资源权限及审批配置';
 
 INSERT INTO cdc_role_permission (role, resource_key, visible, requires_approval, updated_by) VALUES
-    ('data_governance', 'module.govern', 1, 0, 'system'),
-    ('data_governance', 'menu.classify', 1, 0, 'system'),
-    ('data_governance', 'menu.classify.detail', 1, 0, 'system'),
-    ('data_governance', 'action.classify.submit', 1, 0, 'system'),
-    ('data_governance', 'action.classify.save', 1, 0, 'system'),
+    ('data_governance', 'menu.sources', 1, 0, 'system'),
+    ('data_governance', 'tab.sources.s3', 1, 0, 'system'),
+    ('data_governance', 'tab.sources.jdbc', 1, 0, 'system'),
+    ('data_governance', 'action.s3_source.create', 1, 1, 'system'),
+    ('data_governance', 'action.s3_source.update', 1, 1, 'system'),
+    ('data_governance', 'action.s3_source.delete', 1, 1, 'system'),
+    ('data_governance', 'action.jdbc_source.create', 1, 1, 'system'),
+    ('data_governance', 'action.jdbc_source.update', 1, 1, 'system'),
+    ('data_governance', 'action.jdbc_source.delete', 1, 1, 'system'),
     ('data_governance', 'action.job.create', 0, 0, 'system'),
     ('data_governance', 'action.job.publish', 0, 0, 'system')
 ON DUPLICATE KEY UPDATE visible = VALUES(visible);
@@ -562,26 +566,15 @@ CREATE TABLE IF NOT EXISTS hub_s3_source (
     UNIQUE KEY uk_hub_s3_source_name (name)
 ) ENGINE=InnoDB COMMENT='已登记 S3 源';
 
-CREATE TABLE IF NOT EXISTS hub_jdbc_instance (
-    id              BIGINT       NOT NULL AUTO_INCREMENT COMMENT '自增主键',
-    name            VARCHAR(64)  NOT NULL COMMENT 'JDBC 实例唯一名称',
-    engine          VARCHAR(16)  NOT NULL COMMENT 'mysql|starrocks',
-    host            VARCHAR(256) NOT NULL COMMENT '数据库主机地址',
-    port            INT          NOT NULL DEFAULT 3306 COMMENT '数据库端口',
-    created_by      VARCHAR(64)  NOT NULL DEFAULT '' COMMENT '创建人登录用户名',
-    updated_by      VARCHAR(64)  NOT NULL DEFAULT '' COMMENT '更新人登录用户名',
-    created_at      DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间 UTC',
-    updated_at      DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT '更新时间 UTC',
-    deleted_at      DATETIME     NULL COMMENT '软删除 UTC；NULL=有效',
-    PRIMARY KEY (id),
-    UNIQUE KEY uk_hub_jdbc_instance_name (name)
-) ENGINE=InnoDB COMMENT='JDBC 实例';
-
 CREATE TABLE IF NOT EXISTS hub_jdbc_source (
     id              BIGINT       NOT NULL AUTO_INCREMENT COMMENT '自增主键',
-    name            VARCHAR(64)  NOT NULL COMMENT 'JDBC 源唯一名称',
-    instance_name   VARCHAR(64)  NOT NULL COMMENT '所属 JDBC 实例名称',
-    database_name   VARCHAR(128) NOT NULL COMMENT '默认数据库名',
+    name            VARCHAR(64)  NOT NULL COMMENT '兼容旧名称，等于 region',
+    region          VARCHAR(64)  NOT NULL DEFAULT '' COMMENT '源数据中心 region，同一 Manager 唯一',
+    engine          VARCHAR(16)  NOT NULL DEFAULT 'starrocks' COMMENT '引擎，一期固定 starrocks',
+    host            VARCHAR(256) NOT NULL DEFAULT '' COMMENT 'StarRocks 主机',
+    port            INT          NOT NULL DEFAULT 9030 COMMENT 'StarRocks 端口',
+    instance_name   VARCHAR(64)  NOT NULL DEFAULT '' COMMENT '兼容旧 JDBC 实例名',
+    database_name   VARCHAR(128) NOT NULL COMMENT '公共数仓库名',
     db_user         VARCHAR(128) NOT NULL COMMENT '连接用户名',
     db_password     VARCHAR(1024) NOT NULL COMMENT 'Fernet 密文，API 不回传',
     created_by      VARCHAR(64)  NOT NULL DEFAULT '' COMMENT '创建人登录用户名',
@@ -590,8 +583,9 @@ CREATE TABLE IF NOT EXISTS hub_jdbc_source (
     updated_at      DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT '更新时间 UTC',
     deleted_at      DATETIME     NULL COMMENT '软删除 UTC；NULL=有效',
     PRIMARY KEY (id),
-    UNIQUE KEY uk_hub_jdbc_source_name (name)
-) ENGINE=InnoDB COMMENT='JDBC 源';
+    UNIQUE KEY uk_hub_jdbc_source_name (name),
+    UNIQUE KEY uk_hub_jdbc_source_region (region)
+) ENGINE=InnoDB COMMENT='各数据中心 StarRocks 公共数仓';
 
 CREATE TABLE IF NOT EXISTS hub_sql_engine (
     id              BIGINT       NOT NULL AUTO_INCREMENT COMMENT '自增主键',
@@ -608,10 +602,19 @@ CREATE TABLE IF NOT EXISTS hub_job (
     id              BIGINT       NOT NULL AUTO_INCREMENT COMMENT '自增主键',
     job_id          VARCHAR(256) NOT NULL COMMENT '任务业务键；CDC 为 instance.schema',
     job_name        VARCHAR(256) NOT NULL COMMENT '任务显示名，S3/JDBC/API 等于 ODS 表名',
-    ingest_type     VARCHAR(16)  NOT NULL COMMENT 'cdc|s3|jdbc|api',
+    ingest_type     VARCHAR(16)  NOT NULL COMMENT 'cdc|jdbc|api',
     source_type     VARCHAR(16)  NULL COMMENT 'api|crawler',
-    lifecycle       VARCHAR(32)  NOT NULL DEFAULT 'pending_classify' COMMENT 'pending_classify|pending_approval|enabled|disabled',
+    lifecycle       VARCHAR(32)  NOT NULL DEFAULT 'pending_approval' COMMENT 'pending_approval|rejected|enabled|disabled',
     enabled         TINYINT      NOT NULL DEFAULT 0 COMMENT '是否启用：1=启用，0=停用',
+    release_status  VARCHAR(32)  NOT NULL DEFAULT 'pending_publish' COMMENT '任务聚合发布状态',
+    release_error_code VARCHAR(64) NULL COMMENT '最近一次发布错误码',
+    release_error_message VARCHAR(2048) NULL COMMENT '最近一次发布错误信息',
+    actual_enabled  TINYINT      NOT NULL DEFAULT 0 COMMENT 'Airflow 聚合实际启用状态',
+    airflow_ready   TINYINT      NOT NULL DEFAULT 0 COMMENT '关联必需 DAG 是否都已被 Airflow 识别',
+    last_release_task_id BIGINT  NULL COMMENT '最近一次异步发布任务 ID',
+    last_release_requested_at DATETIME NULL COMMENT '最近一次发布请求时间 UTC',
+    last_released_at DATETIME    NULL COMMENT '最近一次发布成功时间 UTC',
+    last_synced_at  DATETIME     NULL COMMENT '最近一次状态同步时间 UTC',
     source_ref      VARCHAR(128) NOT NULL DEFAULT '' COMMENT '数据源引用：实例名或源名',
     s3_source       VARCHAR(64)  NOT NULL DEFAULT '' COMMENT '已登记 S3 源名称',
     create_lake     TINYINT      NOT NULL DEFAULT 1 COMMENT '是否入湖：1=入湖，0=仅落地',
@@ -630,23 +633,10 @@ CREATE TABLE IF NOT EXISTS hub_job (
     updated_at      DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT '更新时间 UTC',
     deleted_at      DATETIME     NULL COMMENT '软删除 UTC；NULL=有效',
     PRIMARY KEY (id),
-    UNIQUE KEY uk_hub_job_job_id (job_id)
+    UNIQUE KEY uk_hub_job_job_id (job_id),
+    KEY idx_hub_job_release_status (release_status, updated_at),
+    KEY idx_hub_job_last_release_task (last_release_task_id)
 ) ENGINE=InnoDB COMMENT='统一接入任务';
-
-CREATE TABLE IF NOT EXISTS hub_classify_task (
-    id              BIGINT       NOT NULL AUTO_INCREMENT COMMENT '自增主键',
-    task_id         VARCHAR(64)  NOT NULL COMMENT '标注任务业务键',
-    job_id          VARCHAR(256) NOT NULL COMMENT '所属接入任务 job_id',
-    table_name      VARCHAR(128) NOT NULL COMMENT '标注表名',
-    table_level     VARCHAR(8)   NULL COMMENT '表分级 L1-L5',
-    columns_json    JSON         NULL COMMENT '字段分级草稿',
-    status          VARCHAR(16)  NOT NULL DEFAULT 'pending' COMMENT 'pending|partial|done',
-    created_at      DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间 UTC',
-    updated_at      DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT '更新时间 UTC',
-    PRIMARY KEY (id),
-    UNIQUE KEY uk_hub_classify_task_id (task_id),
-    KEY idx_hub_classify_job (job_id)
-) ENGINE=InnoDB COMMENT='分级分类标注任务';
 
 CREATE TABLE IF NOT EXISTS hub_job_schema_latest (
     id              BIGINT       NOT NULL AUTO_INCREMENT COMMENT '自增主键',
@@ -669,26 +659,203 @@ CREATE TABLE IF NOT EXISTS hub_job_schema_history (
 ) ENGINE=InnoDB COMMENT='S3/JDBC/API Schema 历史';
 
 CREATE TABLE IF NOT EXISTS hub_dag (
-    id              BIGINT       NOT NULL AUTO_INCREMENT COMMENT '自增主键',
-    dag_id          VARCHAR(256) NOT NULL COMMENT 'Airflow DAG id',
-    job_id          VARCHAR(256) NOT NULL COMMENT '所属接入任务 job_id',
-    run_kind        VARCHAR(32)  NOT NULL COMMENT 'done_ready|schema_load|binlog_load|ods_load。入湖合并 DAG 用加载类 run_kind',
-    ods_table       VARCHAR(256) NULL COMMENT '对应 ODS 表名',
-    subtitle        VARCHAR(256) NULL COMMENT '运行列表副文',
-    paused          TINYINT      NOT NULL DEFAULT 0 COMMENT '是否暂停：1=暂停，0=运行',
-    schedule_json   JSON         NULL COMMENT '登记时的调度配置',
-    created_at      DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间 UTC',
-    updated_at      DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT '更新时间 UTC',
+    id                  BIGINT       NOT NULL AUTO_INCREMENT COMMENT '自增主键',
+    dag_id              VARCHAR(256) NOT NULL COMMENT 'Airflow DAG id',
+    job_id              VARCHAR(256) NOT NULL DEFAULT '' COMMENT '兼容旧登记逻辑的任务业务键',
+    ingest_type         VARCHAR(16)  NOT NULL DEFAULT '' COMMENT 'cdc|jdbc|api',
+    run_kind            VARCHAR(32)  NOT NULL COMMENT 'schema_load|binlog_load|ods_load',
+    template_name       VARCHAR(64)  NOT NULL DEFAULT '' COMMENT 'DAG 模板名',
+    template_version    VARCHAR(64)  NOT NULL DEFAULT '' COMMENT 'DAG 模板版本',
+    dag_scope           VARCHAR(16)  NOT NULL DEFAULT 'job' COMMENT 'job|shared',
+    ods_table           VARCHAR(256) NULL COMMENT '对应 ODS 表名',
+    subtitle            VARCHAR(256) NULL COMMENT '运行列表副文',
+    paused              TINYINT      NOT NULL DEFAULT 0 COMMENT '兼容旧逻辑：1=暂停，0=运行',
+    schedule_json       JSON         NULL COMMENT '兼容旧逻辑的调度配置',
+    config_bucket       VARCHAR(128) NOT NULL DEFAULT '' COMMENT 'MWAA DAG 配置 Bucket',
+    config_current_key  VARCHAR(1024) NOT NULL DEFAULT '' COMMENT '当前配置对象 key',
+    config_version      BIGINT       NOT NULL DEFAULT 0 COMMENT '配置版本号',
+    config_etag         VARCHAR(128) NULL COMMENT '当前配置对象 ETag',
+    config_sha256       VARCHAR(64)  NULL COMMENT '当前配置 SHA256',
+    desired_schedule_json JSON       NULL COMMENT '期望调度配置',
+    actual_schedule_json  JSON       NULL COMMENT 'Airflow 实际调度配置',
+    desired_paused      TINYINT      NOT NULL DEFAULT 0 COMMENT '期望暂停状态',
+    actual_paused       TINYINT      NULL COMMENT 'Airflow 实际暂停状态',
+    publish_status      VARCHAR(32)  NOT NULL DEFAULT 'pending' COMMENT 'DAG 发布状态',
+    airflow_seen        TINYINT      NOT NULL DEFAULT 0 COMMENT 'Airflow 是否已识别到该 DAG',
+    last_seen_at        DATETIME     NULL COMMENT '最近一次在 Airflow 中可见时间 UTC',
+    last_publish_task_id BIGINT      NULL COMMENT '最近一次处理该 DAG 的异步任务 ID',
+    last_published_at   DATETIME     NULL COMMENT '最近一次配置写入成功时间 UTC',
+    last_parsed_at      DATETIME     NULL COMMENT '最近一次解析确认时间 UTC',
+    last_synced_at      DATETIME     NULL COMMENT '最近一次状态同步时间 UTC',
+    last_error_code     VARCHAR(64)  NULL COMMENT '最近一次错误码',
+    last_error_message  VARCHAR(2048) NULL COMMENT '最近一次错误信息',
+    created_by          VARCHAR(64)  NOT NULL DEFAULT '' COMMENT '创建人',
+    updated_by          VARCHAR(64)  NOT NULL DEFAULT '' COMMENT '更新人',
+    created_at          DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间 UTC',
+    updated_at          DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT '更新时间 UTC',
     PRIMARY KEY (id),
     UNIQUE KEY uk_hub_dag_dag_id (dag_id),
-    KEY idx_hub_dag_job (job_id)
-) ENGINE=InnoDB COMMENT='已登记 Airflow DAG';
+    KEY idx_hub_dag_job (job_id),
+    KEY idx_hub_dag_publish_status (publish_status, updated_at),
+    KEY idx_hub_dag_run_kind (run_kind, ingest_type),
+    KEY idx_hub_dag_last_publish_task (last_publish_task_id),
+    KEY idx_hub_dag_airflow_seen (airflow_seen, updated_at)
+) ENGINE=InnoDB COMMENT='Airflow DAG 实体与发布状态';
+
+CREATE TABLE IF NOT EXISTS hub_job_dag (
+    id                  BIGINT       NOT NULL AUTO_INCREMENT COMMENT '自增主键',
+    job_id              VARCHAR(256) NOT NULL COMMENT '任务业务键',
+    dag_id              VARCHAR(256) NOT NULL COMMENT 'DAG 业务键',
+    relation_type       VARCHAR(16)  NOT NULL DEFAULT 'primary' COMMENT 'primary|shared',
+    required_for_enable TINYINT      NOT NULL DEFAULT 1 COMMENT '是否为任务启用必需 DAG',
+    created_at          DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间 UTC',
+    updated_at          DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT '更新时间 UTC',
+    PRIMARY KEY (id),
+    UNIQUE KEY uk_hub_job_dag_job_dag (job_id, dag_id),
+    KEY idx_hub_job_dag_job (job_id),
+    KEY idx_hub_job_dag_dag (dag_id),
+    KEY idx_hub_job_dag_required (job_id, required_for_enable)
+) ENGINE=InnoDB COMMENT='任务与 DAG 多对多关系';
+
+CREATE TABLE IF NOT EXISTS hub_release_task (
+    id                  BIGINT       NOT NULL AUTO_INCREMENT COMMENT '自增主键',
+    task_type           VARCHAR(32)  NOT NULL COMMENT 'publish_job|enable_job|disable_job|update_schedule|sync_job|reconcile_dag',
+    resource_type       VARCHAR(16)  NOT NULL COMMENT 'job|dag',
+    job_id              VARCHAR(256) NULL COMMENT '关联任务',
+    dag_id              VARCHAR(256) NULL COMMENT '关联 DAG',
+    trace_id            VARCHAR(64)  NOT NULL COMMENT '链路 ID',
+    request_id          VARCHAR(64)  NOT NULL COMMENT '请求 ID',
+    approval_id         BIGINT       NULL COMMENT '审批单 ID',
+    operator            VARCHAR(64)  NOT NULL DEFAULT '' COMMENT '触发人',
+    dedupe_key          VARCHAR(128) NULL COMMENT '幂等去重键',
+    payload_json        JSON         NULL COMMENT '任务载荷',
+    audit_context_json  JSON         NULL COMMENT '审批和请求身份上下文，不含凭据',
+    status              VARCHAR(16)  NOT NULL DEFAULT 'pending' COMMENT 'pending|running|retry_wait|succeeded|failed|cancelled',
+    attempt_count       INT          NOT NULL DEFAULT 0 COMMENT '已尝试次数',
+    max_attempts        INT          NOT NULL DEFAULT 10 COMMENT '最大重试次数',
+    priority            INT          NOT NULL DEFAULT 100 COMMENT '优先级',
+    next_run_at         DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '下次可执行时间 UTC',
+    lease_owner         VARCHAR(128) NULL COMMENT 'worker 标识',
+    lease_expires_at    DATETIME     NULL COMMENT '租约过期时间 UTC',
+    started_at          DATETIME     NULL COMMENT '开始执行时间 UTC',
+    finished_at         DATETIME     NULL COMMENT '完成时间 UTC',
+    error_code          VARCHAR(64)  NULL COMMENT '错误码',
+    error_message       VARCHAR(2048) NULL COMMENT '错误信息',
+    result_json         JSON         NULL COMMENT '结果摘要',
+    created_at          DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间 UTC',
+    updated_at          DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT '更新时间 UTC',
+    PRIMARY KEY (id),
+    UNIQUE KEY uk_hub_release_task_dedupe (dedupe_key),
+    KEY idx_hub_release_task_status_next (status, next_run_at, priority),
+    KEY idx_hub_release_task_job (job_id, created_at),
+    KEY idx_hub_release_task_dag (dag_id, created_at),
+    KEY idx_hub_release_task_trace (trace_id, created_at),
+    KEY idx_hub_release_task_lease (status, lease_expires_at)
+) ENGINE=InnoDB COMMENT='异步发布与同步任务队列';
+
+CREATE TABLE IF NOT EXISTS hub_dag_publish_log (
+    id                  BIGINT       NOT NULL AUTO_INCREMENT COMMENT '自增主键',
+    dag_id              VARCHAR(256) NOT NULL COMMENT 'DAG ID',
+    publish_version     BIGINT       NOT NULL COMMENT '发布版本号',
+    attempt_no          INT          NOT NULL DEFAULT 1 COMMENT '同版本重试次数',
+    action              VARCHAR(32)  NOT NULL COMMENT 'publish|pause|resume|reconcile|delete_config',
+    trace_id            VARCHAR(64)  NOT NULL COMMENT '链路 ID',
+    request_id          VARCHAR(64)  NOT NULL COMMENT '请求 ID',
+    release_task_id     BIGINT       NULL COMMENT '异步任务 ID',
+    approval_id         BIGINT       NULL COMMENT '审批单 ID',
+    operator            VARCHAR(64)  NOT NULL DEFAULT '' COMMENT '操作人',
+    config_bucket       VARCHAR(128) NOT NULL DEFAULT '' COMMENT '配置 Bucket',
+    config_key          VARCHAR(1024) NOT NULL DEFAULT '' COMMENT '配置 Key',
+    config_etag         VARCHAR(128) NULL COMMENT '对象 ETag',
+    config_sha256       VARCHAR(64)  NULL COMMENT '配置摘要',
+    status              VARCHAR(32)  NOT NULL COMMENT 'prepared|uploaded|parse_confirmed|success|failed|rolled_back',
+    error_code          VARCHAR(64)  NULL COMMENT '错误码',
+    error_message       VARCHAR(2048) NULL COMMENT '错误信息',
+    detail_json         JSON         NULL COMMENT '发布详情',
+    created_at          DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间 UTC',
+    PRIMARY KEY (id),
+    UNIQUE KEY uk_hub_dag_publish_ver_attempt (dag_id, publish_version, attempt_no),
+    KEY idx_hub_dag_publish_release_task (release_task_id),
+    KEY idx_hub_dag_publish_trace (trace_id, created_at),
+    KEY idx_hub_dag_publish_log_status (status, created_at)
+) ENGINE=InnoDB COMMENT='DAG 配置发布历史';
+
+CREATE TABLE IF NOT EXISTS hub_api_audit_log (
+    id                  BIGINT       NOT NULL AUTO_INCREMENT COMMENT '自增主键',
+    trace_id            VARCHAR(64)  NOT NULL COMMENT '链路 ID',
+    request_id          VARCHAR(64)  NOT NULL COMMENT '请求 ID',
+    parent_request_id   VARCHAR(64)  NULL COMMENT '父请求 ID',
+    datacenter          VARCHAR(32)  NOT NULL DEFAULT '' COMMENT '数据中心',
+    environment         VARCHAR(32)  NOT NULL DEFAULT '' COMMENT '环境',
+    operator            VARCHAR(64)  NOT NULL DEFAULT '' COMMENT '执行人',
+    operator_role       VARCHAR(64)  NOT NULL DEFAULT '' COMMENT '角色',
+    caller_type         VARCHAR(32)  NOT NULL DEFAULT 'user' COMMENT 'user|approval|scheduler|system|service',
+    source_ip           VARCHAR(64)  NULL COMMENT '来源 IP',
+    http_method         VARCHAR(16)  NOT NULL COMMENT 'HTTP 方法',
+    path                VARCHAR(512) NOT NULL COMMENT '请求路径',
+    operation_type      VARCHAR(128) NOT NULL COMMENT '操作类型',
+    resource_type       VARCHAR(64)  NULL COMMENT '资源类型',
+    resource_key        VARCHAR(256) NULL COMMENT '资源键',
+    job_id              VARCHAR(256) NULL COMMENT '任务业务键',
+    approval_id         BIGINT       NULL COMMENT '审批单 ID',
+    requester           VARCHAR(64)  NULL COMMENT '原申请人',
+    reviewer            VARCHAR(64)  NULL COMMENT '审批人',
+    request_summary_json JSON        NULL COMMENT '请求摘要',
+    response_status     INT          NOT NULL COMMENT '响应状态码',
+    result              VARCHAR(16)  NOT NULL COMMENT 'success|failed|accepted|rejected|partial',
+    error_code          VARCHAR(64)  NULL COMMENT '错误码',
+    error_message       VARCHAR(1024) NULL COMMENT '错误信息',
+    duration_ms         INT          NOT NULL DEFAULT 0 COMMENT '耗时毫秒',
+    created_at          DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间 UTC',
+    PRIMARY KEY (id),
+    UNIQUE KEY uk_hub_api_audit_request_id (request_id),
+    KEY idx_hub_api_audit_trace (trace_id, created_at),
+    KEY idx_hub_api_audit_operator (operator, created_at),
+    KEY idx_hub_api_audit_job (job_id, created_at),
+    KEY idx_hub_api_audit_path (path(191), created_at),
+    KEY idx_hub_api_audit_created (created_at)
+) ENGINE=InnoDB COMMENT='平台入口 API 审计';
+
+CREATE TABLE IF NOT EXISTS hub_component_call_log (
+    id                  BIGINT       NOT NULL AUTO_INCREMENT COMMENT '自增主键',
+    trace_id            VARCHAR(64)  NOT NULL COMMENT '链路 ID',
+    request_id          VARCHAR(64)  NOT NULL COMMENT '请求 ID',
+    parent_request_id   VARCHAR(64)  NULL COMMENT '父请求 ID',
+    release_task_id     BIGINT       NULL COMMENT '异步任务 ID',
+    component_type      VARCHAR(32)  NOT NULL COMMENT 'airflow|s3|databricks|kafka_connect|jdbc',
+    component_instance  VARCHAR(128) NOT NULL DEFAULT '' COMMENT '组件实例/环境名',
+    action              VARCHAR(64)  NOT NULL COMMENT '调用动作',
+    target              VARCHAR(512) NOT NULL COMMENT '调用目标',
+    job_id              VARCHAR(256) NULL COMMENT '任务业务键',
+    dag_id              VARCHAR(256) NULL COMMENT 'DAG ID',
+    run_id              VARCHAR(256) NULL COMMENT '运行 ID',
+    task_id             VARCHAR(256) NULL COMMENT '任务 ID',
+    success             TINYINT      NOT NULL DEFAULT 0 COMMENT '是否成功',
+    retry_count         INT          NOT NULL DEFAULT 0 COMMENT '已重试次数',
+    duration_ms         INT          NOT NULL DEFAULT 0 COMMENT '耗时毫秒',
+    status_code         VARCHAR(32)  NULL COMMENT '组件状态码',
+    error_code          VARCHAR(64)  NULL COMMENT '错误码',
+    error_message       VARCHAR(1024) NULL COMMENT '错误信息',
+    external_request_id VARCHAR(256) NULL COMMENT '外部请求 ID',
+    request_summary_json JSON        NULL COMMENT '请求摘要',
+    response_summary_json JSON       NULL COMMENT '响应摘要',
+    component_detail_json JSON       NULL COMMENT '组件专属详情',
+    created_at          DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间 UTC',
+    PRIMARY KEY (id),
+    KEY idx_hub_component_trace (trace_id, created_at),
+    KEY idx_hub_component_request (request_id, created_at),
+    KEY idx_hub_component_release_task (release_task_id),
+    KEY idx_hub_component_type (component_type, created_at),
+    KEY idx_hub_component_job (job_id, created_at),
+    KEY idx_hub_component_dag (dag_id, created_at),
+    KEY idx_hub_component_external_req (external_request_id)
+) ENGINE=InnoDB COMMENT='外部组件调用审计';
 
 CREATE TABLE IF NOT EXISTS hub_done_observation (
     id              BIGINT       NOT NULL AUTO_INCREMENT COMMENT '自增主键',
     job_id          VARCHAR(256) NOT NULL COMMENT '所属接入任务 job_id',
     kind            VARCHAR(16)  NOT NULL DEFAULT 'data' COMMENT 'data|schema',
-    ingest_type     VARCHAR(16)  NOT NULL DEFAULT '' COMMENT 'cdc|s3|jdbc|api',
+    ingest_type     VARCHAR(16)  NOT NULL DEFAULT '' COMMENT 'cdc|jdbc|api',
     instance_name   VARCHAR(64)  NULL COMMENT 'CDC 实例名',
     schema_name     VARCHAR(128) NULL COMMENT '库名',
     table_name      VARCHAR(128) NOT NULL DEFAULT '' COMMENT '表名；Schema 目录可空串',
@@ -710,3 +877,20 @@ CREATE TABLE IF NOT EXISTS hub_done_observation (
     UNIQUE KEY uk_hub_done_obs (job_id, kind, partition_key, table_name),
     KEY idx_hub_done_partition (partition_key, kind)
 ) ENGINE=InnoDB COMMENT='S3 done 观测';
+
+CREATE TABLE IF NOT EXISTS hub_load_record (
+    id              BIGINT       NOT NULL AUTO_INCREMENT COMMENT '自增主键',
+    job_id          VARCHAR(256) NOT NULL COMMENT '所属接入任务 job_id',
+    ingest_type     VARCHAR(16)  NOT NULL COMMENT 'jdbc|api',
+    ods_table       VARCHAR(256) NOT NULL DEFAULT '' COMMENT 'ODS 表名',
+    layer           VARCHAR(16)  NOT NULL DEFAULT 'ods' COMMENT 'ods',
+    partition_key   VARCHAR(16)  NOT NULL COMMENT 'yyyyMMddHH|yyyyMMdd|yyyyMM',
+    status          VARCHAR(16)  NOT NULL COMMENT 'ok|failed|skipped',
+    rows_hint       BIGINT       NULL COMMENT '成功加载行数；失败/跳过为空',
+    dag_id          VARCHAR(256) NULL COMMENT '对应 DAG id',
+    run_id          VARCHAR(256) NULL COMMENT '对应 DagRun id',
+    loaded_at       DATETIME     NOT NULL COMMENT '加载完成时间 UTC',
+    PRIMARY KEY (id),
+    UNIQUE KEY uk_hub_load_record_job_layer_part (job_id, layer, partition_key),
+    KEY idx_hub_load_record_part (partition_key, ingest_type)
+) ENGINE=InnoDB COMMENT='湖仓同步 / 二三方采集 ODS 加载记录';

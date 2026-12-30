@@ -75,6 +75,14 @@ const http = axios.create({
   timeout: 60000,
 })
 
+export function setApiBase(base: string): void {
+  http.defaults.baseURL = base
+}
+
+export function getApiBase(): string {
+  return String(http.defaults.baseURL || '')
+}
+
 http.interceptors.request.use((config) => {
   const token = readAuthToken()
   if (token) {

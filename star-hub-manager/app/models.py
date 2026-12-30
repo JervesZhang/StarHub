@@ -685,30 +685,21 @@ class HubS3Source(AutoIncrementIdMixin, SoftDeleteMixin, Base):
     updated_at: Mapped[datetime] = mapped_column(DateTime)
 
 
-class HubJdbcInstance(AutoIncrementIdMixin, SoftDeleteMixin, Base):
-    """JDBC 实例：引擎 + host + port。"""
-
-    __tablename__ = "hub_jdbc_instance"
-    __table_args__ = (UniqueConstraint("name", name="uk_hub_jdbc_instance_name"),)
-
-    name: Mapped[str] = mapped_column(String(64))
-    engine: Mapped[str] = mapped_column(String(16))
-    host: Mapped[str] = mapped_column(String(256))
-    port: Mapped[int] = mapped_column(Integer, default=3306)
-    created_by: Mapped[str] = mapped_column(String(64), default="")
-    updated_by: Mapped[str] = mapped_column(String(64), default="")
-    created_at: Mapped[datetime] = mapped_column(DateTime)
-    updated_at: Mapped[datetime] = mapped_column(DateTime)
-
-
 class HubJdbcSource(AutoIncrementIdMixin, SoftDeleteMixin, Base):
-    """JDBC 源：挂在实例下，账号与权限可不同。"""
+    """公共数仓：按 region 至多一条，到库级别。"""
 
     __tablename__ = "hub_jdbc_source"
-    __table_args__ = (UniqueConstraint("name", name="uk_hub_jdbc_source_name"),)
+    __table_args__ = (
+        UniqueConstraint("name", name="uk_hub_jdbc_source_name"),
+        UniqueConstraint("region", name="uk_hub_jdbc_source_region"),
+    )
 
     name: Mapped[str] = mapped_column(String(64))
-    instance_name: Mapped[str] = mapped_column(String(64))
+    region: Mapped[str] = mapped_column(String(64), default="")
+    engine: Mapped[str] = mapped_column(String(16), default="starrocks")
+    host: Mapped[str] = mapped_column(String(256), default="")
+    port: Mapped[int] = mapped_column(Integer, default=9030)
+    instance_name: Mapped[str] = mapped_column(String(64), default="")
     database_name: Mapped[str] = mapped_column(String(128))
     db_user: Mapped[str] = mapped_column(String(128))
     db_password: Mapped[str] = mapped_column(EncryptedString(1024))
@@ -735,14 +726,27 @@ class HubJob(AutoIncrementIdMixin, SoftDeleteMixin, Base):
     """统一接入任务。CDC job_id = instance.schema。"""
 
     __tablename__ = "hub_job"
-    __table_args__ = (UniqueConstraint("job_id", name="uk_hub_job_job_id"),)
+    __table_args__ = (
+        UniqueConstraint("job_id", name="uk_hub_job_job_id"),
+        Index("idx_hub_job_release_status", "release_status", "updated_at"),
+        Index("idx_hub_job_last_release_task", "last_release_task_id"),
+    )
 
     job_id: Mapped[str] = mapped_column(String(256))
     job_name: Mapped[str] = mapped_column(String(256))
     ingest_type: Mapped[str] = mapped_column(String(16))
     source_type: Mapped[str | None] = mapped_column(String(16), nullable=True)
-    lifecycle: Mapped[str] = mapped_column(String(32), default="pending_classify")
+    lifecycle: Mapped[str] = mapped_column(String(32), default="pending_approval")
     enabled: Mapped[int] = mapped_column(TINYINT, default=0)
+    release_status: Mapped[str] = mapped_column(String(32), default="pending_publish")
+    release_error_code: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    release_error_message: Mapped[str | None] = mapped_column(String(2048), nullable=True)
+    actual_enabled: Mapped[int] = mapped_column(TINYINT, default=0)
+    airflow_ready: Mapped[int] = mapped_column(TINYINT, default=0)
+    last_release_task_id: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    last_release_requested_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    last_released_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    last_synced_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     source_ref: Mapped[str] = mapped_column(String(128), default="")
     s3_source: Mapped[str] = mapped_column(String(64), default="")
     create_lake: Mapped[int] = mapped_column(TINYINT, default=1)
@@ -757,25 +761,6 @@ class HubJob(AutoIncrementIdMixin, SoftDeleteMixin, Base):
     classify_deferred: Mapped[int] = mapped_column(TINYINT, default=0)
     created_by: Mapped[str] = mapped_column(String(64), default="")
     updated_by: Mapped[str] = mapped_column(String(64), default="")
-    created_at: Mapped[datetime] = mapped_column(DateTime)
-    updated_at: Mapped[datetime] = mapped_column(DateTime)
-
-
-class HubClassifyTask(AutoIncrementIdMixin, Base):
-    """分级分类标注任务。CDC 一任务可多表，一行一表。"""
-
-    __tablename__ = "hub_classify_task"
-    __table_args__ = (
-        UniqueConstraint("task_id", name="uk_hub_classify_task_id"),
-        Index("idx_hub_classify_job", "job_id"),
-    )
-
-    task_id: Mapped[str] = mapped_column(String(64))
-    job_id: Mapped[str] = mapped_column(String(256))
-    table_name: Mapped[str] = mapped_column(String(128))
-    table_level: Mapped[str | None] = mapped_column(String(8), nullable=True)
-    columns_json: Mapped[list | None] = mapped_column(JSON, nullable=True)
-    status: Mapped[str] = mapped_column(String(16), default="pending")
     created_at: Mapped[datetime] = mapped_column(DateTime)
     updated_at: Mapped[datetime] = mapped_column(DateTime)
 
@@ -805,23 +790,220 @@ class HubJobSchemaHistory(AutoIncrementIdMixin, Base):
 
 
 class HubDag(AutoIncrementIdMixin, Base):
-    """本服务登记的 Airflow DAG。"""
+    """Airflow DAG 实体。保留旧字段兼容现有登记逻辑。"""
 
     __tablename__ = "hub_dag"
     __table_args__ = (
         UniqueConstraint("dag_id", name="uk_hub_dag_dag_id"),
         Index("idx_hub_dag_job", "job_id"),
+        Index("idx_hub_dag_publish_status", "publish_status", "updated_at"),
+        Index("idx_hub_dag_run_kind", "run_kind", "ingest_type"),
+        Index("idx_hub_dag_last_publish_task", "last_publish_task_id"),
+        Index("idx_hub_dag_airflow_seen", "airflow_seen", "updated_at"),
     )
 
     dag_id: Mapped[str] = mapped_column(String(256))
-    job_id: Mapped[str] = mapped_column(String(256))
+    job_id: Mapped[str] = mapped_column(String(256), default="")
+    ingest_type: Mapped[str] = mapped_column(String(16), default="")
     run_kind: Mapped[str] = mapped_column(String(32))
+    template_name: Mapped[str] = mapped_column(String(64), default="")
+    template_version: Mapped[str] = mapped_column(String(64), default="")
+    dag_scope: Mapped[str] = mapped_column(String(16), default="job")
     ods_table: Mapped[str | None] = mapped_column(String(256), nullable=True)
     subtitle: Mapped[str | None] = mapped_column(String(256), nullable=True)
     paused: Mapped[int] = mapped_column(TINYINT, default=0)
     schedule_json: Mapped[dict | None] = mapped_column(JSON, nullable=True)
+    config_bucket: Mapped[str] = mapped_column(String(128), default="")
+    config_current_key: Mapped[str] = mapped_column(String(1024), default="")
+    config_version: Mapped[int] = mapped_column(BigInteger, default=0)
+    config_etag: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    config_sha256: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    desired_schedule_json: Mapped[dict | None] = mapped_column(JSON, nullable=True)
+    actual_schedule_json: Mapped[dict | None] = mapped_column(JSON, nullable=True)
+    desired_paused: Mapped[int] = mapped_column(TINYINT, default=0)
+    actual_paused: Mapped[int | None] = mapped_column(TINYINT, nullable=True)
+    publish_status: Mapped[str] = mapped_column(String(32), default="pending")
+    airflow_seen: Mapped[int] = mapped_column(TINYINT, default=0)
+    last_seen_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    last_publish_task_id: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    last_published_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    last_parsed_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    last_synced_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    last_error_code: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    last_error_message: Mapped[str | None] = mapped_column(String(2048), nullable=True)
+    created_by: Mapped[str] = mapped_column(String(64), default="")
+    updated_by: Mapped[str] = mapped_column(String(64), default="")
     created_at: Mapped[datetime] = mapped_column(DateTime)
     updated_at: Mapped[datetime] = mapped_column(DateTime)
+
+
+class HubJobDag(AutoIncrementIdMixin, Base):
+    """任务与 DAG 多对多关系。"""
+
+    __tablename__ = "hub_job_dag"
+    __table_args__ = (
+        UniqueConstraint("job_id", "dag_id", name="uk_hub_job_dag_job_dag"),
+        Index("idx_hub_job_dag_job", "job_id"),
+        Index("idx_hub_job_dag_dag", "dag_id"),
+        Index("idx_hub_job_dag_required", "job_id", "required_for_enable"),
+    )
+
+    job_id: Mapped[str] = mapped_column(String(256))
+    dag_id: Mapped[str] = mapped_column(String(256))
+    relation_type: Mapped[str] = mapped_column(String(16), default="primary")
+    required_for_enable: Mapped[int] = mapped_column(TINYINT, default=1)
+    created_at: Mapped[datetime] = mapped_column(DateTime)
+    updated_at: Mapped[datetime] = mapped_column(DateTime)
+
+
+class HubReleaseTask(AutoIncrementIdMixin, Base):
+    """DAG 发布与同步异步任务队列。"""
+
+    __tablename__ = "hub_release_task"
+    __table_args__ = (
+        UniqueConstraint("dedupe_key", name="uk_hub_release_task_dedupe"),
+        Index("idx_hub_release_task_status_next", "status", "next_run_at", "priority"),
+        Index("idx_hub_release_task_job", "job_id", "created_at"),
+        Index("idx_hub_release_task_dag", "dag_id", "created_at"),
+        Index("idx_hub_release_task_trace", "trace_id", "created_at"),
+        Index("idx_hub_release_task_lease", "status", "lease_expires_at"),
+    )
+
+    task_type: Mapped[str] = mapped_column(String(32))
+    resource_type: Mapped[str] = mapped_column(String(16), default="job")
+    job_id: Mapped[str | None] = mapped_column(String(256), nullable=True)
+    dag_id: Mapped[str | None] = mapped_column(String(256), nullable=True)
+    trace_id: Mapped[str] = mapped_column(String(64), default="")
+    request_id: Mapped[str] = mapped_column(String(64), default="")
+    approval_id: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    operator: Mapped[str] = mapped_column(String(64), default="")
+    dedupe_key: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    payload_json: Mapped[dict | None] = mapped_column(JSON, nullable=True)
+    audit_context_json: Mapped[dict | None] = mapped_column(JSON, nullable=True)
+    status: Mapped[str] = mapped_column(String(16), default="pending")
+    attempt_count: Mapped[int] = mapped_column(Integer, default=0)
+    max_attempts: Mapped[int] = mapped_column(Integer, default=10)
+    priority: Mapped[int] = mapped_column(Integer, default=100)
+    next_run_at: Mapped[datetime] = mapped_column(DateTime)
+    lease_owner: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    lease_expires_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    started_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    error_code: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    error_message: Mapped[str | None] = mapped_column(String(2048), nullable=True)
+    result_json: Mapped[dict | None] = mapped_column(JSON, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime)
+    updated_at: Mapped[datetime] = mapped_column(DateTime)
+
+
+class HubDagPublishLog(AutoIncrementIdMixin, Base):
+    """DAG 配置发布历史。"""
+
+    __tablename__ = "hub_dag_publish_log"
+    __table_args__ = (
+        UniqueConstraint("dag_id", "publish_version", "attempt_no", name="uk_hub_dag_publish_ver_attempt"),
+        Index("idx_hub_dag_publish_release_task", "release_task_id"),
+        Index("idx_hub_dag_publish_trace", "trace_id", "created_at"),
+        Index("idx_hub_dag_publish_log_status", "status", "created_at"),
+    )
+
+    dag_id: Mapped[str] = mapped_column(String(256))
+    publish_version: Mapped[int] = mapped_column(BigInteger)
+    attempt_no: Mapped[int] = mapped_column(Integer, default=1)
+    action: Mapped[str] = mapped_column(String(32), default="publish")
+    trace_id: Mapped[str] = mapped_column(String(64), default="")
+    request_id: Mapped[str] = mapped_column(String(64), default="")
+    release_task_id: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    approval_id: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    operator: Mapped[str] = mapped_column(String(64), default="")
+    config_bucket: Mapped[str] = mapped_column(String(128), default="")
+    config_key: Mapped[str] = mapped_column(String(1024), default="")
+    config_etag: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    config_sha256: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    status: Mapped[str] = mapped_column(String(32), default="prepared")
+    error_code: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    error_message: Mapped[str | None] = mapped_column(String(2048), nullable=True)
+    detail_json: Mapped[dict | None] = mapped_column(JSON, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime)
+
+
+class HubApiAuditLog(AutoIncrementIdMixin, Base):
+    """平台入口 API 审计。"""
+
+    __tablename__ = "hub_api_audit_log"
+    __table_args__ = (
+        UniqueConstraint("request_id", name="uk_hub_api_audit_request_id"),
+        Index("idx_hub_api_audit_trace", "trace_id", "created_at"),
+        Index("idx_hub_api_audit_operator", "operator", "created_at"),
+        Index("idx_hub_api_audit_job", "job_id", "created_at"),
+        Index("idx_hub_api_audit_path", "path", "created_at"),
+        Index("idx_hub_api_audit_created", "created_at"),
+    )
+
+    trace_id: Mapped[str] = mapped_column(String(64), default="")
+    request_id: Mapped[str] = mapped_column(String(64), default="")
+    parent_request_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    datacenter: Mapped[str] = mapped_column(String(32), default="")
+    environment: Mapped[str] = mapped_column(String(32), default="")
+    operator: Mapped[str] = mapped_column(String(64), default="")
+    operator_role: Mapped[str] = mapped_column(String(64), default="")
+    caller_type: Mapped[str] = mapped_column(String(32), default="user")
+    source_ip: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    http_method: Mapped[str] = mapped_column(String(16), default="")
+    path: Mapped[str] = mapped_column(String(512), default="")
+    operation_type: Mapped[str] = mapped_column(String(128), default="")
+    resource_type: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    resource_key: Mapped[str | None] = mapped_column(String(256), nullable=True)
+    job_id: Mapped[str | None] = mapped_column(String(256), nullable=True)
+    approval_id: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    requester: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    reviewer: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    request_summary_json: Mapped[dict | None] = mapped_column(JSON, nullable=True)
+    response_status: Mapped[int] = mapped_column(Integer, default=200)
+    result: Mapped[str] = mapped_column(String(16), default="success")
+    error_code: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    error_message: Mapped[str | None] = mapped_column(String(1024), nullable=True)
+    duration_ms: Mapped[int] = mapped_column(Integer, default=0)
+    created_at: Mapped[datetime] = mapped_column(DateTime)
+
+
+class HubComponentCallLog(AutoIncrementIdMixin, Base):
+    """外部组件调用审计。"""
+
+    __tablename__ = "hub_component_call_log"
+    __table_args__ = (
+        Index("idx_hub_component_trace", "trace_id", "created_at"),
+        Index("idx_hub_component_request", "request_id", "created_at"),
+        Index("idx_hub_component_release_task", "release_task_id"),
+        Index("idx_hub_component_type", "component_type", "created_at"),
+        Index("idx_hub_component_job", "job_id", "created_at"),
+        Index("idx_hub_component_dag", "dag_id", "created_at"),
+        Index("idx_hub_component_external_req", "external_request_id"),
+    )
+
+    trace_id: Mapped[str] = mapped_column(String(64), default="")
+    request_id: Mapped[str] = mapped_column(String(64), default="")
+    parent_request_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    release_task_id: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    component_type: Mapped[str] = mapped_column(String(32), default="")
+    component_instance: Mapped[str] = mapped_column(String(128), default="")
+    action: Mapped[str] = mapped_column(String(64), default="")
+    target: Mapped[str] = mapped_column(String(512), default="")
+    job_id: Mapped[str | None] = mapped_column(String(256), nullable=True)
+    dag_id: Mapped[str | None] = mapped_column(String(256), nullable=True)
+    run_id: Mapped[str | None] = mapped_column(String(256), nullable=True)
+    task_id: Mapped[str | None] = mapped_column(String(256), nullable=True)
+    success: Mapped[int] = mapped_column(TINYINT, default=0)
+    retry_count: Mapped[int] = mapped_column(Integer, default=0)
+    duration_ms: Mapped[int] = mapped_column(Integer, default=0)
+    status_code: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    error_code: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    error_message: Mapped[str | None] = mapped_column(String(1024), nullable=True)
+    external_request_id: Mapped[str | None] = mapped_column(String(256), nullable=True)
+    request_summary_json: Mapped[dict | None] = mapped_column(JSON, nullable=True)
+    response_summary_json: Mapped[dict | None] = mapped_column(JSON, nullable=True)
+    component_detail_json: Mapped[dict | None] = mapped_column(JSON, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime)
 
 
 class HubDoneObservation(AutoIncrementIdMixin, Base):
@@ -856,3 +1038,24 @@ class HubDoneObservation(AutoIncrementIdMixin, Base):
     dag_id: Mapped[str | None] = mapped_column(String(256), nullable=True)
     run_id: Mapped[str | None] = mapped_column(String(256), nullable=True)
     observed_at: Mapped[datetime] = mapped_column(DateTime)
+
+
+class HubLoadRecord(AutoIncrementIdMixin, Base):
+    """湖仓同步 / 二三方采集 ODS 加载记录。只读观测，不作放行条件。"""
+
+    __tablename__ = "hub_load_record"
+    __table_args__ = (
+        UniqueConstraint("job_id", "layer", "partition_key", name="uk_hub_load_record_job_layer_part"),
+        Index("idx_hub_load_record_part", "partition_key", "ingest_type"),
+    )
+
+    job_id: Mapped[str] = mapped_column(String(256))
+    ingest_type: Mapped[str] = mapped_column(String(16))
+    ods_table: Mapped[str] = mapped_column(String(256), default="")
+    layer: Mapped[str] = mapped_column(String(16), default="ods")
+    partition_key: Mapped[str] = mapped_column(String(16))
+    status: Mapped[str] = mapped_column(String(16))
+    rows_hint: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    dag_id: Mapped[str | None] = mapped_column(String(256), nullable=True)
+    run_id: Mapped[str | None] = mapped_column(String(256), nullable=True)
+    loaded_at: Mapped[datetime] = mapped_column(DateTime)

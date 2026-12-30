@@ -1,0 +1,212 @@
+{
+  "scope": "REAL_AIRFLOW_LOCAL_DAGBAG_SERIALIZATION_NOT_DEPLOYED_PLATFORM",
+  "airflow_version": "3.1.8",
+  "network_attempts": 0,
+  "provider_endpoints": [
+    [
+      "GET",
+      "2.2/jobs/get"
+    ],
+    [
+      "POST",
+      "2.2/jobs/run-now"
+    ],
+    [
+      "GET",
+      "2.2/jobs/runs/get"
+    ],
+    [
+      "GET",
+      "2.2/jobs/runs/get-output"
+    ],
+    [
+      "POST",
+      "2.2/jobs/runs/repair"
+    ],
+    [
+      "GET",
+      "2.2/jobs/runs/get"
+    ]
+  ],
+  "dags": [
+    {
+      "dag_id": "cdc_schema_load",
+      "serialized_sha256": "19ba3b3e4e1acf1428c20dcc081973e4077009a09dde1b1f84c96188f0bd2e80",
+      "operator_module": "starhub_r_ec50b714de061779854829bb.starhub_factory.operators",
+      "responsibility_interval": {
+        "start": "2026-12-28T16:00:00+00:00",
+        "end": "2026-12-28T17:00:00+00:00",
+        "partition_key": "2026122900",
+        "timezone": "Asia/Singapore"
+      },
+      "status": "PASS"
+    },
+    {
+      "dag_id": "cdc_binlog_load",
+      "serialized_sha256": "edd2c18c50b5aaa3b133067d24e7749977695cc9019e1373de442a552046230b",
+      "operator_module": "starhub_r_ec50b714de061779854829bb.starhub_factory.operators",
+      "responsibility_interval": {
+        "start": "2026-12-28T16:00:00+00:00",
+        "end": "2026-12-28T17:00:00+00:00",
+        "partition_key": "2026122900",
+        "timezone": "Asia/Singapore"
+      },
+      "status": "PASS"
+    },
+    {
+      "dag_id": "cdc_ods_load",
+      "serialized_sha256": "94bb94b0ad9afb7e7bfcbc242335ff6d8897f390c7164ffbd0824355bc2938d1",
+      "operator_module": "starhub_r_ec50b714de061779854829bb.starhub_factory.operators",
+      "responsibility_interval": {
+        "start": "2026-12-28T16:00:00+00:00",
+        "end": "2026-12-28T17:00:00+00:00",
+        "partition_key": "2026122900",
+        "timezone": "Asia/Singapore"
+      },
+      "status": "PASS"
+    },
+    {
+      "dag_id": "jdbc_ods_load",
+      "serialized_sha256": "a4cd3a0ead5e92ae8992132b18362c0237757ed6ff50345232ee414532016e52",
+      "operator_module": "starhub_r_ec50b714de061779854829bb.starhub_factory.operators",
+      "responsibility_interval": {
+        "start": "2026-12-28T16:05:00+00:00",
+        "end": "2026-12-28T17:05:00+00:00",
+        "partition_key": "2026122900",
+        "timezone": "Asia/Singapore"
+      },
+      "status": "PASS"
+    },
+    {
+      "dag_id": "collect_ods_load",
+      "serialized_sha256": "c0cfb4a6648456f0ac45766cb43d0146a65d0adba0c483ee8f92a1b3e8262ed8",
+      "operator_module": "starhub_r_ec50b714de061779854829bb.starhub_factory.operators",
+      "responsibility_interval": {
+        "start": "2026-12-28T16:05:00+00:00",
+        "end": "2026-12-28T17:05:00+00:00",
+        "partition_key": "2026122900",
+        "timezone": "Asia/Singapore"
+      },
+      "status": "PASS"
+    },
+    {
+      "dag_id": "cdc_ods_load_di",
+      "serialized_sha256": "a1aabd40a78138df63527ed1eeba4937fbf4dfe897bc6b64ca95aada1cc7b200",
+      "operator_module": "starhub_r_ec50b714de061779854829bb.starhub_factory.operators",
+      "responsibility_interval": {
+        "start": "2026-12-28T16:00:00+00:00",
+        "end": "2026-12-29T16:00:00+00:00",
+        "partition_key": "20261229",
+        "timezone": "Asia/Singapore",
+        "source_start_hour": "2026122900",
+        "source_end_hour": "2026122923"
+      },
+      "status": "PASS"
+    },
+    {
+      "dag_id": "cdc_ods_load_df",
+      "serialized_sha256": "7467319f3ac29e25141212159e0c060d8a0b8abbdd7b8749560afa38854a4daa",
+      "operator_module": "starhub_r_ec50b714de061779854829bb.starhub_factory.operators",
+      "responsibility_interval": {
+        "start": "2026-12-28T16:00:00+00:00",
+        "end": "2026-12-29T16:00:00+00:00",
+        "partition_key": "20261229",
+        "timezone": "Asia/Singapore",
+        "source_start_hour": "2026122900",
+        "source_end_hour": "2026122923"
+      },
+      "status": "PASS"
+    },
+    {
+      "dag_id": "jdbc_month_end_1",
+      "serialized_sha256": "f66125b74c52e6b934611ae8c9147d5deeb0afa557e9a729e366dc74450ab904",
+      "operator_module": "starhub_r_ec50b714de061779854829bb.starhub_factory.operators",
+      "responsibility_interval": {
+        "start": "2026-11-30T16:00:00+00:00",
+        "end": "2026-12-31T16:00:00+00:00",
+        "partition_key": "202612",
+        "timezone": "Asia/Singapore"
+      },
+      "status": "PASS"
+    },
+    {
+      "dag_id": "jdbc_month_end_2",
+      "serialized_sha256": "d18df30158ce26d563ab4f539e1aae15c80c37fe9ceccec1a294dcd85a986cd9",
+      "operator_module": "starhub_r_ec50b714de061779854829bb.starhub_factory.operators",
+      "responsibility_interval": {
+        "start": "2026-11-30T16:00:00+00:00",
+        "end": "2026-12-31T16:00:00+00:00",
+        "partition_key": "202612",
+        "timezone": "Asia/Singapore"
+      },
+      "status": "PASS"
+    },
+    {
+      "dag_id": "jdbc_month_end_27",
+      "serialized_sha256": "4e78f19711beacdca5852979be09a17d879f77b104ed9c9da565927fdc67310b",
+      "operator_module": "starhub_r_ec50b714de061779854829bb.starhub_factory.operators",
+      "responsibility_interval": {
+        "start": "2026-12-31T16:00:00+00:00",
+        "end": "2027-01-31T16:00:00+00:00",
+        "partition_key": "202701",
+        "timezone": "Asia/Singapore"
+      },
+      "status": "PASS"
+    },
+    {
+      "dag_id": "jdbc_incremental_hourly",
+      "serialized_sha256": "a4ef56f14157817c5c121d5c4bea9fcbd4fc4827b68ddbee86a44dec4199ed75",
+      "operator_module": "starhub_r_ec50b714de061779854829bb.starhub_factory.operators",
+      "responsibility_interval": {
+        "start": "2026-12-28T16:00:00+00:00",
+        "end": "2026-12-28T17:00:00+00:00",
+        "partition_key": "2026122900",
+        "timezone": "Asia/Singapore"
+      },
+      "status": "PASS"
+    },
+    {
+      "dag_id": "jdbc_incremental_daily",
+      "serialized_sha256": "b7df458a7f6736c9afc1cde2cdc700b93adab71e9a576ff9346e15efa3756743",
+      "operator_module": "starhub_r_ec50b714de061779854829bb.starhub_factory.operators",
+      "responsibility_interval": {
+        "start": "2026-12-28T16:00:00+00:00",
+        "end": "2026-12-29T16:00:00+00:00",
+        "partition_key": "20261229",
+        "timezone": "Asia/Singapore"
+      },
+      "status": "PASS"
+    },
+    {
+      "dag_id": "jdbc_incremental_weekly",
+      "serialized_sha256": "c469359bf48da1462e87f383e0267ab537c1c9d749f89d8eb45ea00af7d66df3",
+      "operator_module": "starhub_r_ec50b714de061779854829bb.starhub_factory.operators",
+      "responsibility_interval": {
+        "start": "2027-01-03T16:00:00+00:00",
+        "end": "2027-01-10T16:00:00+00:00",
+        "partition_key": "20270104",
+        "timezone": "Asia/Singapore"
+      },
+      "status": "PASS"
+    },
+    {
+      "dag_id": "jdbc_incremental_monthly",
+      "serialized_sha256": "f6ab387f76ca4e1f2e2c047644db32c00e5b51a2e063ae4a3929dff1e3f11bf8",
+      "operator_module": "starhub_r_ec50b714de061779854829bb.starhub_factory.operators",
+      "responsibility_interval": {
+        "start": "2026-12-31T16:00:00+00:00",
+        "end": "2027-01-31T16:00:00+00:00",
+        "partition_key": "202701",
+        "timezone": "Asia/Singapore"
+      },
+      "status": "PASS"
+    }
+  ],
+  "month_end_checks": 1458,
+  "fresh_deserialization": {
+    "dags": 14,
+    "network_attempts": 0,
+    "installed_plugin_only": true,
+    "status": "PASS"
+  }
+}

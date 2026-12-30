@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { ref, reactive, onMounted } from 'vue'
+import { ref, reactive, onMounted, watch } from 'vue'
+import { useRoute } from 'vue-router'
 import { message } from 'ant-design-vue'
 import { getAudit } from '@/api/index'
 import type { AuditRow } from '@/api/types'
@@ -7,8 +8,12 @@ import { useAppStore } from '@/stores/app'
 import { defaultAuditRange, formatUtc, wallClockRangeError, wallClockToIso } from '@/utils/time'
 import { handleApiError } from '@/utils/error'
 import { TABLE_PAGE_SIZE, tablePagination } from '@/utils/pagination'
+import UnifiedAuditTable from './UnifiedAuditTable.vue'
 
 const app = useAppStore()
+const route = useRoute()
+const activeKind = ref('legacy')
+watch(() => route.query.kind, kind => { activeKind.value = kind === 'api' || kind === 'component-calls' ? kind : 'legacy' }, { immediate: true })
 const filter = reactive({
   action: '',
   target: '',
@@ -81,7 +86,14 @@ function nowrapCell() {
 <template>
   <div>
     <div class="crumb">数据集成 / 系统 / 审计日志</div>
-    <h1 style="margin: 0 0 12px; font-size: 22px; font-weight: 700">审计日志</h1>
+    <h1 style="margin: 0 0 12px; font-size: 24px; font-weight: 700">审计日志</h1>
+    <a-radio-group v-model:value="activeKind" style="margin-bottom: 12px" button-style="solid">
+      <a-radio-button value="legacy">业务审计</a-radio-button>
+      <a-radio-button value="api">平台 API</a-radio-button>
+      <a-radio-button value="component-calls">外部组件调用</a-radio-button>
+    </a-radio-group>
+    <UnifiedAuditTable v-if="activeKind === 'api' || activeKind === 'component-calls'" :key="activeKind" :kind="activeKind" />
+    <template v-else>
     <div class="filters">
       <div class="f">
         <span>开始 ({{ app.timezone }})</span>
@@ -148,6 +160,7 @@ function nowrapCell() {
         <template v-else-if="column.key === 'detail'"><span class="t2">{{ detailText(record.detail) }}</span></template>
       </template>
     </a-table>
+    </template>
   </div>
 </template>
 

@@ -1,0 +1,91 @@
+{
+  "scope": "LOCAL_REVIEW_REPRODUCTIONS_NO_VENDOR_WRITES",
+  "assertion_meaning": "PASS means an observed defect was reproduced",
+  "rollback": {
+    "missing": ".airflowignore",
+    "error": "FileNotFoundError"
+  },
+  "old_retry": {
+    "before": "2026122909",
+    "after": "2026122908",
+    "new_submissions_on_retry": 0,
+    "actual_delta_version": 101,
+    "latest_receipt_commit": 100,
+    "downstream_error": "source Delta contains unverified commits"
+  },
+  "daily_modes": [
+    {
+      "mode": "di",
+      "remote_error": "daily warehouse mode requires the complete day-end hour",
+      "airflow_errors": [
+        "remote execution failed; ownership retained for recovery",
+        "target owned by unfinished execution; recovery required"
+      ],
+      "retained_lease": "running",
+      "release_error": "remote submission may exist; unsubmitted release forbidden"
+    },
+    {
+      "mode": "df",
+      "remote_error": "daily warehouse mode requires the complete day-end hour",
+      "airflow_errors": [
+        "remote execution failed; ownership retained for recovery",
+        "target owned by unfinished execution; recovery required"
+      ],
+      "retained_lease": "running",
+      "release_error": "remote submission may exist; unsubmitted release forbidden"
+    }
+  ],
+  "manager_cron": {
+    "expected_cron": "5 * * * *",
+    "observed_cron": "55 * * * *",
+    "task_status": "succeeded",
+    "job_status": "active",
+    "actual_enabled": 1,
+    "resume_requested": true
+  },
+  "frontend_error": {
+    "api_error": {
+      "code": "S3Error",
+      "message": "publication failed"
+    },
+    "component_fields_present_in_api": false
+  },
+  "cron_windows": {
+    "airflow_version": "3.1.8",
+    "windows": [
+      {
+        "frequency": "hourly",
+        "cron": "5 * * * *",
+        "interval": {
+          "start": "2026-12-28T16:05:00+00:00",
+          "end": "2026-12-28T17:05:00+00:00",
+          "partition_key": "2026122900",
+          "timezone": "Asia/Singapore"
+        },
+        "query": "SELECT * FROM `sales`.`orders` WHERE `updated_at`>='2026-12-29 00:05:00' AND `updated_at`<'2026-12-29 01:05:00'"
+      },
+      {
+        "frequency": "daily",
+        "cron": "0 1 * * *",
+        "interval": {
+          "start": "2026-12-28T17:00:00+00:00",
+          "end": "2026-12-29T17:00:00+00:00",
+          "partition_key": "20261229",
+          "timezone": "Asia/Singapore"
+        },
+        "query": "SELECT * FROM `sales`.`orders` WHERE `updated_at`>='2026-12-29 01:00:00' AND `updated_at`<'2026-12-30 01:00:00'"
+      },
+      {
+        "frequency": "monthly",
+        "cron": "0 1 1 * *",
+        "interval": {
+          "start": "2026-12-31T17:00:00+00:00",
+          "end": "2027-01-31T17:00:00+00:00",
+          "partition_key": "202701",
+          "timezone": "Asia/Singapore"
+        },
+        "query": "SELECT * FROM `sales`.`orders` WHERE `updated_at`>='2027-01-01 01:00:00' AND `updated_at`<'2027-02-01 01:00:00'"
+      }
+    ]
+  }
+}
