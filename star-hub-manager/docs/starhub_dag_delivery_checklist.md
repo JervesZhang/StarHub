@@ -37,7 +37,8 @@
 | 运行包/恢复/代码发布 pytest | **156 passed** | 含本轮新增 44 项历史标记缺失、JSON 损坏、租约获取竞态及原 run 恢复；保留此前流程与完整回滚/插件制品回归。 |
 | 前端 Node 测试 | **23 passed** | 含已受理/实际状态、轮询终态、真实 API 错误摘要及月调度。 |
 | Vue/TypeScript + Vite | **通过** | 本地依赖下类型检查和生产构建。 |
-| 实际 Airflow 3.1.8 | **5 类模板、14 个变体、1,458 次月末边界通过，网络请求 0** | 真实 DagBag、序列化、14 DAG 独立进程反序列化、CDC 日责任与 JDBC 四周期、倒数月调度和安装的 Databricks Provider 端点；Windows 本地成功，Linux CI 为平台基线。 |
+| 当前 Airflow 3.3.1 | 以本次 CI 的 airflow.json 和 Worker 预检为准 | [版本、校验和环境验收](../../templates/airflow/STARHUB_DEPLOYMENT.md) |
+| 历史 Airflow 3.1.8 | **5 类模板、14 个变体、1,458 次月末边界通过，网络请求 0** | 真实 DagBag、序列化、14 DAG 独立进程反序列化、CDC 日责任与 JDBC 四周期、倒数月调度和安装的 Databricks Provider 端点；Windows 本地成功，Linux CI 为平台基线。 |
 | 实际 Spark 3.5.3 | **前轮 9 案通过** | 本轮 SQL 未变，未重跑；六数仓模式、生命周期/NULL/缺失/删除重建和 CDC 类型投影；read_files 输入以同类型内存关系替换。 |
 | 编译/契约/工作流/空白 | **通过** | Manager、Factory、runtime、Notebook、工具、同源契约、YAML/嵌入 Python、git diff --check。 |
 

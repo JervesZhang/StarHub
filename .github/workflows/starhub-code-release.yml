@@ -59,12 +59,19 @@ jobs:
           node-version: '24.12.0'
           cache: pnpm
           cache-dependency-path: star-hub-front/pnpm-lock.yaml
+      - name: Prepare checksum-verified JDBC driver for offline validation
+        run: |
+          curl -fsSL --retry 3 https://repo.maven.apache.org/maven2/com/mysql/mysql-connector-j/9.5.0/mysql-connector-j-9.5.0.jar -o "$RUNNER_TEMP/mysql-connector-j.jar"
+          echo "f2ca3dfaf00d4aa311470db7ea3051962944ba0cb60005a2f75467549c39f425  $RUNNER_TEMP/mysql-connector-j.jar" | sha256sum --check
+          echo "STARHUB_TEST_JDBC_JAR=$RUNNER_TEMP/mysql-connector-j.jar" >> "$GITHUB_ENV"
       - name: Install test and deployment dependencies
         run: |
           python -m venv .manager-ci
           .manager-ci/bin/python -m pip install -r star-hub-manager/requirements.txt pytest pytest-subtests databricks-sdk==0.180.0
           python -m venv .airflow-ci
-          .airflow-ci/bin/python -m pip install --constraint https://raw.githubusercontent.com/apache/airflow/constraints-3.1.8/constraints-3.12.txt apache-airflow==3.1.8 apache-airflow-providers-databricks==7.10.0 aiofiles==24.1.0
+          .airflow-ci/bin/python -m pip install -r templates/airflow/requirements-airflow-ci.txt
+          .airflow-ci/bin/python -m pip check
+          CLASSPATH="$STARHUB_TEST_JDBC_JAR" .airflow-ci/bin/python templates/airflow/validate_starhub_airflow.py --worker-preflight
           python -m venv .spark-ci
           .spark-ci/bin/python -m pip install pyspark==3.5.3 py4j==0.10.9.7
       - name: Complete code gates

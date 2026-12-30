@@ -1,8 +1,9 @@
-"""Real Airflow 3.1.8 DagBag/serialization validation with all network calls blocked."""
+"""Real Airflow 3.3.1 DagBag/serialization validation with all network calls blocked."""
 import argparse
 from copy import deepcopy
 from datetime import timedelta
 import hashlib
+from importlib.metadata import version
 import json
 import os
 from pathlib import Path
@@ -33,10 +34,10 @@ def denied(*args, **kwargs):
     attempts.append(True)
     raise RuntimeError('deserialization network forbidden')
 with patch.object(socket.socket, 'connect', denied), patch.object(socket.socket, 'connect_ex', denied), patch('socket.create_connection', denied):
-    from airflow.serialization.serialized_objects import SerializedDAG
+    from airflow.serialization.serialized_objects import DagSerialization
     dags = json.loads(Path(sys.argv[1]).read_text(encoding='utf-8'))
     for item in dags:
-        restored = SerializedDAG.from_dict(item['serialized'])
+        restored = DagSerialization.from_dict(item['serialized'])
         assert restored.timetable.serialize() == item['timetable']
         assert restored.timetable.summary == item['summary']
     import starhub_monthly_timetable
@@ -54,10 +55,115 @@ print('FRESH_SERIALIZATION_RESULT=' + json.dumps({'dags': len(dags), 'network_at
                            if line.startswith("FRESH_SERIALIZATION_RESULT=")))
 
 
+def verify_versions():
+    if sys.version_info[:2] != (3, 12):
+        raise RuntimeError("MWAA 3.3.1 validation requires Python 3.12")
+    actual = {"python": sys.version.split()[0]}
+    for line in Path(__file__).with_name("requirements-airflow-ci.txt").read_text().splitlines():
+        if "==" not in line:
+            continue
+        name, expected = line.split("==")
+        actual[name] = version(name)
+        if actual[name] != expected:
+            raise RuntimeError(f"{name} requires {expected}, found {actual[name]}")
+    actual["pyarrow"] = version("pyarrow")
+    return actual
+
+
+def verify_worker(config, spec, interval):
+    """Exercise a real JVM, driver, JDBC rowset and our Arrow conversion without a database."""
+    import io
+    from unittest.mock import MagicMock
+    import jpype
+    import pyarrow.parquet as pq
+    from airflow.sdk import BaseHook
+    from starhub_runtime.jdbc import parquet_batches
+
+    jar = Path(os.environ["STARHUB_TEST_JDBC_JAR"]).resolve(strict=True)
+    if not jpype.isJVMStarted():
+        jpype.startJVM(classpath=[str(jar)])
+    java = jpype.JClass("java.lang.System").getProperty("java.version")
+    driver = jpype.JClass("com.mysql.cj.jdbc.Driver")()
+    binding = spec["jdbc_sources"][config["source"]["source_ref"]]
+    assert driver.acceptsURL(binding["url"])
+    rowset = jpype.JClass("javax.sql.rowset.RowSetProvider").newFactory().createCachedRowSet()
+    meta = jpype.JClass("javax.sql.rowset.RowSetMetaDataImpl")()
+    meta.setColumnCount(1)
+    meta.setColumnName(1, "id")
+    meta.setColumnLabel(1, "id")
+    meta.setColumnType(1, jpype.JClass("java.sql.Types").BIGINT)
+    rowset.setMetaData(meta)
+    rowset.moveToInsertRow()
+    rowset.updateLong(1, 42)
+    rowset.insertRow()
+    rowset.moveToCurrentRow()
+    rowset.beforeFirst()
+    bridge = MagicMock()
+    conn = bridge.connect.return_value
+    conn.createStatement.return_value.executeQuery.return_value = rowset
+    original = jpype.JClass
+    with patch.object(BaseHook, "get_connection", return_value=MagicMock(login="test", password="offline")), \
+            patch.object(jpype, "JClass", side_effect=lambda name: (lambda: bridge)
+                         if name == "com.mysql.cj.jdbc.Driver" else original(name)):
+        data, = parquet_batches(config, interval, binding)
+    conn.close.assert_called_once()
+    assert pq.read_table(io.BytesIO(data)).to_pylist() == [{"id": 42}]
+    return {"java": str(java), "driver": str(driver.getClass().getName()), "jar_sha256": hashlib.sha256(
+        jar.read_bytes()).hexdigest(), "jdbc_rowset_to_parquet": True, "live_connection": False}
+
+
+def verify_sensor(dag, context):
+    """Use real Airflow rescheduling/timeouts and replace only external evidence and alerts."""
+    from datetime import datetime, timezone
+    from importlib import import_module
+    from unittest.mock import MagicMock
+    from airflow.sdk.exceptions import AirflowRescheduleException, AirflowSensorTimeout
+    from airflow.providers.amazon.aws.hooks.base_aws import AwsBaseHook
+    from airflow.sdk import Variable
+
+    sensor = dag.get_task("wait_schema")
+    assert sensor.reschedule and sensor.timeout == 7200 and sensor.poke_interval == 60
+    execution = import_module(sensor.runtime_module + ".execution")
+    ti = MagicMock()
+    ti.get_first_reschedule_date.return_value = None
+    ctx = dict(context, ti=ti, task=sensor)
+    with patch.object(execution, "evidence_clients", return_value=(MagicMock(), MagicMock())), \
+            patch.object(execution, "schema_ready") as ready, \
+            patch.object(Variable, "get", return_value="offline-topic"), \
+            patch.object(AwsBaseHook, "get_conn", autospec=True) as aws:
+        ready.return_value = False
+        try:
+            sensor.execute(context=ctx)
+        except AirflowRescheduleException:
+            pass
+        else:
+            raise AssertionError("pending Schema did not reschedule")
+        ready.return_value = True
+        sensor.execute(context=ctx)
+        aws.assert_not_called()
+        for error, expected in ((execution.RuntimeFailure("explicit failure"), execution.RuntimeFailure),
+                                (None, AirflowSensorTimeout)):
+            ready.side_effect = error
+            ready.return_value = False
+            if error is None:
+                ti.get_first_reschedule_date.return_value = datetime.now(timezone.utc) - timedelta(hours=3)
+            try:
+                sensor.execute(context=ctx)
+            except expected:
+                pass
+            else:
+                raise AssertionError("Schema failure or timeout was swallowed")
+        assert aws.return_value.publish.call_count == 2
+        assert all(call.kwargs["TopicArn"] == "offline-topic" for call in aws.return_value.publish.call_args_list)
+    return {"reschedule": True, "success": True, "failure": True, "timeout": True, "mock_alerts": 2}
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--dependency-dir", type=Path)
     parser.add_argument("--output", type=Path)
+    parser.add_argument("--worker-preflight", action="store_true",
+                        help="Check installed versions and the worker's own JVM/CLASSPATH without opening connections")
     args = parser.parse_args()
     root = Path(__file__).resolve().parents[2]
     if args.dependency_dir:
@@ -65,6 +171,19 @@ def main():
         provider_dir = args.dependency_dir.resolve() / "provider-deps"
         if provider_dir.is_dir():
             sys.path.insert(0, str(provider_dir))
+    versions = verify_versions()
+    if args.worker_preflight:
+        import jpype
+        import pyarrow.parquet
+        from airflow.providers.databricks.hooks.databricks import DatabricksHook
+        from airflow.providers.amazon.aws.hooks.base_aws import AwsBaseHook
+        if not jpype.isJVMStarted():
+            jpype.startJVM()
+        driver = jpype.JClass("com.mysql.cj.jdbc.Driver")()
+        assert driver.acceptsURL("jdbc:mysql://test.invalid:3306/test")
+        print(json.dumps({"versions": versions, "java": str(jpype.JClass("java.lang.System").getProperty("java.version")),
+                          "driver": str(driver.getClass().getName()), "live_connection": False}))
+        return
     sys.path.insert(0, str(Path(__file__).parent / "tests"))
     from fixtures import configs, deployment
     from release_code import build, artifact_files
@@ -113,13 +232,12 @@ def main():
             raise RuntimeError("parse-time network forbidden")
         with patch.object(socket.socket, "connect", denied), patch.object(socket.socket, "connect_ex", denied), patch("socket.create_connection", denied):
             import airflow
-            from airflow.models.dagbag import DagBag
-            from airflow.serialization.serialized_objects import SerializedDAG
+            from airflow.dag_processing.dagbag import DagBag
+            from airflow.serialization.serialized_objects import DagSerialization
             from airflow.timetables.base import TimeRestriction
             import pendulum
-            if airflow.__version__ != "3.1.8":
-                raise AssertionError("validator requires the pinned Airflow 3.1.8 test baseline")
-            bag = DagBag(dag_folder=str(directory), include_examples=False, safe_mode=True)
+            assert airflow.__version__ == versions["apache-airflow"]
+            bag = DagBag(dag_folder=str(directory), safe_mode=True)
             assert not bag.import_errors, bag.import_errors
             assert set(bag.dags) == {c["dag_id"] for c in variants}, set(bag.dags)
             results, serialized_dags = [], []
@@ -135,11 +253,11 @@ def main():
                 task = dag.get_task(config["run_kind"])
                 assert task.retries == 2 and task.retry_delay == timedelta(seconds=60)
                 assert task.config == config and task.runtime_module.startswith(pointer["namespace"])
-                serialized = SerializedDAG.to_dict(dag)
+                serialized = DagSerialization.to_dict(dag)
                 serialized_dags.append({"serialized": serialized, "timetable": dag.timetable.serialize(),
                                         "summary": dag.timetable.summary})
-                SerializedDAG.validate_schema(serialized)
-                restored = SerializedDAG.from_dict(serialized)
+                DagSerialization.validate_schema(serialized)
+                restored = DagSerialization.from_dict(serialized)
                 assert restored.timetable.serialize() == dag.timetable.serialize()
                 assert restored.timetable.summary == dag.timetable.summary
                 restored_task = restored.get_task(task.task_id)
@@ -193,27 +311,61 @@ def main():
                     assert all(right - left == 1 for left, right in zip(months, months[1:]))
             assert not attempts, "parse attempted a network call"
             fresh_deserialization = validate_fresh_deserialization(directory, args.dependency_dir, serialized_dags)
+            jdbc_config = configs()[3]
+            start = pendulum.datetime(2026, 12, 29, tz="UTC")
+            task_context = {"data_interval_start": start, "data_interval_end": start.add(hours=1), "run_id": "offline"}
+            sensor = verify_sensor(bag.dags[configs()[1]["dag_id"]], task_context)
+            worker = verify_worker(jdbc_config, deployment(), interval_for(jdbc_config, task_context))
             # Exercise the installed provider's public methods, with HTTP itself replaced.
             from airflow.providers.databricks.hooks.databricks import DatabricksHook
-            from starhub_runtime.execution import Jobs
+            from starhub_runtime.execution import Jobs, services
+            from airflow.providers.amazon.aws.hooks.base_aws import AwsBaseHook
+            from types import SimpleNamespace
+            from unittest.mock import MagicMock
+            spec = deployment()
+            conn = SimpleNamespace(host="workspace.invalid", schema="https", port=443, extra_dejson={})
+            aws_clients = {"s3": MagicMock(), "kms": MagicMock()}
+            with patch.object(AwsBaseHook, "get_conn", autospec=True,
+                              side_effect=lambda hook: aws_clients[hook.client_type]), \
+                    patch.object(DatabricksHook, "get_connection", return_value=conn), \
+                    patch.object(DatabricksHook, "_do_api_call", autospec=True,
+                                 return_value={"metastore_id": spec["metastore_id"]}) as assignment:
+                with services(spec) as clients:
+                    assert clients["storage"].client is aws_clients["s3"]
+                    assert clients["kms"] is aws_clients["kms"]
+                    assignment.assert_called_once_with(clients["jobs"].client,
+                        ("GET", "2.1/unity-catalog/current-metastore-assignment"), {})
             hook = DatabricksHook()
             calls = []
             def observed(endpoint, body):
                 calls.append(endpoint)
                 return {"run_id": 100, "repair_id": 1}
-            hook._do_api_call = observed
+            from unittest.mock import create_autospec
+            hook._do_api_call = create_autospec(hook._do_api_call, side_effect=observed)
             jobs = Jobs(hook)
             for method, path, body in [("GET", "get", {"job_id": 1}), ("POST", "run-now", {"job_id": 1}),
                                        ("GET", "runs/get", {"run_id": 100}), ("GET", "runs/get-output", {"run_id": 200}),
                                        ("POST", "runs/repair", {"run_id": 100}), ("GET", "runs/get", {"run_id": 100, "include_history": True})]:
                 jobs.call(method, path, **body)
-            assert all(path.startswith("2.2/jobs/") for _, path in calls), calls
+            assert calls == [
+                ("GET", "2.2/jobs/get"), ("POST", "2.2/jobs/run-now"),
+                ("GET", "2.2/jobs/runs/get"), ("GET", "2.2/jobs/runs/get-output"),
+                ("POST", "2.2/jobs/runs/repair"), ("GET", "2.2/jobs/runs/get"),
+            ], calls
+            assert not attempts, "runtime compatibility checks attempted network access"
         result = {"scope": "REAL_AIRFLOW_LOCAL_DAGBAG_SERIALIZATION_NOT_DEPLOYED_PLATFORM", "airflow_version": airflow.__version__,
+                  "platform": sys.platform, "provider_bindings": ["s3", "kms", "unity-catalog"],
+                  "versions": versions, "worker": worker, "schema_sensor": sensor,
                   "network_attempts": len(attempts), "provider_endpoints": calls, "dags": results,
                   "month_end_checks": month_end_checks, "fresh_deserialization": fresh_deserialization}
         if args.output:
             args.output.parent.mkdir(parents=True, exist_ok=True)
             args.output.write_text(json.dumps(result, indent=2), encoding="utf-8")
+            # MWAA manages Airflow core. Keep its constraints and all worker dependencies.
+            requirements = Path(__file__).with_name("requirements-airflow-ci.txt").read_text().splitlines()
+            args.output.with_name("requirements-mwaa.txt").write_text(
+                "".join(line + "\n" for line in requirements if not line.startswith("apache-airflow==")),
+                encoding="utf-8")
         print(json.dumps(result, indent=2))
 
 
