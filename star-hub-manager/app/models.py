@@ -993,3 +993,20 @@ class HubLoadRecord(AutoIncrementIdMixin, Base):
     dag_id: Mapped[str | None] = mapped_column(String(256), nullable=True)
     run_id: Mapped[str | None] = mapped_column(String(256), nullable=True)
     loaded_at: Mapped[datetime] = mapped_column(DateTime)
+
+
+class HubLoadEvidence(AutoIncrementIdMixin, Base):
+    """Immutable acknowledgement per execution and outcome, including repaired runs."""
+    __tablename__ = "hub_load_evidence"
+
+    __table_args__ = (UniqueConstraint("execution_id", "status", name="uk_load_evidence_execution"),
+                      Index("idx_load_evidence_partition", "dag_id", "partition_key", "recorded_at"))
+    execution_id: Mapped[str] = mapped_column(String(64))
+    status: Mapped[str] = mapped_column(String(16))
+    dag_id: Mapped[str] = mapped_column(String(256))
+    partition_key: Mapped[str] = mapped_column(String(16))
+    airflow_run_id: Mapped[str] = mapped_column(String(256))
+    remote_run_id: Mapped[int] = mapped_column(BigInteger)
+    receipt_sha256: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    commit_id: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    recorded_at: Mapped[datetime] = mapped_column(DateTime)

@@ -31,6 +31,7 @@ from app.http_errors import http_from_exc
 from app.routers.alerts import router as alerts_router
 from app.routers.approvals import router as approvals_router
 from app.routers.audit import router as audit_router
+from app.routers.load_reports import router as load_reports_router
 from app.routers.auth import router as auth_router
 from app.routers.connectors import router as connectors_router
 from app.routers.instances import router as instances_router
@@ -435,6 +436,7 @@ app.add_middleware(
 )
 app.add_middleware(AuditMiddleware)
 app.include_router(auth_router)
+app.include_router(load_reports_router)
 app.include_router(approvals_router)
 app.include_router(users_router)
 app.include_router(roles_router)

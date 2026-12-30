@@ -855,3 +855,20 @@ CREATE TABLE IF NOT EXISTS hub_load_record (
     UNIQUE KEY uk_hub_load_record_job_layer_part (job_id, layer, partition_key),
     KEY idx_hub_load_record_part (partition_key, ingest_type)
 ) ENGINE=InnoDB COMMENT='湖仓同步 / 二三方采集 ODS 加载记录';
+
+
+CREATE TABLE IF NOT EXISTS hub_load_evidence (
+    id BIGINT NOT NULL AUTO_INCREMENT COMMENT '自增主键',
+    execution_id VARCHAR(64) NOT NULL COMMENT '执行标识',
+    status VARCHAR(16) NOT NULL COMMENT '回写状态',
+    dag_id VARCHAR(256) NOT NULL COMMENT 'DAG标识',
+    partition_key VARCHAR(16) NOT NULL COMMENT '责任分区',
+    airflow_run_id VARCHAR(256) NOT NULL COMMENT 'Airflow运行标识',
+    remote_run_id BIGINT NOT NULL COMMENT 'Databricks运行标识',
+    receipt_sha256 VARCHAR(64) NULL COMMENT '签名回执摘要',
+    commit_id VARCHAR(128) NULL COMMENT 'Delta提交版本',
+    recorded_at DATETIME NOT NULL COMMENT '入账时间',
+    PRIMARY KEY (id),
+    UNIQUE KEY uk_load_evidence_execution (execution_id, status),
+    KEY idx_load_evidence_partition (dag_id, partition_key, recorded_at)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='海外加载执行凭证';

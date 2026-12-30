@@ -424,6 +424,99 @@ def test_close_once_and_detect_same_size_replacement(monkeypatch):
     assert len(writes) == 1
 
 
+def test_internal_report_projections_and_replay(monkeypatch):
+    from app.models import HubLoadEvidence
+    from app.services import load_report
+    from app.routers.load_reports import LoadReport, write_result
+
+    engine = _engine()
+    HubLoadEvidence.__table__.create(engine)
+    with Session(engine) as db:
+        for i, (ingest, kind, target, part) in enumerate([
+            ("cdc", "binlog_load", "ods_sales__orders_mysql_a_hi", "2026122609"),
+            ("cdc", "ods_load", "ods_cdc_sales__orders_mysql_a_di", "20261226"),
+            ("jdbc", "ods_load", "jdbc_orders", "202612"),
+            ("api", "ods_load", "api_orders", "20261226"),
+        ]):
+            job_id = f"job_{i}"
+            db.add(_job(job_id=job_id, ingest_type=ingest))
+            db.add(HubDag(dag_id=target, run_kind=kind, ods_table=target, created_at=_now(), updated_at=_now()))
+            db.add(HubJobDag(dag_id=target, job_id=job_id, created_at=_now(), updated_at=_now()))
+            db.commit()
+            cfg = {"job_id": job_id, "ingest_type": ingest, "run_kind": kind,
+                   "source": {"instance": "mysql_a", "source_ref": "mysql_a", "schema": "sales", "table": "orders"},
+                   "target": {"ods_table": target, "warehouse_mode": "di"}}
+            monkeypatch.setattr(load_report, "verified_execution", lambda *_: (cfg, part, 1, "a"*64, "9", 25, lambda: True))
+            report = LoadReport(execution_id=str(i)*64, status="ok", dag_id=target, airflow_run_id="example")
+            assert write_result(report, db)["persisted"]
+            assert write_result(report, db)["persisted"]
+            assert write_result(report.model_copy(update={"status": "failed", "execution_id": str(i+4)*64}), db)["persisted"]
+        assert db.query(HubLoadEvidence).count() == 8
+        assert {r.layer for r in db.query(CdcLoadRecord)} == {"ods", "dwd_di"}
+        assert db.query(HubLoadRecord).count() == 2
+        assert all(r.status == "ok" and r.rows_hint == 25 for m in (CdcLoadRecord, HubLoadRecord) for r in db.query(m))
+
+
+def test_internal_report_requires_service_identity(monkeypatch):
+    import pytest
+    from fastapi import HTTPException
+    from app.routers import load_reports
+    cfg = SimpleNamespace(load_report_token="x"*32, load_execution_bucket="bucket",
+                          load_execution_prefix="prefix/", load_receipt_key_arn="key")
+    monkeypatch.setattr(load_reports, "get_settings", lambda: cfg)
+    with pytest.raises(HTTPException) as err:
+        load_reports.authenticate("Bearer user")
+    assert err.value.status_code == 403
+    load_reports.authenticate("Bearer " + cfg.load_report_token)
+    cfg.load_report_token = ""
+    with pytest.raises(HTTPException) as err:
+        load_reports.authenticate("Bearer ")
+    assert err.value.status_code == 503
+
+
+def test_report_verifies_scoped_signed_publication(monkeypatch):
+    import pytest
+    import sys
+    from app.exceptions import ConflictError
+    from app.services import load_report as service
+    digest = service.digest
+    cfg = dict(dag_id="test", run_kind="ods_load", extras={"datacenter": "sg", "environment": "test"},
+               target={"catalog": "cat", "schema": "ods", "ods_table": "test"})
+    base = "a"*64
+    settings = SimpleNamespace(load_execution_bucket="exec", load_execution_prefix="dev", starhub_env="test",
+                               starhub_region="sg", aws_region="test", load_receipt_key_arn="key")
+    report = SimpleNamespace(execution_id=base, dag_id="test", status="ok")
+    interval = {"partition_key": "202612"}
+    target = "cat.ods.test"
+    request = dict(config=cfg, base=base, execution_bucket="exec", execution_prefix="dev/",
+                   interval=interval, target=target)
+    receipt = dict(config_sha256=digest(cfg), binding_sha256=digest(request), interval=interval, target=target,
+                   run_id=17, publication=dict(committed=True, kind="delta", commit_id="2"),
+                   quality=dict(schema_verified=True, checks_passed=True, row_count=13))
+    run = f"runs/{base}/"
+    objects = {
+        run + "request.json": request,
+        run + "submission.json": dict(binding_sha256=digest(request), run_id=17),
+        f"publications/{digest(target)}/202612.json": dict(base=base, target=target, interval=interval,
+            receipt_key=run+"receipts/5.json", receipt_sha256=digest(receipt)),
+        run + "receipts/5.json": dict(receipt=receipt, signature="AAAA"),
+    }
+    monkeypatch.setattr(service.s3_client, "get_json", lambda src, key: (objects[key.removeprefix("dev/")], ""))
+    kms = SimpleNamespace(verify=lambda **kw: {"SignatureValid": kw["Message"] == bytes.fromhex(digest(receipt))})
+    monkeypatch.setitem(sys.modules, "boto3", SimpleNamespace(client=lambda *a, **kw: kms))
+    objects[run + "completed.json"] = {}
+    with pytest.raises(ConflictError, match="missing"):
+        service.verified_execution(report, settings)
+    objects[run + "completed.json"] = objects[f"publications/{digest(target)}/202612.json"]
+    assert service.verified_execution(report, settings)[-3:-1] == ("2", 13)
+    kms.verify = lambda **kw: {"SignatureValid": False}
+    with pytest.raises(ConflictError, match="signature"):
+        service.verified_execution(report, settings)
+    receipt["quality"]["row_count"] = 42
+    with pytest.raises(ConflictError, match="business receipt"):
+        service.verified_execution(report, settings)
+
+
 def test_validate_before_immutable_push():
     import pytest
     from app.services.collect import _validated_parquet

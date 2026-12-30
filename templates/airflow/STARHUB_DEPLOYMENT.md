@@ -83,7 +83,7 @@ run-now 仅传 `starhub_request_uri`、`starhub_binding_sha256`。不要在 task
 
 Compute 需提供 Spark/Delta/Unity Catalog、Databricks SDK、boto3、PyMySQL，以及上述 AWS/UC/MySQL 网络和权限。MWAA 需提供 Amazon AWS 与 Databricks Providers。当前本地/CI 基线为 Python 3.12、Airflow 3.1.8、Databricks Provider 7.10.0、aiofiles 24.1.0、SDK 0.180.0、Spark 3.5.3/Java 17；实际 MWAA 和 Databricks BOM 由供应商环境验收确认。
 
-Manager IAM 只允许业务配置前缀写入及 Airflow 查询/启停。CI 发布角色只允许代码精确前缀写入、读取现有指针和制品。执行身份需要执行存储条件 Get/Put、Landing 只读、KMS Sign/Verify、固定 UC 目标和元数据权限。S3 执行存储禁止其他主体覆盖已发布 inputs、requests、receipts 和 objects；条件写权限应实测，不依赖模拟测试推断。
+Manager IAM 按职责授予配置发布、CDC/API 分区发布、Landing 观测、执行证据只读、KMS Verify 及 Airflow 查询/启停权限。CI 发布角色只允许代码精确前缀写入、读取现有指针和制品。Databricks 运行身份需要执行存储条件 Get/Put、冻结输入只读、KMS Sign/Verify、固定 UC 目标和元数据权限。S3 执行存储禁止其他主体覆盖已发布 inputs、requests、receipts 和 objects；条件写权限应实测，不依赖模拟测试推断。
 
 ## 发布与代码回滚
 
@@ -138,3 +138,9 @@ Airflow Worker 安装 JPype1、PyArrow、JRE 和 MySQL Connector/J（放入 JVM 
 ### Schema 等待与告警
 
 Binlog 的 wait_schema 每 60 秒重新调度，独立等待 7200 秒，明确失败或超时立即失败并发送 SNS 告警。配置 Airflow Variable starhub_schema_alert_topic_arn 和本区主题的 Publish 权限，授予 schema-failures/ 条件写及读取权限。收到告警后检查实例和责任小时，修复原 Schema 后重试等待任务，已核验的成功证明优先。日表按最新已收敛结构投影，提交前复核最新版本，仍要求当日 24 个小时的签名 Binlog 证明。
+
+### Required result reporting before rollout
+
+Apply the additive hub_load_evidence CREATE TABLE in star-hub-manager/sql/mysql_schema.sql first. Configure Manager LOAD_EXECUTION_BUCKET, LOAD_EXECUTION_PREFIX and LOAD_RECEIPT_KEY_ARN to match deployment.json. Grant its runtime identity read-only access to execution requests, submissions, failure/completion records, receipts and partition publication indexes, plus Verify on the receipt key. Use a dedicated per-environment LOAD_REPORT_TOKEN (at least 32 random characters) from a secret store. Restrict the internal endpoint to the regional Airflow network.
+
+Configure Airflow Connection starhub_load_report with Host set to the full HTTPS origin of this Manager and Password set to that token. Do not embed it in DAG JSON. Deploy the Manager before Operators. POST /api/v1/internal/load-records accepts execution_id, dag_id, airflow_run_id and status (ok or failed). The service resolves facts from trusted storage. A successful load requires persisted=true for the same execution and status. Retry the original Airflow task after restoring connectivity, without changing deployment/config. Completed executions replay without a new Databricks submission. Never remove done or reset the lease to resolve a reporting error.

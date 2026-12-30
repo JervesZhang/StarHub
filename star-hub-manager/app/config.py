@@ -31,6 +31,10 @@ class Settings(BaseSettings):
     aws_region: str = "ap-southeast-1"
     starhub_region: str = "singapore"
     starhub_env: str = "dev"
+    load_report_token: str = Field(default="", repr=False)
+    load_execution_bucket: str = ""
+    load_execution_prefix: str = ""
+    load_receipt_key_arn: str = ""
 
     # Databricks Unity Catalog。仓内结构查询依赖 warehouse HTTP path 或 SQL Engine。
     databricks_host: str = ""
