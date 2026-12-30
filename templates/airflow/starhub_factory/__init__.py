@@ -54,7 +54,7 @@ def build_dags(configs: list[dict], adapters: dict, *, runtime_module: str = "")
     from airflow.sdk import DAG
     from airflow.timetables.interval import CronDataIntervalTimetable
 
-    from .operators import StarHubRuntimeOperator
+    from .operators import StarHubRuntimeOperator, SchemaReadySensor, schema_failed
 
     dags = {}
     for config in validated:
@@ -84,8 +84,18 @@ def build_dags(configs: list[dict], adapters: dict, *, runtime_module: str = "")
                           "retries": retry["retries"],
                           "retry_delay": timedelta(seconds=retry["retry_delay_sec"])},
         ) as dag:
-            StarHubRuntimeOperator(task_id=config["run_kind"], config=config,
+            load = StarHubRuntimeOperator(task_id=config["run_kind"], config=config,
                             runtime_module=runtime_module,
                             pool=runtime.get("pool", "starhub_default"))
+            if config["run_kind"] == "schema_load":
+                load.on_failure_callback = schema_failed
+            if config["run_kind"] == "binlog_load":
+                wait = SchemaReadySensor(task_id="wait_schema", config=config, runtime_module=runtime_module,
+                                         mode="reschedule", timeout=7200, poke_interval=60, retries=0)
+                wait >> load
+            if config["ingest_type"] == "jdbc":
+                extract = StarHubRuntimeOperator(task_id="jdbc_extract", config=config, runtime_module=runtime_module,
+                                                pool=runtime.get("pool", "starhub_default"))
+                extract >> load
         dags[config["dag_id"]] = dag
     return dags
