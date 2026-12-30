@@ -176,6 +176,8 @@ def freeze_inputs(config, interval, spec, storage, base):
     for name, minimum in (("revision", 1), ("file_count", 0), ("total_bytes", 0)):
         if type(marker.get(name)) is not int or marker[name] < minimum:
             raise RuntimeFailure("invalid done marker statistics")
+    if marker["revision"] != 1:
+        raise RuntimeFailure("only initial Landing publication is supported")
     if marker["file_count"] > 1000:
         raise RuntimeFailure("input file count exceeds execution bound")
     files, continuation, seen = [], None, set()
@@ -203,6 +205,10 @@ def freeze_inputs(config, interval, spec, storage, base):
         continuation = token
     if len(files) != marker["file_count"] or sum(f["Size"] for f in files) != marker["total_bytes"]:
         raise RuntimeFailure("done marker count/bytes mismatch")
+    if "inventory_sha256" in marker:
+        inventory = sorted([f["Key"][len(path):], f["Size"], f["ETag"]] for f in files)
+        if hashlib.sha256(json.dumps(inventory, separators=(",", ":")).encode()).hexdigest() != marker["inventory_sha256"]:
+            raise RuntimeFailure("closed Landing inventory changed")
     for item in sorted(files, key=lambda f: f["Key"]):
         raw, response = storage.read(landing["bucket"], item["Key"], limit=MAX_OBJECT, etag=item["ETag"])
         if len(raw) != item["Size"]:

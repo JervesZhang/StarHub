@@ -3,6 +3,10 @@
 from __future__ import annotations
 
 import logging
+import hashlib
+import json
+
+from app.exceptions import ConflictError, S3Error
 from datetime import datetime, timedelta
 from typing import Any
 
@@ -46,22 +50,53 @@ def _status_for_missing(partition_key: str, hourly: bool) -> str:
 
 
 def _validate_done(payload: dict[str, Any], partition_key: str) -> tuple[str, str]:
-    tz = str(payload.get("timezone") or "")
-    if tz and tz != partition_tz_name():
-        return "invalid", f"timezone mismatch: {tz}"
-    pk = str(payload.get("partition_key") or payload.get("hour") or "")
-    if pk and pk != partition_key and pk != f"hr={partition_key}":
-        return "invalid", f"partition_key mismatch: {pk}"
-    file_count = payload.get("file_count")
-    if file_count is None:
-        return "invalid", "file_count missing"
-    try:
-        n = int(file_count)
-    except (TypeError, ValueError):
-        return "invalid", "file_count invalid"
-    if n == 0:
-        return "empty_valid", "empty partition"
-    return "valid", "ok"
+    if (payload.get("partition_key", payload.get("hour")) != partition_key
+            or payload.get("timezone") != partition_tz_name() or not payload.get("producer")):
+        return "invalid", "done identity mismatch"
+    for field in ("revision", "file_count", "total_bytes"):
+        if type(payload.get(field)) is not int or not 0 <= payload[field] < 2**63:
+            return "invalid", f"invalid {field}"
+    if payload["revision"] != 1 or payload["file_count"] > 1000:
+        return "invalid", "unsupported revision or file count"
+    if bool(payload["file_count"]) != bool(payload["total_bytes"]):
+        return "invalid", "done statistics mismatch"
+    return ("valid", "ok") if payload["file_count"] else ("empty_valid", "empty partition")
+
+
+def inventory(objects, directory, suffix):
+    files = []
+    for obj in objects:
+        if obj["Key"] == directory + "done.json":
+            continue
+        name = obj["Key"].removeprefix(directory)
+        if "/" in name or not name.endswith(suffix) or obj["Size"] <= 0:
+            raise ConflictError("unexpected Landing object")
+        files.append([name, obj["Size"], obj["ETag"]])
+    if len(files) > 1000:
+        raise ConflictError("too many Landing files")
+    raw = json.dumps(sorted(files), separators=(",", ":")).encode()
+    return dict(file_count=len(files), total_bytes=sum(f[1] for f in files),
+                inventory_sha256=hashlib.sha256(raw).hexdigest())
+
+
+def close_partition(source, directory, part, suffix=".parquet"):
+    key = directory + "done.json"
+    existing, _ = get_json(source, key)
+    expected = dict(partition_key=part, timezone=partition_tz_name(), revision=1,
+                    producer="star-hub-manager", **inventory(list_keys(source, directory), directory, suffix))
+    if existing is None:
+        candidate = dict(expected, completed_at=now_utc_naive().isoformat() + "Z")
+        try:
+            put_json(source, key, candidate)
+            return candidate
+        except S3Error:
+            existing, _ = get_json(source, key)
+            if existing is None:
+                raise
+    if (_validate_done(existing, part)[0] == "invalid"
+            or any(existing.get(k) != v for k, v in expected.items())):
+        raise ConflictError("closed partition changed or requires legacy marker review")
+    return existing
 
 
 def observe_key(
@@ -79,7 +114,7 @@ def observe_key(
     hourly: bool = True,
 ) -> dict[str, Any]:
     source = _job_source(db, job)
-    key = done_key(prefix, partition_key, hourly=hourly)
+    key = done_key(prefix, partition_key, hourly=ingest_type == "cdc")
     now = now_utc_naive()
     payload = None
     etag = None
@@ -96,6 +131,8 @@ def observe_key(
         message = "done.json not found"
     elif payload is not None:
         status, message = _validate_done(payload, partition_key)
+        if status == "invalid":
+            payload = None
     row = db.scalar(
         select(HubDoneObservation).where(
             HubDoneObservation.job_id == job_id,
@@ -171,22 +208,7 @@ def publish_cdc_table_done(db: Session, instance: str, schema: str, table: str, 
         source = _job_source(db, job)
         topic = topic_name(instance, schema, table)
         prefix = cdc_data_prefix(get_settings().workspace_name, instance, schema, topic)
-        key = done_key(prefix, hour, hourly=True)
-        objects = list_keys(source, prefix + f"hr={hour}/")
-        files = [o for o in objects if not str(o.get("Key", "")).endswith("done.json")]
-        payload = {
-            "partition_key": hour,
-            "timezone": partition_tz_name(),
-            "revision": 1,
-            "file_count": len(files),
-            "total_bytes": sum(int(o.get("Size") or 0) for o in files),
-            "completed_at": datetime.utcnow().isoformat() + "Z",
-            "producer": "star-hub-manager",
-        }
-        existing, _ = get_json(source, key)
-        if existing:
-            payload["revision"] = int(existing.get("revision") or 1)
-        put_json(source, key, payload)
+        close_partition(source, prefix + f"hr={hour}/", hour, ".parquet")
         observe_key(
             db,
             job=job,
@@ -209,19 +231,7 @@ def publish_cdc_schema_done(db: Session, instance: str, hour: str) -> None:
         job = None
         source = _job_source(db, job)
         prefix = cdc_schema_prefix(get_settings().workspace_name, instance)
-        key = done_key(prefix, hour, hourly=True)
-        objects = list_keys(source, prefix + f"hr={hour}/")
-        files = [o for o in objects if not str(o.get("Key", "")).endswith("done.json")]
-        payload = {
-            "partition_key": hour,
-            "timezone": partition_tz_name(),
-            "revision": 1,
-            "file_count": len(files),
-            "total_bytes": sum(int(o.get("Size") or 0) for o in files),
-            "completed_at": datetime.utcnow().isoformat() + "Z",
-            "producer": "star-hub-manager",
-        }
-        put_json(source, key, payload)
+        close_partition(source, prefix + f"hr={hour}/", hour, ".json")
         observe_key(
             db,
             job=job,

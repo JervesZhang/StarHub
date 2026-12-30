@@ -291,3 +291,15 @@ def test_remote_signing_or_quality_failure_cannot_produce_a_receipt(failure):
     with pytest.raises(RuntimeFailure, match="signing denied|evidence incomplete"):
         runner.run(request, run_id=100, task_run_id=200, job_id=request["job"]["job_id"])
     assert not any("/receipts/" in key for _, key in storage.client.objects)
+
+
+@pytest.mark.parametrize("mutation", [{"revision": 2}, {"inventory_sha256": "changed"}])
+def test_closed_partition_cannot_be_replaced(mutation):
+    c = configs()[-1]
+    values = clients(c)
+    objects = values[1].client.objects
+    key = next(iter(objects))
+    objects[key] = canonical({**json.loads(objects[key]), **mutation})
+    with pytest.raises(RuntimeFailure):
+        run(c, values)
+    assert not values[2].tokens

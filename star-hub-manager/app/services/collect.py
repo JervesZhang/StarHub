@@ -7,11 +7,11 @@ from typing import Any
 
 from sqlalchemy.orm import Session
 
-from app.exceptions import DependencyNotConfigured
+from app.exceptions import ConflictError, DependencyNotConfigured, S3Error
 from app.services import jobs
-from app.services.s3_client import list_keys, put_bytes, put_json
+from app.services.s3_client import get_json, put_bytes, same_bytes
+from app.services.done_obs import close_partition
 from app.services.s3_sources import get_source
-from app.tz import now_utc_naive, partition_tz_name
 
 
 def create_job(db: Session, body: dict[str, Any]) -> dict[str, Any]:
@@ -55,6 +55,7 @@ def push_partition(
     body: dict[str, Any],
 ) -> dict[str, Any]:
     job = jobs.get_job(db, job_id)
+    db.refresh(job, with_for_update=True)
     if job.ingest_type != "api":
         raise ValueError("push is only for collect jobs")
     if not job.enabled:
@@ -75,22 +76,20 @@ def push_partition(
     else:
         payload = _rows_to_parquet(rows, schema)
     key = f"{prefix}{table}+0+{offset}.parquet"
-    put_bytes(source, key, payload, content_type="application/octet-stream")
     complete = bool(body.get("complete"))
+    existing, _ = get_json(source, prefix + "done.json")
+    if existing is not None:
+        if not complete or not same_bytes(source, key, payload):
+            raise ConflictError("partition already closed")
+    else:
+        try:
+            put_bytes(source, key, payload, if_none_match="*")
+        except S3Error:
+            if not same_bytes(source, key, payload):
+                raise
     done = None
     if complete:
-        objects = list_keys(source, prefix)
-        files = [o for o in objects if not str(o.get("Key", "")).endswith("done.json")]
-        done = {
-            "partition_key": partition_key,
-            "timezone": partition_tz_name(),
-            "revision": 1,
-            "file_count": len(files),
-            "total_bytes": sum(int(o.get("Size") or 0) for o in files),
-            "completed_at": now_utc_naive().isoformat() + "Z",
-            "producer": "star-hub-manager",
-        }
-        put_json(source, f"{prefix}done.json", done)
+        done = close_partition(source, prefix, partition_key)
         from app.services.done_obs import observe_key
 
         freq = str((job.schedule_json or {}).get("frequency") or "hourly")
