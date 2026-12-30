@@ -79,4 +79,19 @@ const CDC_SYSTEM_COLUMNS = [
 ] as const
 
 export const ODS_BINLOG_TECH_COLUMNS = [...CDC_SYSTEM_COLUMNS, '__present_columns'] as const
-export const ODS_WAREHOUSE_TECH_COLUMNS = [...CDC_SYSTEM_COLUMNS, '__is_deleted'] as const
+const WAREHOUSE_COLUMNS = [...CDC_SYSTEM_COLUMNS, '__is_deleted'] as const
+
+// starhub_runtime/sql.py 在基础列之外按写入模式扩展目标表。
+export function warehouseTechColumns(mode: string): readonly string[] {
+  switch (mode) {
+    case 'chain':
+      return [...WAREHOUSE_COLUMNS, '__row_hash', '__valid_from', '__valid_to']
+    case 'hi':
+    case 'hf':
+    case 'di':
+    case 'df':
+      return [...WAREHOUSE_COLUMNS, '__partition_key']
+    default:
+      return WAREHOUSE_COLUMNS
+  }
+}

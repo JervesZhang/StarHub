@@ -5,11 +5,13 @@ from __future__ import annotations
 from typing import Any
 
 from fastapi import APIRouter, Depends, Query, Response
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.auth import CurrentUser, require_admin, require_user
 from app.db import get_db
 from app.http_errors import http_from_exc
+from app.models import HubDag
 from app.schemas import SnapshotRequest, TablesPatch
 from app.services import (
     airflow_client,
@@ -418,6 +420,16 @@ def get_release_task(task_id: int, db: Session = Depends(get_db)):
         raise http_from_exc(exc) from exc
 
 
+def _run_partition(run: dict[str, Any], kind: str | None) -> dict[str, Any]:
+    conf = run.get("conf") or {}
+    schema_hour = airflow_client.schema_run_hour(run) if kind == "schema_load" else conf.get("schema_hour")
+    return {
+        "partition_key": schema_hour if kind == "schema_load" else conf.get("partition_key") or conf.get("hour"),
+        "hour": conf.get("hour"),
+        "schema_hour": schema_hour,
+    }
+
+
 @router.get("/runs")
 def list_runs(
     job_id: str | None = Query(None),
@@ -440,7 +452,6 @@ def list_runs(
                 mapped = {"success": "success", "failed": "failed", "running": "running", "queued": "queued"}.get(st, st)
                 if state and mapped != state:
                     continue
-                conf = run.get("conf") or {}
                 items.append(
                     {
                         "dag_id": dag["dag_id"],
@@ -449,9 +460,7 @@ def list_runs(
                         "run_kind": dag["run_kind"],
                         "task_name": dag["dag_id"],
                         "subtitle": dag.get("subtitle"),
-                        "partition_key": conf.get("partition_key") or conf.get("hour"),
-                        "hour": conf.get("hour"),
-                        "schema_hour": conf.get("schema_hour"),
+                        **_run_partition(run, dag["run_kind"]),
                         "state": mapped,
                         "ops_url": airflow_client.ops_url(
                             dag["dag_id"], run.get("dag_run_id") or run.get("run_id")
@@ -471,14 +480,13 @@ def get_run(dag_id: str, run_id: str, db: Session = Depends(get_db)):
         airflow_client.require_configured()
         run = airflow_client.get_dag_run(dag_id, run_id)
         tasks = airflow_client.list_task_instances(dag_id, run_id)
-        conf = run.get("conf") or {}
+        kind = db.scalar(select(HubDag.run_kind).where(HubDag.dag_id == dag_id))
         return {
             "dag_id": dag_id,
             "run_id": run_id,
+            "run_kind": kind,
             "state": run.get("state"),
-            "partition_key": conf.get("partition_key") or conf.get("hour"),
-            "hour": conf.get("hour"),
-            "schema_hour": conf.get("schema_hour"),
+            **_run_partition(run, kind),
             "ops_url": airflow_client.ops_url(dag_id, run_id),
             "tasks": tasks,
             "started_at": run.get("start_date"),
