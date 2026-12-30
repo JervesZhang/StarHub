@@ -744,6 +744,11 @@ export interface BinlogOffsetRow {
 }
 
 export interface LoadRecord {
+  warehouse_mode?: string | null
+  commit_id?: string | null
+  execution_id?: string | null
+  receipt_sha256?: string | null
+  remote_run_id?: string | null
   ingest_type?: IngestType | string
   job_id?: string | null
   job_name?: string | null
@@ -805,6 +810,7 @@ export interface LoadSummarySchema {
 }
 
 export interface LoadSummary {
+  daily?: { biz_date: string; warehouse: LoadLayerBucket; by_schema: LoadSummarySchema[] }
   biz_hour_key: string
   partition_timezone: string
   enabled_tables: number

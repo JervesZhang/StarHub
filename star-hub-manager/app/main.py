@@ -133,6 +133,11 @@ def _run_init_monitor() -> None:
         db.close()
 
 
+def _run_landing_monitor() -> None:
+    from app.services.done_obs import monitor_landing
+    monitor_landing(session_factory())
+
+
 def _run_history_cleanup() -> None:
     db = session_factory()()
     try:
@@ -352,6 +357,10 @@ async def lifespan(_app: FastAPI):
         db.close()
     stop = asyncio.Event()
     tasks = [
+        asyncio.create_task(
+            _periodic(stop, settings.done_scan_interval_sec, _run_landing_monitor),
+            name="landing-monitor",
+        ),
         asyncio.create_task(
             _periodic(stop, settings.status_interval_sec, _run_status),
             name="connector-status",

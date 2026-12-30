@@ -229,6 +229,8 @@ def interval_for(config, context):
             end = local.replace(year=local.year + (local.month == 12), month=local.month % 12 + 1)
         else:
             end = local + timedelta(hours=1 if frequency == "hourly" else (168 if frequency == "weekly" else 24))
+    elif frequency == "weekly":
+        local -= timedelta(days=local.weekday())
     result = {"start": start.astimezone(timezone.utc).isoformat(), "end": end.astimezone(timezone.utc).isoformat(),
               "partition_key": local.strftime(fmt), "timezone": config["schedule"]["timezone"]}
     if daily_cdc:

@@ -452,6 +452,11 @@ def test_internal_report_projections_and_replay(monkeypatch):
             assert write_result(report, db)["persisted"]
             assert write_result(report.model_copy(update={"status": "failed", "execution_id": str(i+4)*64}), db)["persisted"]
         assert db.query(HubLoadEvidence).count() == 8
+        page, total = query_starhub_load_records(db, from_partition="2026122609", to_partition="2026122609")
+        assert total == 4
+        assert all(row["run_id"] == "example" and row["commit_id"] == "9" for row in page)
+        assert any(row.get("warehouse_mode") == "di" for row in page)
+        assert query_starhub_load_records(db, from_partition="2027010100")[1] == 0
         assert {r.layer for r in db.query(CdcLoadRecord)} == {"ods", "dwd_di"}
         assert db.query(HubLoadRecord).count() == 2
         assert all(r.status == "ok" and r.rows_hint == 25 for m in (CdcLoadRecord, HubLoadRecord) for r in db.query(m))
@@ -517,6 +522,80 @@ def test_report_verifies_scoped_signed_publication(monkeypatch):
         service.verified_execution(report, settings)
 
 
+def test_refresh_observes_schema_once_and_detects_late_objects(monkeypatch):
+    from app.models import CdcTable
+    from app.services import done_obs as obs
+    engine = _engine()
+    CdcTable.__table__.create(engine)
+    hour = previous_partition_hour_key()
+    monkeypatch.setattr(obs, "_job_source", lambda *_: SimpleNamespace(bucket="landing"))
+    marker = dict(partition_key=hour, producer="star-hub-manager", timezone=obs.partition_tz_name(),
+                  revision=1, **obs.inventory([], "", ".parquet"))
+    monkeypatch.setattr(obs, "get_json", lambda *_: (marker, "etag"))
+    monkeypatch.setattr(obs, "list_keys", lambda _, prefix: [
+        dict(Key=prefix+"late.parquet", Size=5, ETag="late")] if "orders/" in prefix else [])
+    with Session(engine) as db:
+        db.add(_job())
+        db.add(_job(job_id="mysql_a.shop", schema_name="shop"))
+        for schema, name in [("sales", "orders"), ("sales", "books"), ("shop", "books")]:
+            db.add(CdcTable(instance_name="mysql_a", schema_name=schema, table_name=name,
+                            created_at=_now(), updated_at=_now()))
+        db.commit()
+        assert obs.refresh_done(db) == 4
+        rows = db.query(HubDoneObservation).all()
+        assert all(f"/hr={hour}/done.json" in row.object_key for row in rows)
+        assert [r.table_name for r in rows if r.status == "invalid"] == ["orders"]
+        with patch("app.services.console.configured", return_value=False):
+            assert console_summary(db)["landing"]["invalid"] == 1
+
+
+def test_previous_period_and_missing_timeout(monkeypatch):
+    from app.services import responsibility, done_obs
+    fixed = datetime(2027, 1, 1, 12)
+    monkeypatch.setattr(responsibility, "now_partition", lambda: fixed)
+    monkeypatch.setattr(done_obs, "now_utc_naive", lambda: datetime(2027, 1, 10))
+    for freq, expected in [("weekly", "20261221"), ("monthly", "202612"), ("daily", "20261231")]:
+        job = _job(ingest_type="jdbc", schedule_json={"frequency": freq})
+        assert responsibility.previous_partition(job, "2027010111") == expected
+        assert done_obs._status_for_missing(expected, False, freq) == "missing"
+
+
+def test_runtime_evidence_is_accepted_by_manager(monkeypatch):
+    import json
+    import runpy
+    import sys
+    from pathlib import Path
+    from app.services import load_report as service
+    from app.routers.load_reports import LoadReport
+    runtime = Path(__file__).resolve().parents[2] / "templates" / "airflow"
+    monkeypatch.syspath_prepend(str(runtime))
+    monkeypatch.syspath_prepend(str(runtime / "tests"))
+    suite = runpy.run_path(str(runtime / "tests" / "test_runtime.py"))
+    for config in suite["configs"]()[1:]:
+        clients = suite["clients"](config)
+        spec, storage, jobs, kms = clients
+        result = suite["run"](config, clients)
+        settings = SimpleNamespace(load_execution_bucket=storage.bucket, load_execution_prefix=storage.root,
+                                   starhub_env=spec["environment"], starhub_region=spec["datacenter"],
+                                   aws_region=spec["aws_region"], load_receipt_key_arn=spec["receipt_key_arn"])
+        monkeypatch.setattr(service.s3_client, "get_json",
+                            lambda src, key: (json.loads(storage.client.objects[src.bucket, key]), ""))
+        monkeypatch.setitem(sys.modules, "boto3", SimpleNamespace(client=lambda *a, **kw: kms))
+        base = next(json.loads(value)["base"] for (_, key), value in storage.client.objects.items()
+                    if key.endswith("/request.json") and json.loads(value)["config"] == config)
+        report = LoadReport(execution_id=base, dag_id=config["dag_id"], status="ok", airflow_run_id="test")
+        assert service.verified_execution(report, settings)[-3] == str(result["commit_id"])
+
+
+def test_push_uses_week_start_even_if_scheduled_on_tuesday():
+    import pytest
+    from app.services.collect import _require_partition_key
+    schedule = {"frequency": "weekly", "run_at": "2 01:00"}
+    assert _require_partition_key(schedule, "20261228") == "20261228"
+    with pytest.raises(ValueError, match="Monday"):
+        _require_partition_key(schedule, "20261229")
+
+
 def test_validate_before_immutable_push():
     import pytest
     from app.services.collect import _validated_parquet
@@ -529,3 +608,40 @@ def test_validate_before_immutable_push():
         _validated_parquet([{"id": None}], columns, None)
     assert _validate_done(dict(partition_key="202701", producer="p", timezone=partition_tz_name(),
                                revision=1, file_count=0, total_bytes=0), "202701")[0] == "invalid"
+
+
+def test_periodic_monitor_preserves_baseline_and_alerts_on_transition(monkeypatch):
+    from sqlalchemy.orm import sessionmaker
+    from app.services import done_obs as obs, alert
+    factory = sessionmaker(bind=_engine())
+    alerts = []
+    monkeypatch.setattr(alert, "notify", lambda *args, **kw: alerts.append(args))
+    monkeypatch.setattr(obs, "_job_source", lambda *_: SimpleNamespace(bucket="landing"))
+    monkeypatch.setattr(obs, "previous_partition_hour_key", lambda: "2026122609")
+    monkeypatch.setattr(obs, "now_utc_naive", lambda: datetime(2026, 12, 27))
+    monkeypatch.setattr(obs, "list_keys", lambda *_: [])
+    state = {"etag": "first"}
+    def read_marker(source, key):
+        if "2026122608" in key and not state["etag"]:
+            return None, None
+        part = key.split("/")[-2]
+        return dict(partition_key=part, producer="starhub-jdbc", timezone=obs.partition_tz_name(),
+                    revision=1, **obs.inventory([], "", ".parquet")), state["etag"] if part.endswith("08") else "new"
+    monkeypatch.setattr(obs, "get_json", read_marker)
+    with factory() as db:
+        job = _job(ingest_type="jdbc", landing_json={"path": "jdbc/"})
+        db.add(job)
+        obs.observe_key(db, job=job, job_id=job.job_id, kind="data", ingest_type="jdbc", instance=None,
+                        schema="sales", table="", prefix="jdbc/", partition_key="2026122608")
+        db.commit()
+    for etag in (None, "replacement"):
+        with factory() as db:
+            db.query(HubDoneObservation).update({"observed_at": _now()})
+            db.commit()
+        state["etag"] = etag
+        obs.monitor_landing(factory)
+    with factory() as db:
+        rows = {r.partition_key: r for r in db.query(HubDoneObservation)}
+        assert rows["2026122609"].status == "empty_valid"
+        assert rows["2026122608"].status == "invalid" and rows["2026122608"].etag == "first"
+        assert len(alerts) == 1

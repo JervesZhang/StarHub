@@ -53,15 +53,13 @@ class MonthlyFromEndTimetable(CronDataIntervalTimetable):
         return current if following == current else self._get_prev(current)
 
     def serialize(self):
-        from airflow.serialization.serialized_objects import encode_timezone
         return {"nth": self.nth, "hour": self.hour, "minute": self.minute,
-                "timezone": encode_timezone(self._timezone)}
+                "timezone": super().serialize()["timezone"]}
 
     @classmethod
     def deserialize(cls, data):
-        from airflow.serialization.serialized_objects import decode_timezone
         return cls(nth=data["nth"], hour=data["hour"], minute=data["minute"],
-                   timezone=decode_timezone(data["timezone"]))
+                   timezone=data["timezone"])
 
 
 class StarHubMonthlyTimetablePlugin(AirflowPlugin):

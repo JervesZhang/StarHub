@@ -31,10 +31,14 @@ See [STARHUB_DEPLOYMENT.md](STARHUB_DEPLOYMENT.md) for the manifest schema, fixe
 ```powershell
 star-hub-manager/.venv/Scripts/python.exe -m pytest -q templates/airflow/tests
 star-hub-manager/.venv/Scripts/python.exe templates/airflow/validate_starhub_bundle.py
+# In an isolated Python 3.12 environment with JAVA_HOME set to JDK 17
+python -m pip install -r templates/airflow/requirements-airflow-ci.txt
+python -m pip check
+$env:STARHUB_TEST_JDBC_JAR = (Resolve-Path ./mysql-connector-j-9.5.0.jar).Path
 python templates/airflow/validate_starhub_airflow.py --output evidence/airflow.json
 python templates/airflow/validate_starhub_spark.py --output evidence/spark.json
 ```
 
-The real validators require their pinned dependencies (Airflow 3.1.8/Databricks Provider 7.10.0 and Spark 3.5.3/Java 17). The bundle validator compiles Factory, runtime, plugin, Notebook and tools, checks Airflow discovery and byte-identical Manager/Factory contracts. The Airflow validator imports and serializes 14 configuration variants across five templates, including both daily CDC modes, four incremental JDBC periods and from-end monthly schedules. It checks 1,458 consecutive month-end boundaries, deserializes all 14 DAGs in a fresh process using installed plugins only, blocks network calls and exercises installed Provider endpoint construction. Spark validates actual SQL content; its read_files fixture does not establish Databricks Delta/UC publication acceptance. See [second-review fixes](../../star-hub-manager/docs/starhub_dag_round2_fixes.md) for current local results and deployment prerequisites.
+The real validators require their pinned dependencies (Airflow 3.3.1, Amazon Provider 9.34.0, Databricks Provider 7.18.1, aiofiles 24.1.0, JPype1 1.7.1 and Spark 3.5.3/Java 17). The bundle validator compiles Factory, runtime, plugin, Notebook and tools, checks Airflow discovery and byte-identical Manager/Factory contracts. The Airflow validator imports and serializes 14 configuration variants across five templates, including both daily CDC modes, four incremental JDBC periods and from-end monthly schedules. It checks 1,458 consecutive month-end boundaries, deserializes all 14 DAGs in a fresh process using installed plugins only, blocks network calls and exercises installed Provider endpoint construction. Spark validates actual SQL content; its read_files fixture does not establish Databricks Delta/UC publication acceptance. See [deployment prerequisites](STARHUB_DEPLOYMENT.md) for the worker preflight. The generated evidence also records Sensor behavior, offline provider calls and a real JVM JDBC rowset to Parquet round trip.
 
 [Validation CI](../../.github/workflows/starhub-manager.yml) includes Manager/runtime tests, real Linux Airflow/Spark validators and frontend tests/build. [Reviewed release workflow](../../.github/workflows/starhub-code-release.yml) separates Python dependency environments, uses the locked frontend dependencies, retains artifacts/review plans and supports environment-gated OIDC publication/rollback. Workflows are authored and locally checked; no remote workflow run is claimed.

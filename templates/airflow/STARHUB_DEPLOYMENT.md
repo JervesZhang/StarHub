@@ -59,7 +59,7 @@ bootstrap 核验本地 manifest 和逐文件哈希，使用独立版本命名空
 
 每个 Job 绑定包含正整数 `job_id`、`task_key`、40 位 `git_commit` 和规范 JSON Job settings 的 `settings_sha256`。取真实 Jobs API 的完整 `settings`，使用 `starhub_runtime.contracts.digest(settings)` 计算。代码检查完整 settings、任务键、声明 Git 和实际执行 Git；更改 Job 配置必须重新审核 manifest，不能只更新哈希绕过审查。
 
-`landings` 支持 `table_directory: table|topic` 和 `partition_prefix: ""|"hr="`，显式对应 CDC Sink 布局。done marker 必须提供 partition_key（或 hour）、timezone、可信 producer、revision、file_count、total_bytes。目录只接受直接子级 JSON（Schema）或 Parquet（数据），未知对象、统计不符和 marker/ETag 变化均失败。零文件小时必须有合法零统计 marker，数仓历史中的空小时也必须有已验证发布证据。
+`landings` 支持 `table_directory: table|topic` 和 `partition_prefix: ""|"hr="`，显式对应 CDC Sink 布局。done marker 必须提供 partition_key（或 hour）、timezone、可信 producer、revision=1、file_count、total_bytes、inventory_sha256。目录只接受直接子级 JSON（Schema）或 Parquet（数据），未知对象、统计不符和 marker/ETag 变化均失败。零文件小时必须有合法零统计 marker，数仓历史中的空小时也必须有已验证发布证据。
 
 源会话与业务分区时区支持 UTC、Asia/Shanghai、Asia/Singapore、Asia/Tokyo。JDBC 表模式 `load_mode=incr` 必须有 `incremental_column`，执行 `[start,end)`；自定义 where 加括号后与窗口合并。SQL 模式增量必须同时包含 `{{ window_start }}` 和 `{{ window_end }}`。窗口按固定 JDBC 源会话时区转换，并通过 SET time_zone 设置 JDBC 会话时区；字段映射使用 src_name/out_name。输出严格匹配 Manager 登记 Schema。
 
@@ -81,7 +81,7 @@ CDC `di/df ods_load` 使用日调度，默认在午夜加 binlog 的分钟延迟
 
 run-now 仅传 `starhub_request_uri`、`starhub_binding_sha256`。不要在 task base_parameters 写死这两项，否则会覆盖 Job 参数；必须在测试环境核验参数透传。`STARHUB_DEPLOYMENT_FILE` 指向由环境配置管理只读提供的 manifest。Notebook 在当前 Git 仓库加载运行包，取得 Databricks scope/key Secrets、TLS 元数据库连接、AWS 执行身份以及 SDK Jobs API；业务配置不能指定连接凭据。
 
-Compute 需提供 Spark/Delta/Unity Catalog、Databricks SDK、boto3、PyMySQL，以及上述 AWS/UC/MySQL 网络和权限。MWAA 需提供 Amazon AWS 与 Databricks Providers。当前本地/CI 基线为 Python 3.12、Airflow 3.1.8、Databricks Provider 7.10.0、aiofiles 24.1.0、SDK 0.180.0、Spark 3.5.3/Java 17；实际 MWAA 和 Databricks BOM 由供应商环境验收确认。
+Compute 需提供 Spark/Delta/Unity Catalog、Databricks SDK、boto3、PyMySQL，以及上述 AWS/UC/MySQL 网络和权限。MWAA 需提供 Amazon AWS 与 Databricks Providers。当前本地/CI 基线为 Python 3.12、Airflow 3.3.1、Amazon Provider 9.34.0、Databricks Provider 7.18.1、aiofiles 24.1.0、JPype1 1.7.1、SDK 0.180.0、Spark 3.5.3/Java 17；实际 MWAA 和 Databricks BOM 由供应商环境验收确认。
 
 Manager IAM 按职责授予配置发布、CDC/API 分区发布、Landing 观测、执行证据只读、KMS Verify 及 Airflow 查询/启停权限。CI 发布角色只允许代码精确前缀写入、读取现有指针和制品。Databricks 运行身份需要执行存储条件 Get/Put、冻结输入只读、KMS Sign/Verify、固定 UC 目标和元数据权限。S3 执行存储禁止其他主体覆盖已发布 inputs、requests、receipts 和 objects；条件写权限应实测，不依赖模拟测试推断。
 
@@ -144,3 +144,18 @@ Binlog 的 wait_schema 每 60 秒重新调度，独立等待 7200 秒，明确�
 Apply the additive hub_load_evidence CREATE TABLE in star-hub-manager/sql/mysql_schema.sql first. Configure Manager LOAD_EXECUTION_BUCKET, LOAD_EXECUTION_PREFIX and LOAD_RECEIPT_KEY_ARN to match deployment.json. Grant its runtime identity read-only access to execution requests, submissions, failure/completion records, receipts and partition publication indexes, plus Verify on the receipt key. Use a dedicated per-environment LOAD_REPORT_TOKEN (at least 32 random characters) from a secret store. Restrict the internal endpoint to the regional Airflow network.
 
 Configure Airflow Connection starhub_load_report with Host set to the full HTTPS origin of this Manager and Password set to that token. Do not embed it in DAG JSON. Deploy the Manager before Operators. POST /api/v1/internal/load-records accepts execution_id, dag_id, airflow_run_id and status (ok or failed). The service resolves facts from trusted storage. A successful load requires persisted=true for the same execution and status. Retry the original Airflow task after restoring connectivity, without changing deployment/config. Completed executions replay without a new Databricks submission. Never remove done or reset the lease to resolve a reporting error.
+
+### 分批切换验证
+
+1. 对 Manager 发布的 CDC 标记配置 table_directory=topic、partition_prefix=hr= 并允许 star-hub-manager。检查同一实例同一小时的 Schema 与业务目录。模拟 Schema 缺失，确认没有业务提交。
+2. 用测试分区分别运行 JDBC、API 和 CDC。核对 done 清单、分区发布索引、签名回执中的 Delta 版本和行数，按 execution_id 检查 hub_load_evidence 和加载页。抽查空分区与跨日、跨月边界。
+3. 在测试环境中断回写后恢复，重试原 Airflow 最终任务。核对远程 Run、Delta 版本不变且同一状态只入账一次。repair 命令只发起远程修复，完成后仍需重试原最终任务。
+4. 发现迟到对象或清单漂移时停止该分区的后续处理，保留证据并告警。为 Connect 配置关闭后写入限制和历史前缀监测，Manager 默认每 300 秒检查上一责任周期，并轮转复查最久未检查的 100 条历史观测。通过 DONE_SCAN_INTERVAL_SEC、DONE_HISTORY_BATCH 调整。异常状态首次出现时写入告警并按现有配置推送飞书。历史覆盖范围为已登记的观测记录，不遍历整个桶。验证通过后再扩展到其他任务。
+
+### MWAA 3.3.1 版本与验收
+
+PR 校验和发布工作流使用同一份[依赖清单](requirements-airflow-ci.txt)及 [Python 3.12 官方约束](https://raw.githubusercontent.com/apache/airflow/constraints-3.3.1/constraints-3.12.txt)。核对 [MWAA 版本表](https://docs.aws.amazon.com/mwaa/latest/userguide/airflow-versions.html) 与实际环境。历史 3.1.8 验证记录只留档。月末倒数调度依赖已更新的插件。启用新版 Factory 前，须将同一发布包内的 plugins.zip 安装到 MWAA，确认插件加载及序列化成功。旧插件依赖的时区解码接口已变更。
+
+1. 使用独立虚拟环境按 [Factory 验证步骤](STARHUB_FACTORY.md#validation-and-ci) 执行。CI 用 Java 17 和经 SHA-256 校验的 Connector/J 9.5.0。成功后生成 airflow.json 和 requirements-mwaa.txt。后者排除了 MWAA 托管的 Airflow 核心包。部署前先与现有环境依赖合并验证，不直接覆盖线上清单。
+2. 在测试 Worker 配置 JAVA_HOME、CLASSPATH 和 Connector/J。将验证脚本和同目录依赖清单一起放入独立检查目录，在独立进程执行 `python validate_starhub_airflow.py --worker-preflight`。此模式使用 Worker 本身的类路径，不注入测试 JAR，不建立业务连接。
+3. 离线校验覆盖 DAG 序列化、Sensor 等待和告警、Provider 调用参数及 JDBC 行集写入 Parquet。测试环境还需验证 Secrets 解析、真实 JDBC 读源、S3 条件写、KMS、SNS、Databricks Job 提交与修复、Manager 回写及恢复。

@@ -71,6 +71,8 @@ class Settings(BaseSettings):
     audit_request_body_limit: int = Field(default=4096, ge=0, le=65536)
 
     # done 等待超时（秒）。waiting 未超时；missing 超时缺失。
+    done_scan_interval_sec: int = Field(default=300, ge=30)
+    done_history_batch: int = Field(default=100, ge=1, le=2000)
     done_wait_timeout_sec: int = Field(default=1800, ge=60)
     done_alert_grace_minutes: int = Field(default=30, ge=0)
 

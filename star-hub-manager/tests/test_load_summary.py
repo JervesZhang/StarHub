@@ -89,7 +89,7 @@ class LoadSummaryResponsibilityTest(unittest.TestCase):
             src_instance="i012",
             src_schema="lute_os",
             src_table="orders",
-            table_mode="di",
+            table_mode="hi",
             first_hour_key="2026092014",
             created_at=datetime(2026, 9, 20, 6, 30),
         )
@@ -108,3 +108,27 @@ class LoadSummaryResponsibilityTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+def test_daily_mode_excluded_even_at_last_hour():
+    from sqlalchemy import create_engine
+    from sqlalchemy.orm import Session
+    from app.models import CdcDwdTable, CdcLoadRecord
+    engine = create_engine("sqlite://")
+    for model in (CdcDwdTable, CdcLoadRecord):
+        model.__table__.create(engine)
+    source = dict(src_instance="i", src_schema="sales", src_table="orders")
+    table = SimpleNamespace(instance_name="i", schema_name="sales", table_name="orders", first_hour_key=None)
+    now = datetime(2026, 9, 18)
+    with Session(engine) as db, patch("app.services.load_records.cache.enabled_tables", return_value=[table]):
+        db.add(CdcDwdTable(**source, table_mode="di", business_db="sales", pk_columns=["id"], enabled=1, created_at=now, updated_at=now))
+        db.add(CdcLoadRecord(**source, layer="dwd_di", biz_hour_key="20260920", status="ok", loaded_at=now))
+        db.commit()
+        before = summarize_load_records(db, biz_hour_key="2026092022")["layers"]["warehouse"]
+        close = summarize_load_records(db, biz_hour_key="2026092023")["layers"]["warehouse"]
+        assert before["enabled"] == before["ok"] == 0
+        assert close["enabled"] == close["ok"] == 0
+        from app.services.load_records import daily_load_summary
+        daily = daily_load_summary(db, "20260920")
+        assert daily["warehouse"]["enabled"] == daily["warehouse"]["ok"] == 1
+        assert daily["by_schema"][0]["warehouse_ok"] == 1
+        assert daily_load_summary(db, "20260921")["warehouse"]["ok"] == 0

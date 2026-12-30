@@ -62,7 +62,7 @@ def build_dags(configs: list[dict], adapters: dict, *, runtime_module: str = "")
         schedule = config["schedule"]
         if schedule.get("month_day_mode") == "from_end":
             from airflow import plugins_manager
-            plugins_manager.initialize_timetables_plugins()
+            registered = plugins_manager.get_timetables_plugins()
             import starhub_monthly_timetable
             expected_plugin = Path(__file__).parent.parent / "starhub_monthly_timetable.py"
             if Path(starhub_monthly_timetable.__file__).read_bytes() != expected_plugin.read_bytes():
@@ -70,6 +70,8 @@ def build_dags(configs: list[dict], adapters: dict, *, runtime_module: str = "")
             from starhub_monthly_timetable import MonthlyFromEndTimetable
             day, clock = schedule["run_at"].split()
             hour, minute = clock.split(":")
+            if MonthlyFromEndTimetable not in registered.values():
+                raise ValueError("monthly timetable is not registered in Airflow")
             timetable = MonthlyFromEndTimetable(nth=int(day), hour=int(hour), minute=int(minute),
                                                 timezone=schedule["timezone"])
         else:

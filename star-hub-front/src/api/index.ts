@@ -438,6 +438,7 @@ export async function getLoadRecords(params: {
 }
 
 export async function getLoadSummary(params?: {
+  biz_date?: string
   biz_hour_key?: string
   instance?: string
   schema?: string

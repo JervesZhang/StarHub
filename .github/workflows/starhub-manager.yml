@@ -10,6 +10,7 @@ on:
       - 'templates/airflow/starhub_runtime/**'
       - 'templates/airflow/tests/**'
       - 'templates/airflow/*.py'
+      - 'templates/airflow/requirements-airflow-ci.txt'
       - 'templates/databricks/starhub_job.py'
       - 'templates/databricks/overseas_cdc/**'
       - '.github/workflows/starhub-manager.yml'
@@ -42,12 +43,21 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      - name: Install pinned upstream Airflow test baseline
-        run: >-
-          python -m pip install
-          --constraint https://raw.githubusercontent.com/apache/airflow/constraints-3.1.8/constraints-3.12.txt
-          apache-airflow==3.1.8 apache-airflow-providers-databricks==7.10.0 aiofiles==24.1.0
-      - name: Real five-DAG import, serialization and timetable validation
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Prepare checksum-verified JDBC driver for offline validation
+        run: |
+          curl -fsSL --retry 3 https://repo.maven.apache.org/maven2/com/mysql/mysql-connector-j/9.5.0/mysql-connector-j-9.5.0.jar -o "$RUNNER_TEMP/mysql-connector-j.jar"
+          echo "f2ca3dfaf00d4aa311470db7ea3051962944ba0cb60005a2f75467549c39f425  $RUNNER_TEMP/mysql-connector-j.jar" | sha256sum --check
+          echo "STARHUB_TEST_JDBC_JAR=$RUNNER_TEMP/mysql-connector-j.jar" >> "$GITHUB_ENV"
+      - name: Install Airflow and verify pinned dependencies
+        run: |
+          python -m pip install -r templates/airflow/requirements-airflow-ci.txt
+          python -m pip check
+          CLASSPATH="$STARHUB_TEST_JDBC_JAR" python templates/airflow/validate_starhub_airflow.py --worker-preflight
+      - name: Real DAG, Sensor, Provider and JDBC validation
         run: python templates/airflow/validate_starhub_airflow.py --output evidence/airflow.json
       - uses: actions/upload-artifact@v4
         with:

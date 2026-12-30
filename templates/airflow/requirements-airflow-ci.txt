@@ -1,0 +1,7 @@
+--constraint https://raw.githubusercontent.com/apache/airflow/constraints-3.3.1/constraints-3.12.txt
+apache-airflow==3.3.1
+apache-airflow-providers-amazon==9.34.0
+apache-airflow-providers-databricks==7.18.1
+aiofiles==24.1.0
+JPype1==1.7.1
+pyarrow==25.0.0

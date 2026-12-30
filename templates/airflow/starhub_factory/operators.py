@@ -65,7 +65,7 @@ class SchemaReadySensor(BaseSensorOperator):
         return execution.schema_ready(storage, kms, spec, config, execution.interval_for(config, context))
 
     def execute(self, context):
-        from airflow.exceptions import AirflowRescheduleException
+        from airflow.sdk.exceptions import AirflowRescheduleException
         try:
             return super().execute(context)
         except AirflowRescheduleException:

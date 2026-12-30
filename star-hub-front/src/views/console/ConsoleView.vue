@@ -2,7 +2,7 @@
 import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { getConsoleSummary, getLoadSummary } from '@/api/index'
-import type { ConsoleSummary, LoadSummarySchema } from '@/api/types'
+import type { ConsoleSummary, LoadSummary, LoadSummarySchema } from '@/api/types'
 import IngestVolumeCard from '@/components/IngestVolumeCard.vue'
 import { useAppStore } from '@/stores/app'
 import { handleApiError } from '@/utils/error'
@@ -17,6 +17,7 @@ const app = useAppStore()
 const loading = ref(false)
 const summary = ref<ConsoleSummary | null>(null)
 const summaryFailed = ref(false)
+const daily = ref<LoadSummary['daily']>()
 const cdcRows = ref<LoadSummarySchema[]>([])
 const cdcFailed = ref(false)
 const activeTab = ref(route.query.tab === 'cdc' ? 'cdc' : 'volume')
@@ -61,9 +62,11 @@ async function load() {
   }
   try {
     const sum = await getLoadSummary()
+    daily.value = sum.daily
     cdcRows.value = sum.by_schema ?? []
   } catch (e) {
     cdcFailed.value = true
+    daily.value = undefined
     cdcRows.value = []
     handleApiError(e, '加载上一小时 CDC 任务状态失败')
   }
@@ -184,7 +187,9 @@ function goRuns(extra: Record<string, string> = {}) {
       <a-tab-pane key="volume" tab="接入数据量">
         <IngestVolumeCard show-ingest-type />
       </a-tab-pane>
-      <a-tab-pane key="cdc" tab="上一小时 CDC 任务状态">
+      <a-tab-pane key="cdc" tab="CDC 任务状态">
+        <p v-if="daily">自然日 {{ daily.biz_date }} · DI / DF　成功 {{ daily.warehouse.ok }} / 应加载 {{ daily.warehouse.enabled }}　失败 {{ daily.warehouse.failed }}　跳过 {{ daily.warehouse.skipped }}</p>
+        <h3>上一小时 · Binlog 与小时数仓</h3>
         <p v-if="cdcFailed" class="st-warn">加载失败</p>
         <a-table
           v-else
