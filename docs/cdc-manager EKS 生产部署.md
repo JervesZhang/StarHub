@@ -1,5 +1,7 @@
 # cdc-manager EKS 生产部署
 
+> **部署对象**　本文针对原 cdc-manager 系列及其配套资源。部署 StarHub 时请分别核对 star-hub-manager / star-hub-front 镜像、区域时区、服务名、DAG 配置桶与执行身份，见[组件权限](./组件对接与账号权限配置指导.md)。共享 Kafka 组件可按对应章节复用。
+
 本文将《[cdc-manager README](../cdc-manager/README.md)》的本机/进程部署改为 EKS 应用部署。先读《[AWS EKS CDC 部署总览](AWS%20EKS%20CDC%20部署总览.md)》中的首次部署配置和兼容性门禁。
 
 > **当前生产基线只能是 1 Pod × 1 Python 进程。** `/health` 正常不代表 Kafka/数据库/入仓可用。本文不修改应用代码，也不把 MSK/S3 适配当成配置文件已经完成的功能。

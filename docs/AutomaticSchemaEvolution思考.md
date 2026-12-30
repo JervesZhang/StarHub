@@ -1,5 +1,7 @@
 # AutomaticSchemaEvolution 思考
 
+> **历史方案 / 背景资料**　自动合并仅供选型研究。当前按登记 Schema 和物理核验演进。 现行入口见[文档导航](./README.md)。
+
 在构建基于 Databricks 的 MySQL CDC (Change Data Capture) 多路复用同步架构时，面对源端数据库发生的表结构变更（DDL，例如 `ALTER TABLE ADD COLUMN`），我们的代码逻辑并没有选择去直接提取和执行这些 DDL 语句，而是**将其仅仅作为一个“信号（Signal）”，转而去扫描紧随其后的真实 DML 数据以触发 Spark 的安全推断（Schema Inference）**。
 
 这一设计是流处理与数据湖架构中经过实战检验的最佳实践，主要基于以下四大核心考量：

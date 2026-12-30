@@ -371,7 +371,7 @@
           </thead>
           <tbody>
             <tr><td>控制台</td><td>承载接入配置、审批入口、状态查看和多数据中心切换</td></tr>
-            <tr><td>控制面</td><td>负责任务管理、审批发布、done 就绪观测、DAG 登记与运行查询</td></tr>
+            <tr><td>控制面</td><td>负责任务管理、审批发布、done 就绪观测、DAG 配置发布与状态核验</td></tr>
             <tr><td>数据落地</td><td>统一承接 CDC、湖仓同步和二三方采集数据的本区落地</td></tr>
             <tr><td>调度编排</td><td>依据就绪条件执行加载任务，并保障失败重试能力</td></tr>
             <tr><td>湖仓</td><td>承接 ODS 入湖与只读查询能力</td></tr>
@@ -404,12 +404,12 @@
           </thead>
           <tbody>
             <tr><td>CDC 同步</td><td>业务库增量与初始化数据</td><td>采集组件写入本区 Landing</td><td>调度服务按就绪条件加载至 ODS</td></tr>
-            <tr><td>湖仓同步</td><td>其它数据中心只读公共数仓</td><td>同步任务抽取并落地到本区 Landing</td><td>同一编排链路继续完成 ODS 加载</td></tr>
+            <tr><td>湖仓同步</td><td>其它数据中心只读公共数仓</td><td>目标为本区 Parquet + done，当前仅有执行快照</td><td>同一 DAG 加载 ODS 并回写</td></tr>
             <tr><td>二三方采集</td><td>外部采集系统</td><td>控制面接收并写入本区 Landing</td><td>调度服务读取就绪标记后加载</td></tr>
           </tbody>
         </table>
       </div>
-      <div class="note">三类链路统一遵循“先落地、后判定、再加载”的处理原则，状态展示与运行调度分开管理。</div>
+      <div class="note">三类链路的目标是统一遵循“先落地、后判定、再加载”的处理原则，状态展示与运行调度分开管理。</div>
     </section>
 
     <section class="section" id="landing">
@@ -439,7 +439,7 @@
       </div>
       <div class="card">
         <h3>就绪标记</h3>
-        <p>Landing 目录使用统一就绪标记作为分区判定依据。控制面负责校验标记完整性，并将空分区、待就绪、缺失和异常状态区分展示。</p>
+        <p>Landing 目录使用统一就绪标记作为分区判定依据。控制面观测标记，Airflow 校验实际输入，并将空分区、待就绪、缺失和异常状态区分展示。</p>
       </div>
     </section>
 
@@ -448,7 +448,7 @@
       <div class="flow">
         <div class="step"><b>1 提交</b><span>提交 CDC、湖仓同步接入申请；二三方采集由采集系统创建</span></div>
         <div class="step"><b>2 审批</b><span>审批通过前不创建正式链路，不启用运行资源</span></div>
-        <div class="step"><b>3 发布</b><span>审批通过后创建 Connector 或登记 DAG，并启用运行资源</span></div>
+        <div class="step"><b>3 发布</b><span>审批后异步发布配置，以 Airflow 版本和调度核验为准</span></div>
         <div class="step"><b>4 观测</b><span>分别展示运行状态、就绪状态和加载记录</span></div>
         <div class="step"><b>5 停用</b><span>停止运行资源，同时保留历史对象与审计信息</span></div>
       </div>
@@ -493,11 +493,11 @@
       <div class="grid2">
         <div class="card">
           <h3>判定原则</h3>
-          <p>平台以分区实际落地作为加载前置条件，只有在数据对象与就绪标记同时满足要求后，调度服务才进入加载阶段。</p>
+          <p>目标要求每个分区只发布一次 done。CDC 还须等待同实例同小时 Schema 成功。加载核验后由 Airflow 最终任务回写，Manager 存账。强制依赖、封区和回写仍待实施。</p>
         </div>
         <div class="card">
           <h3>展示原则</h3>
-          <p>落地就绪、调度运行和加载记录分开展示，接入数据量仅统计成功加载结果，不以任务运行状态替代数据落地状态。</p>
+          <p>Delta 提交和已核验的 S3 签名回执证明数据成功，MySQL 账本用于查询和统计。最终任务须等 Manager 确认入账后才能成功。回写失败只补账，不重复加载。</p>
         </div>
       </div>
       <div class="table-wrap card">

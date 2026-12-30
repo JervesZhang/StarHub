@@ -4,7 +4,7 @@
 
 与国内 CDC 链路的关系：作为《[MySQL CDC 国内阿里云 Dataphin StarRocks 入仓实践](./MySQL%20CDC%20国内阿里云%20Dataphin%20StarRocks%20入仓实践.md)》阶段 A 的 **自建 Kafka** 选项；若使用阿里云消息队列 Kafka，可跳过本文，直接对接 Connect / Registry 文档中的接入点。
 
-仓库根目录提供与线上一致的参考文件：`[server.properties](../server.properties)`、`[docker-compose.yml](../docker-compose.yml)`（节点 2 示例；部署时按节点改 `node.id` / `advertised.listeners` / `broker.rack`）。
+下文给出节点配置示例。请按节点设置 `node.id`、`advertised.listeners` 和 `broker.rack`，并核对实际部署的 server.properties 与 docker-compose.yml。
 
 ---
 

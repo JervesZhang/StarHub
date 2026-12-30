@@ -58,15 +58,15 @@
   <div class="diagram">
     <div class="flow">
       <div class="flowbox"><div class="tag">Source</div><h4>MySQL</h4><div class="mini">业务表 DML / DDL</div><div class="mini">Binlog file / pos / ts_sec</div></div>
-      <div class="flowbox"><div class="tag">Capture</div><h4>Kafka Connect</h4><div class="mini">增量 Source · schema_only</div><div class="mini">初始化 Source · initial_only</div><div class="mini">业务 OSS Sink / 全局 Schema Sink</div></div>
+      <div class="flowbox"><div class="tag">Capture</div><h4>Kafka Connect</h4><div class="mini">增量 Source · no_data</div><div class="mini">初始化 Source · initial_only</div><div class="mini">业务 OSS Sink / 全局 Schema Sink</div></div>
       <div class="flowbox"><div class="tag">Buffer & Contract</div><h4>Kafka + Schema Registry</h4><div class="mini">cdc.{instance}.{schema}.{table}</div><div class="mini">Schema Change Topic</div><div class="mini">Consumer offsets / lag</div></div>
       <div class="flowbox"><div class="tag">Landing</div><h4>OSS Parquet / JSON</h4><div class="mini">业务数据 hr=yyyyMMddHH</div><div class="mini">Schema JSON hr=yyyyMMddHH</div><div class="mini">不再建设仓内 stg_*</div></div>
-      <div class="flowbox"><div class="tag">Warehouse</div><h4>Dataphin + StarRocks</h4><div class="mini">Schema ingestion / evolve</div><div class="mini">ODS 事件层 ods_*_hi</div><div class="mini">ODS（数仓）六形态</div></div>
+      <div class="flowbox"><div class="tag">Warehouse</div><h4>Dataphin + StarRocks</h4><div class="mini">Schema ingestion / 按层演进</div><div class="mini">ODS 事件层 ods_*_hi</div><div class="mini">ODS（数仓）六形态</div></div>
     </div>
     <div class="control-strip">CDC Manager 横向控制：目录与模板 · 接入队列 · Connector 状态 · Kafka/Binlog 进度 · 就绪锁存 · 加载记录 · Dataphin OpenAPI · RBAC/审批 · 告警/审计</div>
   </div>
   <div class="grid3">
-    <div class="feature"><h4>数据面职责清晰</h4><p>Kafka Connect 负责采集与落 OSS；Dataphin 负责定时编排；StarRocks 负责元数据、原始事件与消费模型。</p></div>
+    <div class="feature"><h4>数据面职责清晰</h4><p>Kafka Connect 负责采集与落 OSS；Dataphin 负责定时编排；MySQL 保存 Schema 元数据，StarRocks 保存原始事件与消费模型。</p></div>
     <div class="feature"><h4>控制面以 MySQL 为 SoR</h4><p>目录、期望配置、队列、实时状态、offset 历史、就绪、审批与告警均在控制面数据库中事务化管理。</p></div>
     <div class="feature"><h4>统一小时语义</h4><p><code>PARTITION_TIMEZONE</code>、Sink timezone、OSS hr、Dataphin bizdate/bizhour 统一为 Asia/Shanghai。</p></div>
   </div>
@@ -76,7 +76,7 @@
   <div class="section-head"><span class="num">3</span><h2>关键数据契约与组件边界</h2></div>
   <div class="card table-wrap">
     <table class="data-table"><thead><tr><th>组件</th><th>命名 / 配置</th><th>职责与关键约束</th><th>生命周期</th></tr></thead><tbody>
-      <tr><td><strong>增量 Source</strong></td><td><code>cdc2kafka-{instance}-{schema}</code><br><code>snapshot.mode=schema_only</code></td><td>建立 Schema 后持续消费 Binlog；包含 schema changes/comments；heartbeat 10 秒。</td><td><span class="pill ok">长期运行</span></td></tr>
+      <tr><td><strong>增量 Source</strong></td><td><code>cdc2kafka-{instance}-{schema}</code><br><code>snapshot.mode=no_data</code></td><td>建立 Schema 后持续消费 Binlog；包含 schema changes/comments；heartbeat 10 秒。</td><td><span class="pill ok">长期运行</span></td></tr>
       <tr><td><strong>初始化 Source</strong></td><td><code>cdc2kafka-init-{instance}-{schema}</code><br><code>snapshot.mode=initial_only</code></td><td>仅执行本轮存量快照；独立 server id 与 schema history；禁用 schema changes，避免污染全局 DDL 流。</td><td><span class="pill warn-pill">按轮创建并停止</span></td></tr>
       <tr><td><strong>业务 OSS Sink</strong></td><td><code>kafka2oss-{instance}-{schema}</code></td><td>消费业务 topic，Confluent Avro 解码，按 Asia/Shanghai 小时写 Parquet。</td><td><span class="pill ok">长期运行</span></td></tr>
       <tr><td><strong>全局 Schema Sink</strong></td><td><code>kafka2oss-schema_changes</code></td><td>汇聚所有实例 Schema Change Topic，按实例/小时写 JSON；不阻断业务 Landing。</td><td><span class="pill ok">全局单例</span></td></tr>
@@ -114,7 +114,7 @@
     <div class="step" data-step="2"><h4>队列合并</h4><p>新库、加表、重新初始化进入库级队列；可合并同一实例/库的待处理表，形成可审计初始化轮次。</p></div>
     <div class="step" data-step="3"><h4>严格冷启动</h4><p>按 stop → 删除 init offsets → 确认为空 → 删除旧 Connector → 用本轮表清单重建，杜绝续跑旧快照。</p></div>
     <div class="step" data-step="4"><h4>权威完成判据</h4><p>本轮 offsets 已出现且 snapshot 标记消失，并满足最小观察期；不能只看 Connector STOPPED 或 REST 状态。</p></div>
-    <div class="step" data-step="5"><h4>停止与解闸</h4><p>初始化完成后停止 init Source；运行中的 init 轮次阻止新锁存 Landing，就绪评估随后回扫历史未完成分区。</p></div>
+    <div class="step" data-step="5"><h4>停止与解闸</h4><p>初始化完成后停止 init Source；有效 init 轮次只对相应小时内本轮表清单阻止新锁存，就绪评估随后回扫历史未完成分区。</p></div>
   </div>
   <div class="grid3">
     <div class="feature"><h4>现网主路径</h4><p><span class="pill ok">双 Connector</span></p><p>新库、已有库加表、已接入表校正均由控制面统一编排。</p></div>
@@ -128,8 +128,8 @@
   <div class="diagram">
     <div class="flow" style="grid-template-columns:repeat(3,1fr);min-width:820px">
       <div class="flowbox"><div class="tag">Schema</div><h4>Ingestion</h4><div class="mini">读取全局 Schema JSON</div></div>
-      <div class="flowbox"><div class="tag">Schema</div><h4>Evolve</h4><div class="mini">CREATE / ALTER ODS 与已启用 DWD</div></div>
-      <div class="flowbox"><div class="tag">Parallel Branches · 共同依赖 Evolve</div><h4>ODS Load ∥ DWD Load</h4><div class="mini">ODS：逐表等待 landing_ready<br/>DWD：逐表等待 ODS 加载记录<br/>不依赖整库 ODS / Finalize 完成</div></div>
+      <div class="flowbox"><div class="tag">Schema</div><h4>按层演进</h4><div class="mini">加载前独立核验</div></div>
+      <div class="flowbox"><div class="tag">Parallel Branches · 共同依赖 Ingestion</div><h4>ODS Load ∥ DWD Load</h4><div class="mini">ODS：逐表等待 landing_ready<br/>DWD：逐表等待 ODS 加载记录<br/>不依赖整库 ODS / Finalize 完成</div></div>
     </div>
   </div>
   <div class="callout info"><strong>辅助任务与等待边界：</strong>Landing / Finalize 为可选辅助任务，当前 OpenAPI 不自动创建；Finalize 或控制面周期评估锁存分区就绪，但不阻塞 DWD 分支。DWD 默认每 30 秒轮询 ODS / 前置 DWD 记录，累计等待预算 1800 秒（不包含实际加载耗时）。表级就绪检查未被分叉 DAG 绕过。</div>
@@ -137,7 +137,7 @@
     <div class="mode"><strong>cur</strong><span>当前态 Upsert</span></div><div class="mode"><strong>chain</strong><span>拉链历史</span></div><div class="mode"><strong>hi</strong><span>小时增量/快照</span></div><div class="mode"><strong>di</strong><span>日增量/日终</span></div><div class="mode"><strong>hf</strong><span>小时全量快照</span></div><div class="mode"><strong>df</strong><span>日全量快照</span></div>
   </div></div>
   <div class="grid2">
-    <div class="card"><h3>自动创建范围</h3><p>配置 Dataphin OpenAPI 后，新库自动入队 schema ingestion/evolve、ODS、DWD，其中 ODS / DWD 共同依赖 evolve、可并行启动；新建或重新启用数仓模式自动入队表级 DWD readiness 任务，并完成创建、提交、发布、状态同步和失败重试。</p></div>
+    <div class="card"><h3>自动创建范围</h3><p>配置 Dataphin OpenAPI 后，新库自动入队 schema ingestion、ODS、DWD，其中 ODS / DWD 共同依赖 ingestion、可并行启动；新建或重新启用数仓模式自动入队表级 DWD readiness 任务，并完成创建、提交、发布、状态同步和失败重试。</p></div>
     <div class="card"><h3>下游依赖方式</h3><p>表级 DWD readiness 是独立 DAG 根，读取 <code>cdc_load_record</code>；ADS/报表依赖同表 readiness，而非绑定整库 DWD 大节点，从而降低不相关表之间的耦合。</p></div>
   </div>
 </section>

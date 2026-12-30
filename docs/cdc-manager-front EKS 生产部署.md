@@ -1,5 +1,7 @@
 # cdc-manager-front EKS / Kite 生产部署
 
+> **部署对象**　本文针对原 cdc-manager 系列及其配套资源。部署 StarHub 时请分别核对 star-hub-manager / star-hub-front 镜像、区域时区、服务名、DAG 配置桶与执行身份，见[组件权限](./组件对接与账号权限配置指导.md)。共享 Kafka 组件可按对应章节复用。
+
 本次在已有 EKS 和 Namespace 中部署前端；与 [Kite 主部署指导](通过%20Kite%20部署%20AWS%20EKS%20CDC%20组件.md) 共用渲染脚本和安装顺序。后端参考 [cdc-manager EKS 生产部署](cdc-manager%20EKS%20生产部署.md)。
 
 ## 1. 本次部署基线

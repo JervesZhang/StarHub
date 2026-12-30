@@ -1,6 +1,6 @@
 # MySQL CDC 系统架构
 
-> 最后修订：2026-09-23
+> 复核基线为 oversea @ 5cc7342。下文描述仓库新装默认值，存量环境以实际发布配置为准。
 > 实现基线：`cdc-manager/`、`templates/`、[MySQL CDC 国内阿里云 Dataphin + StarRocks 入仓实践](./MySQL%20CDC%20国内阿里云%20Dataphin%20StarRocks%20入仓实践.md)、[MySQL CDC 表分区数据就绪判定方案（Dataphin + StarRocks）](./MySQL%20CDC%20表分区数据就绪判定方案（Dataphin%20StarRocks）.md)。如文档与运行环境不一致，以当前代码、控制面数据库中的 Connector 模板及已发布 Dataphin 模板为准。
 
 ## 1. 架构结论
@@ -19,11 +19,11 @@ MySQL binlog
 
 核心设计如下：
 
-1. **增量与初始化分离。**增量 Source 使用 `schema_only` 持续消费 Binlog；初始化 Source 使用 `initial_only` 执行一次性全量快照。
+1. **增量与初始化分离。**增量 Source 使用 `no_data` 持续消费 Binlog；初始化 Source 使用 `initial_only` 执行一次性全量快照。
 2. **OSS 即 Landing/STG。**新链路不再建设仓内 `stg_*`；ODS 直接通过 `FILES(format='parquet')` 读取 OSS。
-3. **数据与 Schema 分路。**业务事件写 Parquet；Schema Change 写 JSON，再进入 StarRocks Schema 元数据表。
+3. **数据与 Schema 分路。** 业务 Parquet 与 Schema JSON 分开落 OSS。实例 ingestion 将元数据写入控制面 MySQL。
 4. **控制面 MySQL 是配置与运行状态 SoR。**目录、Connector 期望配置、接入/初始化/Dataphin 队列、位点、就绪、加载记录、告警、审批与审计均以 `lute_cdc_metadata` 为准。
-5. **Dataphin 按控制面清单运行。**Schema evolve、ODS、DWD 读取 `cdc_table` / `cdc_dwd_table`，不再维护静态 `SRC_TABLES`。
+5. **按清单演进。** ODS 与 DWD 读取 cdc_table 和 cdc_dwd_table，分别核验并发布本层成功快照。
 6. **就绪按表、按小时判定。**ODS 逐表等待 `landing_ready`；DWD/ADS 以 ODS/DWD 加载记录形成消费闭环，默认不采用整库硬闸。
 7. **CDC Manager 负责控制面编排。**除管理 Connector 外，当前实现还能通过 Dataphin OpenAPI 创建、提交、发布、同步、重试和下线任务；但不执行仓内业务 SQL。
 
@@ -69,7 +69,7 @@ flowchart TB
 
   subgraph SOURCE["采集面"]
     MYSQL[("MySQL\nbinlog ROW")]
-    INC["增量 Source\nschema_only"]
+    INC["增量 Source\nno_data"]
     INIT["初始化 Source\ninitial_only"]
     DATA_TOPIC[("业务 Topic\ncdc.{instance}.{schema}.{table}")]
     SCHEMA_TOPIC[("Schema Topic\ncdc.{instance}")]
@@ -95,30 +95,28 @@ flowchart TB
 
   subgraph COMPUTE["Dataphin 推荐完整编排（辅助节点可选）"]
     ING["Schema ingestion"]
-    EVO["Schema evolve"]
     LREADY["Landing readiness\n可选辅助任务"]
     OLOAD["ODS load\n逐表等待 landing"]
     PREADY["Partition readiness\n可选辅助任务"]
     DLOAD["DWD load"]
     DREADY["表级 DWD readiness\n独立消费 DAG 根"]
-    SCHEMA --> ING --> EVO --> LREADY --> OLOAD --> PREADY
-    EVO --> DLOAD
+    SCHEMA --> ING --> OLOAD --> PREADY
+    LREADY -. 可选 .-> OLOAD
+    ING --> DLOAD
     OLOAD -. 表级 ODS 加载记录 .-> DLOAD
   end
 
   subgraph WAREHOUSE["StarRocks"]
-    SMETA[("ingestion_cdc\nSchema history/latest/registry")]
     ODS[("ODS 事件层\nods_*_hi")]
     DWD[("ODS（数仓）\ncur/chain/hi/di/hf/df")]
     DOWN["同表衍生 · ADS · 报表"]
-    ING --> SMETA
-    EVO --> ODS
     DATA --> OLOAD --> ODS
     ODS --> DLOAD --> DWD
     DWD --> DOWN
     DREADY -. 调度闸门 .-> DOWN
   end
 
+  ING --> META
   DPO -. 部署 / 发布 / 同步 .-> ING
   API -. Connector CRUD / 状态 / Topic 预建 .-> INC
   API -. 初始化轮次 .-> INIT
@@ -135,7 +133,7 @@ flowchart TB
 - Kafka Connect 负责采集与落 OSS，不负责仓内建模。
 - Dataphin 负责调度模板执行和 StarRocks SQL，不直接调用 Kafka Connect REST。
 - CDC Manager 负责资源目录、Connector、初始化、就绪、任务编排与治理，不代替 Dataphin 执行业务数据加载。
-- StarRocks 保存 Schema 元数据、ODS 事件和消费态数据；敏感连接凭据只保存在控制面 MySQL。
+- 控制面 MySQL 保存 Schema 历史、当前版本和各层成功快照。StarRocks 保存业务表并提供物理结构核验。
 
 ## 4. 采集链路与 Connector 契约
 
@@ -147,7 +145,7 @@ flowchart TB
 | --- | --- |
 | Connector 名 | `cdc2kafka-{instance}-{schema}` |
 | `topic.prefix` | `cdc.{instance}` |
-| `snapshot.mode` | `schema_only` |
+| `snapshot.mode` | `no_data` |
 | `include.schema.changes` | `true` |
 | `include.schema.comments` | `true` |
 | `binary.handling.mode` | `base64` |
@@ -227,40 +225,23 @@ stop 旧 init connector
 
 默认每 60 秒检查初始化状态，至少观察 120 秒；本轮已产生 offsets 且不再带 `snapshot=true` 才判成功。Debezium 完成后未自动停止时，控制面主动 stop。失败轮次排障后重新冷启动，不从半截快照续跑。
 
-初始化进行中会阻止同库尚未锁存的小时新增 `landing_ready`，但不会回收历史已锁存结果。
+仅当有效轮次开始时间不晚于目标小时结束时，才阻止本轮清单内的表新增 `landing_ready`。同库其他表照常评估，历史已锁存结果保留。
 
 ## 6. Schema 旁路与超集演进
 
-```mermaid
-flowchart LR
-  SRC["增量 Debezium Source\ninclude.schema.changes=true"]
-  TOPIC["Schema Topic\ncdc.{instance}"]
-  SINK["全局 Schema JSON Sink"]
-  OSS["OSS schema_changes/{topic}/hr="]
-  ING["cdc_schema_ingestion_{instance}"]
-  HIST[("mysql_schema_history\nmysql_schema_latest")]
-  EVO["cdc_schema_evolve_{instance}_{schema}"]
-  REG[("cdc_column_registry")]
-  ODS["ODS CREATE / ADD / MODIFY"]
-  DWD["已启用 DWD CREATE / ADD / MODIFY"]
+流程为 Schema Change Topic → 全局 JSON Sink → OSS → 实例 ingestion → 控制面 MySQL。按 event_id 幂等写入 `cdc_schema_history`，维护 `cdc_schema_latest`。加载任务按启用表和模式取清单。
 
-  SRC --> TOPIC --> SINK --> OSS --> ING --> HIST --> EVO
-  EVO --> REG
-  EVO --> ODS
-  EVO --> DWD
-```
-
-| 任务 | 粒度 | 职责 |
-| --- | --- | --- |
-| `cdc_schema_ingestion_{instance}` | Instance | 读取本小时和下一小时的 Schema JSON；写 `mysql_schema_history/latest`；按 `event_id` 幂等 |
-| `cdc_schema_evolve_{instance}_{schema}` | Schema | 从 `cdc_table(enabled=1)` 取表；维护 ODS、`cdc_column_registry` 和已启用 DWD 的超集结构 |
+| 执行位置 | 演进输入与发布位置 |
+| --- | --- |
+| ODS 加载前 | 核验源版本与 StarRocks 事件表，更新 `cdc_table` 成功快照 |
+| DWD 加载前 | 按模式核验上游成功快照及物理目标，更新 `cdc_dwd_table` 成功快照 |
 
 演进规则：
 
 - 列权威来源是 Schema Change JSON 的 `columns[]`；`DESC FILES` 仅用于加载时交叉校验和兼容旧文件。
 - 自动执行新增列、兼容类型加宽和 Comment 同步。
 - 不自动 DROP、不收窄、不修改主键；未知类型默认失败并阻断 ODS。
-- `mysql_schema_history.columns_json`、`ddl_sql` 使用 `VARCHAR(1048576)`，避免宽表 Schema 事件被截断。
+- MySQL `cdc_schema_history.columns_json` 用 JSON，`ddl_sql` 用 MEDIUMTEXT。
 - evolve 同步生产业务库及 `${business_db}_dev` 的结构；开发库只做 DDL，不写业务数据。
 
 ## 7. 两级就绪模型
@@ -305,32 +286,22 @@ PARTITION_READY = LANDING_READY ∧ Signal③
 
 ### 8.1 推荐完整链与当前自动创建链
 
-模板目录提供的完整辅助编排：
+新库由 Manager 自动创建以下依赖。两个加载任务直接依赖同周期的实例级 ingestion，在各自加载前完成本层演进和物理核验。
 
 ```text
 cdc_schema_ingestion_{instance}
-  → cdc_schema_evolve_{instance}_{schema}
-      ├─ cdc_landing_readiness_{instance}_{schema}
-      │    → cdc_ods_load_{instance}_{schema}
-      │    → cdc_partition_readiness_{instance}_{schema}
-      └─ cdc_dwd_load_{instance}_{schema}   # 按表等待 ODS 和前置 DWD 加载记录
+  ├─ cdc_ods_load_{instance}_{schema}   # 逐表等 landing_ready
+  └─ cdc_dwd_load_{instance}_{schema}   # 逐表等 ODS 及前置模式账本
 ```
 
-当前 CDC Manager 通过 OpenAPI 自动创建的 schema 级链为：
-
-```text
-cdc_schema_ingestion_{instance}
-  → cdc_schema_evolve_{instance}_{schema}
-      ├─ cdc_ods_load_{instance}_{schema}
-      └─ cdc_dwd_load_{instance}_{schema}   # 按表等待 ODS 加载记录
-```
+独立 schema_evolve 仅涉及存量任务和模板复用。新建任务无需部署该调度节点。存量任务切换前核对实际依赖、模板版本及重发结果。
 
 原因与补偿机制：
 
-- `cdc_landing_readiness` 和 `cdc_partition_readiness` 仍保留为可选辅助模板，但当前没有对应自动创建模板 ID。
+- Landing 检测和 partition finalize 可以作为外部辅助步骤，当前自动链不创建它们。
 - 未部署 landing 辅助任务时，`cdc_ods_load` 自己逐表轮询 `landing_ready`。
 - 未部署 partition 辅助任务时，`cdc_dwd_load` 自己等待 ODS `cdc_load_record`，CDC Manager 周期评估也会据此锁存 Signal③。
-- 两个 load 任务共同依赖 evolve、可并行启动；DWD 按表就绪，不依赖整库 ODS 任务成功或 partition finalize 完成。DWD 默认每 30 秒轮询，累计等待预算 1800 秒（不包含实际加载耗时），应覆盖并行启动后的 ODS 等待与加载延迟。
+- 两个 load 任务共同依赖 ingestion、可并行启动；DWD 按表就绪，不依赖整库 ODS 任务成功或 partition finalize 完成。DWD 默认每 30 秒轮询，累计等待预算 1800 秒（不包含实际加载耗时），应覆盖并行启动后的 ODS 等待与加载延迟。
 - 因此不能把“自动链没有两个辅助节点”或“移除整库 ODS → DWD 调度依赖”解释为绕过就绪控制。
 - 同表同小时强制重载仍须失效旧记录并按 ODS → DWD 串行执行；已发布任务需重新提交并发布才能更新 DAG。
 
@@ -341,10 +312,10 @@ CDC Manager 的 `cdc_dataphin_task` 队列负责创建、提交、发布、同�
 | 模板 | 粒度 | 关键职责 |
 | --- | --- | --- |
 | `cdc_schema_ingestion_template` | Instance | Schema JSON 入仓；每实例仅一个 |
-| `cdc_schema_evolve_template` | Schema | ODS/DWD 建表与超集演进 |
+| `cdc_schema_evolve_template` | 复用源码 | 加载前演进的 helper 来源，不再自动创建独立任务 |
 | `cdc_landing_readiness_template` | Schema | 默认探活与打印快照；设 `REQUIRE_ALL_LANDING_READY=true` 才启用整库硬闸 |
 | `cdc_ods_load_template` | Schema | 按责任表等待 landing；`FILES(parquet)` 打平写 ODS；写 `layer=ods` 加载记录 |
-| `cdc_partition_readiness_template` | Schema | ODS 后批量 finalize Signal③ |
+| partition finalize | 可选 API | ODS 后调用 finalize，周期评估也会锁存 Signal③ |
 | `cdc_dwd_load_template` | Schema | 按 `cdc_dwd_table` 加载六种模式；逐表等待 ODS 加载记录 |
 | `cdc_dwd_readiness_template` | 表 + 模式 | 单次核验 `dwd_{mode}` 记录，作为同表下游独立 DAG 根 |
 | `cdc_dwd_datetime_repair` | 表/批次 | 对历史 DWD DATETIME 偏差执行受控修复 |
@@ -355,7 +326,7 @@ CDC Manager 的 `cdc_dataphin_task` 队列负责创建、提交、发布、同�
 - 表范围：`cdc_table.enabled=1` 且当前小时属于其责任小时。
 - 每表先查 `landing_ready=1`；默认每 30 秒轮询，最长 1800 秒，超时必须失败。
 - OSS 无文件只在 Landing 已闭合后写 `skipped`；“尚未就绪”不得当作空小时。
-- `FILES()` 读取混合 Schema 文件时逐文件 `DESC FILES`，缺列填 `NULL`；投影列来自 `cdc_column_registry`。
+- `FILES()` 读取混合 Schema 文件时逐文件 `DESC FILES`，缺列填 `NULL`；投影列来自 `cdc_table.target_columns_json`。
 - 通过文件数/字节阈值切批；成功后写 `cdc_load_record(layer=ods)`。
 - 已有 `ok/skipped` 且 `loaded_at >= landing_ready_at` 才能幂等跳过。
 
@@ -393,10 +364,11 @@ DWD 有四类逻辑形态、六个物理模式：
 OSS Landing / STG
   └─ Avro Envelope 的 Parquet 物化，按 hr 保存
 
+控制面 MySQL
+  ├─ cdc_schema_history / cdc_schema_latest
+  └─ cdc_table / cdc_dwd_table 各层成功快照
+
 StarRocks ingestion_cdc
-  ├─ mysql_schema_history
-  ├─ mysql_schema_latest
-  ├─ cdc_column_registry
   └─ ods_{schema}__{table}_{instance}_hi
 
 StarRocks ${business_db}
@@ -433,6 +405,7 @@ ODS 使用 `DISTRIBUTED BY RANDOM` 且不显式指定 `BUCKETS`；DWD Primary Ke
 | 目录与模型 | `cdc_instance`、`cdc_schema`、`cdc_table`、`cdc_dwd_table` | 接入范围、责任小时、DWD 模式与业务库 |
 | Connector | `cdc_connector`、`cdc_connector_template`、`cdc_connector_status` | 期望配置、模板、运行健康 |
 | 进度与自愈 | `cdc_consumer_offset`、`cdc_binlog_offset`、`cdc_binlog_offset_history`、`cdc_source_stall_guard` | Kafka/Binlog 证据、历史与停滞处置 |
+| Schema | `cdc_schema_history`、`cdc_schema_latest`、`cdc_schema_readiness` | DDL 审计、当前版本与实例小时就绪 |
 | 就绪与幂等 | `cdc_partition_readiness`、`cdc_load_record` | 两级闸门、ODS/DWD 加载记录与重跑控制 |
 | 工作队列 | `cdc_schema_onboard_task`、`cdc_dataphin_task` | 接入/初始化及 Dataphin OpenAPI 编排 |
 | 治理 | `cdc_user`、`cdc_role`、`cdc_role_permission`、`cdc_approval_request`、`cdc_audit_log` | 身份、授权、审批与追踪 |
@@ -492,8 +465,8 @@ sequenceDiagram
   K-->>O: Parquet / Schema JSON
   M->>DB: 采集健康、Kafka/Binlog 进度并评估 landing
   M->>P: OpenAPI 创建、提交、发布任务
-  P->>S: Schema ingestion/evolve
-  par ODS 分支（依赖 evolve）
+  P->>DB: ingestion 写 Schema 历史与最新版本
+  par ODS 分支（依赖 ingestion）
     P->>DB: 查询逐表 landing_ready
     P->>S: FILES(parquet) 写 ODS
     P->>DB: 逐表写 layer=ods 加载记录
@@ -501,7 +474,7 @@ sequenceDiagram
       P->>M: 可选 POST finalize
       M->>DB: 锁存 ods_consumed/is_ready
     end
-  and DWD 分支（依赖 evolve，不依赖 finalize）
+  and DWD 分支（依赖 ingestion，不依赖 finalize）
     loop 按表等待加载记录
       P->>DB: 查询本小时 ODS 与前置 DWD 就绪记录
     end
@@ -544,7 +517,7 @@ sequenceDiagram
 | 增量 Source/Sink FAILED | 新小时不能锁存 Landing | 修复 Connector；不要由 Dataphin 绕过 CDC Manager 直接操作 Connect |
 | Source 位点停滞 | Binlog 水位不推进 | 控制面最多自动重启一次；先检查 Binlog 是否已被 PURGE |
 | init 失败或残留 offsets | 全量不可信、Landing 新锁存受阻 | 清理旧 offsets 后重新执行完整 `initial_only` 轮次 |
-| Schema Sink/ingestion 失败 | 新列无法进入 registry/ODS | 单独告警并恢复 Schema 旁路；业务 landing 不因此直接判失败 |
+| Schema Sink/ingestion 失败 | 新列无法进入本层成功快照与 ODS | 单独告警并恢复 Schema 旁路；业务 landing 不因此直接判失败 |
 | ODS 在 Landing 前执行 | 旧加载记录不能满足 Signal③ | 删除对应 `layer=ods` 记录，重提 ODS，再 finalize/等待周期评估 |
 | DWD 单表失败 | 对应模式下游不可消费 | 删除/修复对应 `dwd_{mode}` 记录并重跑；`chain` 按小时升序 |
 | Dataphin OpenAPI 队列失败 | 任务未创建、提交或发布 | 在控制面重试；复用已有 `file_id/node_id`，避免重复建任务 |
@@ -560,7 +533,7 @@ sequenceDiagram
 
 1. 增量 Source 与业务 Sink 正常，初始化结束后 init Source 已 stop。
 2. 初始化前增量 Source offsets 已持久化；每轮 init 的旧 offsets 已严格清空。
-3. Schema JSON 已进入 `mysql_schema_history/latest`，evolve 已完成兼容 CREATE/ALTER。
+3. Schema JSON 已写入 MySQL，两个层次的成功版本与物理结构一致。
 4. 每张责任表的目标小时 `landing_ready=1`；不能以“某个 OSS 文件已出现”替代。
 5. ODS `cdc_load_record` 为 `ok/skipped`，且不早于 `landing_ready_at`。
 6. `ods_consumed=1`、`is_ready=1` 后才允许依赖分区就绪的下游继续。

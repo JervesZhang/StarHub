@@ -1,5 +1,7 @@
 # 通过 Kite 配置 Kafka Connect S3 ServiceAccount
 
+> 本文仅授予 Kafka Connect 写入 CDC 数据对象的身份。Manager 关闭 CDC 分区、JDBC 发布和 Airflow 回写分别授权，见[组件权限](./组件对接与账号权限配置指导.md)。
+
 适用场景：EKS 和 Kite 已就绪，Kafka Connect 以两副本 StatefulSet 部署，需要使用工作负载 IAM 身份访问 **AWS 原生 S3**。默认 Namespace 是 `rootdata-prod`。在本文口径中，该 IAM role 就是 **Connect 运行身份**，当前同时承担 S3 访问权限，而不是运行时再额外 `AssumeRole` 到第二个 S3 目标角色。本指导不创建 EKS、不安装身份组件、不自动修改 AWS IAM，也不改变 Kafka PLAINTEXT 配置。
 
 > `serviceAccountName` 只是选择 Kubernetes ServiceAccount；**只有该 ServiceAccount 已通过 IRSA 或 EKS Pod Identity 关联获批 IAM 角色，且插件凭据链和网络通过验收，Pod 才能访问 S3**。这里的 IAM 角色应理解为 Connect 运行身份。Kubernetes Role/RoleBinding 不是 S3 权限。AWS IAM 也不能替代阿里云 OSS AccessKey。

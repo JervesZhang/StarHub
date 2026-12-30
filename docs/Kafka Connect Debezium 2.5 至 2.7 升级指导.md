@@ -1,5 +1,7 @@
 # Kafka Connect Debezium MySQL 2.5.4 → 2.7.4 升级指导
 
+> 旧值 schema_only 只用于存量升级语境。当前两套控制面的新装种子使用 no_data，独立初始化使用 initial_only。插件升级时不要重置已有增量位点。
+
 > 已采用 EKS StatefulSet 的环境，请使用《[Kafka Connect Debezium 2.5 至 2.7 EKS 升级指导](Kafka%20Connect%20Debezium%202.5%20至%202.7%20EKS%20升级指导.md)》。版本变更边界与故障背景仍以本文为基准。
 
 本文在现网《[Kafka Connect 阿里云 ECS Docker Compose 生产部署](./Kafka%20Connect%20阿里云%20ECS%20Docker%20Compose%20生产部署.md)》《[Confluent Schema Registry 阿里云 ECS Docker Compose 生产部署](./Confluent%20Schema%20Registry%20阿里云%20ECS%20Docker%20Compose%20生产部署.md)》锁定的组件版本上，**只升级 Debezium MySQL 插件**，用于修复大事务 GTID 反序列化失败（`Stumbled upon long even though int expected`，[DBZ-7757](https://issues.redhat.com/browse/DBZ-7757)）。

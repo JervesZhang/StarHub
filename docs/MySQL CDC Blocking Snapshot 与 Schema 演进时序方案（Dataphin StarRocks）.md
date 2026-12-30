@@ -5,8 +5,10 @@
 
 前置依赖：
 
-- 《[MySQL CDC 国内阿里云 Dataphin StarRocks 入仓实践](./MySQL%20CDC%20国内阿里云%20Dataphin%20StarRocks%20入仓实践.md)》[4.0.1](./MySQL%20CDC%20国内阿里云%20Dataphin%20StarRocks%20入仓实践.md#401-schema-前置任务ingestion--evolve) / [4.2](./MySQL%20CDC%20国内阿里云%20Dataphin%20StarRocks%20入仓实践.md#42-oss-landingfilesparquet-读-envelope) / [5.3.3](./MySQL%20CDC%20国内阿里云%20Dataphin%20StarRocks%20入仓实践.md#533-自动演进时序与任务组对齐)
-- 《[MySQL CDC 全量初始化 & 校正方案](./MySQL%20CDC%20全量初始化%26校正方案.md)》第 9 节 Blocking Snapshot
+> 下文是手工备选的历史风险推演。当前加载前由 ODS、DWD 各自演进，排查应看 MySQL cdc_schema_history、cdc_schema_latest 及各层成功快照。旧字段与独立演进节点仅描述原场景。
+
+- [国内入仓实践](./MySQL%20CDC%20国内阿里云%20Dataphin%20StarRocks%20入仓实践.md) 第 5 节，按层加载与演进。
+- 《[MySQL CDC 全量初始化 & 校正方案](./MySQL%20CDC%20全量初始化%26校正方案.md)》第 14 节 Blocking Snapshot
 - 《[MySQL CDC 表分区数据就绪判定方案（Dataphin StarRocks）](./MySQL%20CDC%20表分区数据就绪判定方案（Dataphin%20StarRocks）.md)》`snapshot_in_progress`
 
 ---

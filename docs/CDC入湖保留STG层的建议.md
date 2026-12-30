@@ -1,5 +1,7 @@
 # CDC 入湖保留STG层的建议
 
+> **历史方案 / 背景资料**　STG Delta 为旧选型。本期使用 Landing 与两层 CDC ODS。 现行入口见[文档导航](./README.md)。
+
 > **适用范围：海外 Databricks Delta Lake。**  
 > 国内阿里云 Dataphin + StarRocks 路径以 OSS `hr=*.parquet` 为 Landing/STG，仓内不再建 `stg_*`；见《[MySQL CDC 国内阿里云 Dataphin StarRocks 入仓实践](./MySQL%20CDC%20国内阿里云%20Dataphin%20StarRocks%20入仓实践.md)》。本文论证的是 **Delta STG**（治理后的可查询中转），不是 StarRocks Envelope 表。
 

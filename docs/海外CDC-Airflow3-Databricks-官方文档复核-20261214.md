@@ -1,5 +1,7 @@
 # 海外 CDC：Airflow 3 / Databricks 官方文档重新复核
 
+> **历史阶段记录**　以下版本、候选实现、未决项和验收结论限于原阶段。当前运行包与变更范围见[海外入湖契约与实施计划](./海外入湖契约与实施计划.md)。保留当时结论，不据此推定现阶段已通过云端验收。
+
 > **2026-12-15 最新检查点：第103轮RuntimeSpec.document目录引用隔离R122；adapter0.1.43。专项修订前7FAIL/0ERROR/3PASS，修订后10PASS；默认回归与依赖以round103实际封版报告为准。6类101case实际重跑，另8类63case仅保留新鲜度复验，合计14类164case。真实Cloud/runtime/schema/adapter写入及publish仍UNWIRED，总体NOT_ACCEPTED；I01–I07 OPEN、G1–G10 PENDING/evidence=null。第102轮及以前为封存历史。**
 
 
@@ -502,7 +504,7 @@ R75：修改WorkflowRelease.document返回的嵌套字典会改变固定源targe
 - adapter0.1.5进入固定release字节，不覆盖0.1.4历史wheel。pip构建PermissionError、dbt线程池WinError5原日志封存后获准禁网重跑；未mock线程池。
 - remote SUCCESS不代表质量/物理提交，仍不释放lease、不发布。FAILED内容拒绝后台账保守停SUBMITTED，可信失败恢复尚未实现；不能声称remote恢复闭环完成。
 - Cloud供应商BOM、可信bootstrap/InputAuthority、schema入口、认证artifacts/quality/物理fencing/baseline/write/publish及G1–G10仍待实际集成。总体NOT_ACCEPTED。本轮官网工具未返回可用正文，不新增官方兼容性结论。
-- 独立证据：[第59轮检查点](review_evidence_20261214/round59_evidence_notes.md)；本地证据摘要不等于认证、不可篡改存储或采购验收批准。
+- 独立证据：第59轮检查点（原归档路径 `review_evidence_20261214/round59_evidence_notes.md`，当前仓库未附）；本地证据摘要不等于认证、不可篡改存储或采购验收批准。
 
 
 ## 第64轮：跨目标演进预检与最终复验（2026-12-15）

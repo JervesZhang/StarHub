@@ -1,5 +1,7 @@
 # 通过 Kite 配置 CDC 内网 ALB 域名访问
 
+> **部署对象**　本文针对原 cdc-manager 系列及其配套资源。部署 StarHub 时请分别核对 star-hub-manager / star-hub-front 镜像、区域时区、服务名、DAG 配置桶与执行身份，见[组件权限](./组件对接与账号权限配置指导.md)。共享 Kafka 组件可按对应章节复用。
+
 ## 1. 本次采用的资源边界：复用现有 Ingress 网关（方案 C）
 
 你提供的 Kite 截图已显示 Namespace=`rootdata-prod` 下存在以下资源：

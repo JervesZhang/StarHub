@@ -1,5 +1,7 @@
 # MySQL CDC 全链路生产实践
 
+> **历史方案 / 背景资料**　原流式 Pipeline、STG 和 checkpoint 流程不适用于当前 Factory。 现行入口见[文档导航](./README.md)。
+
 > 最后修订：2026-09-23
 > 生产主线：`MySQL → Debezium/Kafka Connect → Kafka + Schema Registry → S3 → Databricks Lakeflow Declarative Pipelines → STG Delta → ODS Delta → DWD/下游`
 > 参考基线：本文复用《[MySQL CDC 国内阿里云 Dataphin StarRocks 入仓实践](./MySQL%20CDC%20国内阿里云%20Dataphin%20StarRocks%20入仓实践.md)》中已经验证的双 Source Connector、接入队列、初始化冷启动、位点采集和两阶段 readiness 设计；**入仓实现仍以 Databricks 为准**，不把国内链路的调度引擎和数仓引擎替换进本文。

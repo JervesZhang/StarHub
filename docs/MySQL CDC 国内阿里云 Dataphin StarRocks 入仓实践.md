@@ -1,6 +1,6 @@
 # MySQL CDC 国内阿里云 Dataphin + StarRocks 入仓实践
 
-> 最后修订：2026-12-15（schema 元数据重构代码基线）
+> 复核基线为 oversea @ 5cc7342。下文描述仓库新装默认值，存量环境以实际发布配置为准。
 > 实现基线：`cdc-manager/`、`cdc-manager-front/`、`templates/` 当前代码。若本文与运行代码冲突，以代码、控制面数据库中的 Connector 模板和已发布 Dataphin 模板为准。
 
 ## 1. 适用范围与核心结论
@@ -24,10 +24,10 @@ MySQL
 
 核心约束：
 
-1. **增量与初始化使用两个 Source Connector。**增量 Connector 使用 `schema_only`，初始化 Connector 使用 `initial_only`；控制台不向增量 Connector 发送 Snapshot Signal。
+1. **增量与初始化使用两个 Source Connector。**增量 Connector 使用 `no_data`，初始化 Connector 使用 `initial_only`；控制台不向增量 Connector 发送 Snapshot Signal。
 2. **增量 Source 支持 schema/instance 混合模式。**每个 schema 在新建或重新启用时独立选择，默认库级独立；实例共享仅用于合并中低流量库的 Binlog 读取，不能在实例层统一强制。
 3. **OSS 就是 Landing/STG。**新链路不再建设仓内 `stg_*`，ODS 直接通过 `FILES(format='parquet')` 读取 OSS。
-4. **Schema evolve、ODS、DWD 由模板任务读取控制面清单。**Schema ingestion 按实例读取全局 Schema Change 的 OSS 落地，不读取 `cdc_table`；不再手工维护 Dataphin `src_tables`。
+4. **分层演进。** ingestion 按实例读取 OSS Schema JSON，ODS/DWD 在本层加载前按控制面清单演进。
 5. **落地就绪按表判定。**完整辅助编排中的 landing 任务默认只探活；无论是否部署该辅助任务，`cdc_ods_load` 都会自己按表等待 `landing_ready`，整库硬闸不是默认值。
 6. **前端“ODS（数仓）”是产品名称。**其控制面表仍叫 `cdc_dwd_table`，物理表仍是 `${business_db}.ods_cdc_*_{mode}`。
 
@@ -43,7 +43,7 @@ flowchart TB
 
   subgraph SRC_CONNECT["② Kafka Connect · Source"]
     direction LR
-    INC["增量 Source<br/>schema 级独立 / instance 级共享<br/>schema_only"]
+    INC["增量 Source<br/>schema 级独立 / instance 级共享<br/>no_data"]
     INIT["初始化 Source<br/>initial_only"]
   end
 
@@ -69,7 +69,6 @@ flowchart TB
     direction TB
     ING["Schema ingestion"]
     META[("控制面 MySQL<br/>cdc_schema_history / cdc_schema_latest")]
-    EVO["Schema evolve"]
     LP["Landing readiness"]
     OLOAD["ODS load"]
     ODS[("ODS 事件层<br/>ingestion_cdc.ods_*_hi")]
@@ -80,13 +79,11 @@ flowchart TB
     DOWN["同表衍生 / ADS / 报表"]
 
     SJ --> ING --> META
-    ING --> EVO
-    EVO --> OLOAD --> ODS --> FIN
-    EVO --> DLOAD --> DWD
-    PQ --> LP
+    ING --> OLOAD --> ODS --> FIN
+    ING --> DLOAD --> DWD
+    PQ --> OLOAD
+    PQ -. 可选 .-> LP
     LP -. 表级 landing_ready .-> OLOAD
-    EVO -. 本层成功快照 .-> OLOAD
-    EVO -. 本模式成功快照 .-> DLOAD
     OLOAD -. 表级 ODS 加载记录 .-> DLOAD
     DLOAD -. 读取加载记录 .-> DR --> DOWN
   end
@@ -108,11 +105,11 @@ flowchart TB
   classDef store fill:#f4f0ff,stroke:#7656b5,color:#3f2b68;
   class CM control;
   class MYSQL,INC,INIT,DATA,SCH,SINK,SSINK source;
-  class PQ,SJ,ING,EVO,LP,OLOAD,FIN,DLOAD,DR landing;
+  class PQ,SJ,ING,LP,OLOAD,FIN,DLOAD,DR landing;
   class META,ODS,DWD,DOWN store;
 ```
 
-> 图中按数据流向自上而下分层展示，以提高文档预览时的可读性。实线表示数据流或调度依赖，虚线表示控制面配置、状态读取或非调度依赖。Landing / Partition 为可选辅助节点；DWD 直接依赖 evolve，读取 ODS 表级加载记录，不依赖 Partition finalize 完成。
+> 图中按数据流向自上而下分层展示，以提高文档预览时的可读性。实线表示数据流或调度依赖，虚线表示控制面配置、状态读取或非调度依赖。Landing / Partition 为可选辅助节点；DWD 直接依赖 ingestion，读取 ODS 表级加载记录，不依赖 Partition finalize 完成。
 
 ### 2.1 控制面与数据面边界
 
@@ -121,8 +118,9 @@ flowchart TB
 | `cdc-manager` | 实例/库/表目录、Connector 期望配置、接入队列、初始化轮次、Connector 状态、Kafka/Binlog 进度、就绪判定、加载记录、Dataphin OpenAPI 队列、告警、审批、RBAC、审计 |
 | `cdc-manager-front` | 上述控制面的可视化和操作入口；菜单、Tab、按钮受资源权限控制 |
 | Kafka Connect | 采集 MySQL、写 Kafka、落 OSS；不承担仓内建模 |
-| Dataphin | 定时执行 Schema ingestion/evolve、ODS/DWD 加载及 readiness 回写 |
-| StarRocks | Schema 元数据、ODS 原始事件、面向消费的六种数仓形态 |
+| Dataphin | 定时执行 Schema ingestion 和加载前演进、ODS/DWD 加载及 readiness 回写 |
+| 控制面 MySQL | Schema 历史、最新版本、各层成功快照与加载账本 |
+| StarRocks | 事件表、六种数仓模式及物理结构核验 |
 
 控制面 MySQL `DATETIME` 按 UTC 保存；`biz_hour_key`、Sink `timezone`、OSS `hr=`、Dataphin `bizdate`/`bizhour` 必须统一使用 `PARTITION_TIMEZONE`，国内通常为 `Asia/Shanghai`。
 
@@ -139,7 +137,7 @@ Connector 配置以控制面表 `cdc_connector_template` 为运行时 SoR，仓�
 
 选择粒度是 schema：新建或重新启用时提交 `source_connector_mode=schema|instance`，已启用期间不在线切换。共享 Source 只聚合 `enabled=1 AND source_connector_mode='instance'` 的库表；schema 模式库仍保留独立 Source，因此同实例混合部署时仍可能有多个 replication client。
 
-共同配置包括 `topic.prefix=cdc.{instance}`、`snapshot.mode=schema_only`、`snapshot.locking.mode=none`、`include.schema.changes=true`、`include.schema.comments=true`、`binary.handling.mode=base64`、`heartbeat.interval.ms=10000`。实例共享模板固定 `tasks.max=1`。schema increment、schema init、instance increment 的 server ID 全部由 `cdc_server_id_allocation` 从 184000 起统一全局分配，不再使用独立号段或固定偏移；历史 ID 升级时原值注册。
+共同配置包括 `topic.prefix=cdc.{instance}`、`snapshot.mode=no_data`、`snapshot.locking.mode=none`、`include.schema.changes=true`、`include.schema.comments=true`、`binary.handling.mode=base64`、`heartbeat.interval.ms=10000`。实例共享模板固定 `tasks.max=1`。schema increment、schema init、instance increment 的 server ID 全部由 `cdc_server_id_allocation` 从 184000 起统一全局分配，不再使用独立号段或固定偏移；历史 ID 升级时原值注册。
 
 Debezium MySQL Source 的 Binlog 读取实际由单个 task 承担；把 `tasks.max` 调大不会按库/表拆 task，也不会增加 Binlog 消费并发。`table.include.list` 也没有可直接当成容量结论的“2000 张表”固定上限。是否共享应通过压测评估配置长度、启动/恢复耗时、schema history、峰值吞吐、下游反压和故障域；共享 Source 反压会影响所有共享库，大库和热点库应优先使用 schema 模式。
 
@@ -223,27 +221,27 @@ stop 旧 init connector
 - STOPPED 但没有本轮位点、或位点仍带 snapshot 标记，判为失败。
 - 失败不会自动从半截位置续跑；排障后重新触发一轮严格冷启动。
 
-初始化进行中，该库不会为尚未锁存的小时新增 `landing_ready`；历史已经锁存的小时不回收。
+有效 init 轮次在目标小时结束前或结束时开始时，仅阻止本轮清单内的表新增 `landing_ready`，保留已锁存结果。
 
 ## 5. Dataphin 任务、推荐编排与自动创建范围
 
-当前重构的 schema 级自动创建链（统一重发后生效）：
+新库由 Manager 自动创建以下依赖。两个加载任务直接依赖同周期的实例级 ingestion，在各自加载前完成本层演进和物理核验。
 
 ```text
 cdc_schema_ingestion_{instance}
-  └─ cdc_schema_evolve_{instance}_{schema}
-       ├─ cdc_ods_load_{instance}_{schema}  # 本层成功快照 + 按表 landing_ready
-       └─ cdc_dwd_load_{instance}_{schema}  # 本模式成功快照 + 按表 ODS/前置 DWD 加载记录
+  ├─ cdc_ods_load_{instance}_{schema}   # 逐表等 landing_ready
+  └─ cdc_dwd_load_{instance}_{schema}   # 逐表等 ODS 及前置模式账本
 ```
 
-保留原调度 DAG：ingestion → evolve → ODS/DWD load。evolve 依赖同实例、同周期 ingestion；两个 load 都依赖对应库的同周期 evolve 成功，不改为直接依赖 ingestion。evolve 内部仍逐模式独立核验和发布，失败不撤销其他模式已发布的成功快照，但任务失败会阻断两个下游。
+独立 schema_evolve 仅涉及存量任务和模板复用。新建任务无需部署该调度节点。存量任务切换前核对实际依赖、模板版本及重发结果。
+
 调度成功不能替代本层门禁：成功快照不完整、未追齐或加载期间变化时，本表仍阻断。DWD 不整库依赖 ODS 任务，保留逐表账本等待。
 
-`cdc_landing_readiness` 与 `cdc_partition_readiness` 是模板目录中的可选辅助任务，当前配置没有对应的自动创建模板 ID，
+Landing 探测与 partition finalize 可作为外部辅助步骤，
 不会由上述 OpenAPI 队列创建，也不是默认整库调度前置。ODS 自己逐表轮询 `landing_ready`，DWD 自己等待 ODS
 `cdc_load_record`；Signal③由 cdc-manager 的周期 readiness 评估根据 ODS 加载记录锁存。
 
-evolve 成功后 ODS/DWD 并行启动，需检查 DWD 的等待预算（默认每 30 秒轮询、累计等待 1800 秒，不包含实际加载耗时）。
+ingestion 成功后 ODS/DWD 并行启动，需检查 DWD 的等待预算（默认每 30 秒轮询、累计等待 1800 秒，不包含实际加载耗时）。
 同表同小时强制重载仍需失效旧记录、按 ODS → DWD 串行执行，避免旧成功记录提前放行。
 存量任务必须统一更新模板、参数和依赖并重新提交发布；不混用新旧模板，也不通过开关回退。
 
@@ -257,9 +255,9 @@ evolve 成功后 ODS/DWD 并行启动，需检查 DWD 的等待预算（默认�
 - 新装使用 `cdc-manager/sql/mysql_schema.sql`，存量升级使用 `mysql_alter_schema_metadata.sql`，均须人工核对。
 - 只落 Schema 元数据，不负责创建 ODS/DWD。
 
-### 5.2 Schema evolve
+### 5.2 加载前的 Schema 演进
 
-- 每 schema 一个任务，表清单读取控制面 MySQL `cdc_table`。
+- ODS 读取 cdc_table，DWD 读取 cdc_dwd_table，按层及模式独立核验。
 - ODS：`ingestion_cdc.ods_{schema}__{table}_{instance}_hi`。
 - 数仓消费表：`${business_db}.ods_cdc_{schema}__{table}_{instance}_{mode}`。
 - Dataphin 开发环境同步 `${business_db}_dev`，只做 DDL，不写业务数据。
@@ -290,7 +288,7 @@ Dataphin 代码任务不得再直接调用 Kafka Connect REST；Connector 健康
 
 ### 5.5 Partition finalize
 
-`cdc_partition_readiness` 在 ODS 后调用 finalize。服务端直接读取 MySQL `cdc_load_record` 的状态、行数和 `loaded_at`，不再连接 StarRocks 执行 `COUNT/MAX`。只有 ODS `ok/skipped` 且 `loaded_at >= landing_ready_at`，才锁存 `ods_consumed=1` 和 `is_ready=1`。
+ODS 完成后可选调用 finalize，未调用时由控制面周期评估处理。服务端直接读取 MySQL `cdc_load_record` 的状态、行数和 `loaded_at`，不再连接 StarRocks 执行 `COUNT/MAX`。只有 ODS `ok/skipped` 且 `loaded_at >= landing_ready_at`，才锁存 `ods_consumed=1` 和 `is_ready=1`。
 
 ### 5.6 DWD load：六种物理形态
 
@@ -346,7 +344,7 @@ Signal① 的源进度满足以下任一条件即可：
 
 ### 7.2 Dataphin OpenAPI
 
-配置 `DATAPHIN_*` 与模板 ID 后，新库会自动入队创建、提交、发布 schema ingestion/evolve、ODS、DWD 任务；新建或重新启用数仓模式会自动入队 `task_kind=dwd_readiness` 的表级任务，实际任务名为 `ods_cdc_{schema}__{table}_{instance}_{mode}`。landing/partition 辅助任务不在当前自动创建链中。前端没有独立菜单不代表后端自动化已删除。
+配置 `DATAPHIN_*` 与模板 ID 后，新库会自动入队创建、提交、发布 schema ingestion、ODS、DWD 任务；新建或重新启用数仓模式会自动入队 `task_kind=dwd_readiness` 的表级任务，实际任务名为 `ods_cdc_{schema}__{table}_{instance}_{mode}`。landing/partition 辅助任务不在当前自动创建链中。前端没有独立菜单不代表后端自动化已删除。
 
 ### 7.3 RBAC 与审批
 
@@ -370,7 +368,7 @@ Signal① 的源进度满足以下任一条件即可：
 1. 新建实例或选择已有实例。
 2. 新建接入并选择库表与 Source 模式；默认 schema，大库/热点库保持独立，小库可选择 instance 共享；可在同一请求中配置 ODS（数仓）计划，默认 `di`，“无”表示只接入。
 3. 观察接入队列和 init 轮次。
-4. 检查 ingestion/evolve、ODS / DWD 加载记录，以及 finalize 或控制面周期评估锁存的分区就绪。
+4. 检查 ingestion、两层成功快照和加载账本，确认周期评估或 finalize 已锁存就绪。
 5. 下游 ADS 挂表级 DWD readiness。
 
 ### 8.2 强制重跑某小时
@@ -415,6 +413,6 @@ Signal① 的源进度满足以下任一条件即可：
 
 停用一个 instance 模式 schema 时，先从控制面禁用该库并刷新共享 Source 的聚合清单，不删除共享 offsets；最后一个共享成员停用后删除 `cdc2kafka-{instance}`，但仍保留实例级 offsets。若控制面数据库事务回滚，则按删除前 Kafka Connect 实际配置重建 Connector。重新启用时可重新选择模式。Connector 状态、Binlog progress、readiness 与 stall 检测均解析该 schema 的 effective Source，并在实例共享场景按 Connector 名去重，避免重复采集、重复重启或重复告警。
 
-### 加载端演进补充（2026-12-15）
+### 加载端演进边界
 
-保留 `schema_evolve` 当前完整演进逻辑及原 ingestion → evolve → ODS/DWD load DAG；ODS / DWD load 额外在各自加载前演进、核验并发布本层成功快照。ODS 不演进 DWD，DWD 不抢 binlog 演进职责；双库/单模式失败独立处理，已加载、空小时、日内跳过及回填不得绕过本层门禁。原 evolve 任务失败仍由调度器阻断下游。任务演进参数与 evolve 统一，测试环境完整验收与迁移预演后再上线。
+ODS 只演进事件表，DWD 只演进本模式。已加载、空小时、日内跳过及回填仍须经过本层门禁。存量独立演进任务应核对依赖后再迁移。
