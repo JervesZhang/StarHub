@@ -270,12 +270,8 @@ def test_status_sync_reports_version_drift_instead_of_inventing_success(factory,
 
 
 def test_cdc_table_projection_keeps_authoritative_relations_and_enqueues(factory, monkeypatch):
-    # Call the original implementation rather than the minimal CDC tests' autouse stub.
-    from importlib import reload
-    from app.services import cdc_job_config, dag_registry
+    from app.services import cdc_job_config
     from app.models import CdcDwdTable, CdcTable
-    reload(cdc_job_config)
-    reload(dag_registry)
     with factory() as db:
         for model in (CdcDwdTable, CdcTable):
             model.__table__.create(db.get_bind())
@@ -299,9 +295,7 @@ def test_cdc_table_projection_keeps_authoritative_relations_and_enqueues(factory
 
 
 def test_shared_schema_allows_equivalent_schedule_defaults_and_rejects_conflict(factory):
-    from importlib import reload
     from app.services import dag_registry
-    reload(dag_registry)
     with factory() as db:
         first, dag = seed(db, kind="cdc", dag_id="source.schema")
         now = now_utc_naive()
@@ -361,10 +355,8 @@ def test_cron_confirmation_accepts_whitespace_and_schedule_interval_shape(monkey
 
 
 def test_daily_cdc_registration_render_and_schedule_update_match(factory):
-    from importlib import reload
     from app.services import dag_registry, ods_names
     from app.services.dag_config_renderer import render_dag_config
-    reload(dag_registry)  # Restore implementation hidden by the legacy CDC autouse stub.
     with factory() as db:
         job, _ = seed(db, kind="cdc", job_id="source.sales", dag_id="source.schema")
         job.payload_json = {"tables": ["orders"], "ods_tables": [

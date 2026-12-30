@@ -17,6 +17,8 @@ from app.models import (
     CdcConnectorTemplate,
     CdcDwdTable,
     CdcInstance,
+    HubJob,
+    CdcAuditLog,
     CdcSchema,
     CdcSchemaOnboardTask,
     CdcServerIdAllocation,
@@ -201,6 +203,8 @@ class SharedSourceAggregationTest(unittest.TestCase):
         self.engine = create_engine("sqlite+pysqlite:///:memory:")
         for table in (
             CdcInstance.__table__,
+            HubJob.__table__,
+            CdcAuditLog.__table__,
             CdcSchema.__table__,
             CdcTable.__table__,
             CdcDwdTable.__table__,

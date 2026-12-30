@@ -19,29 +19,10 @@ from sqlalchemy.ext.compiler import compiles
 
 
 @pytest.fixture(autouse=True)
-def _starhub_cdc_defaults(monkeypatch):
-    """CDC 单测不依赖已登记 S3 源与 hub_dag 表。"""
+def _disable_external_audit(monkeypatch):
     # Unit tests must never write audit records to a configured deployment DB.
     monkeypatch.setattr("app.services.audit.write_event", lambda *args, **kwargs: None)
     monkeypatch.setattr("app.audit_middleware.write_event", lambda *args, **kwargs: None)
-    monkeypatch.setattr("app.services.cdc_job_config.refresh_cdc_job", lambda *args, **kwargs: None)
-    monkeypatch.setattr("app.services.cdc_job_config.lock_cdc_job_for_edit", lambda *args, **kwargs: None)
-    monkeypatch.setattr(
-        "app.services.dag_registry.register_dags",
-        lambda *args, **kwargs: [],
-    )
-    monkeypatch.setattr(
-        "app.services.dag_registry.replace_job_dags",
-        lambda *args, **kwargs: [],
-    )
-    monkeypatch.setattr(
-        "app.services.dag_registry.pause_job_dags",
-        lambda *args, **kwargs: None,
-    )
-    monkeypatch.setattr(
-        "app.services.dag_registry.pause_dag",
-        lambda *args, **kwargs: None,
-    )
 
 
 @compiles(TINYINT, "sqlite")

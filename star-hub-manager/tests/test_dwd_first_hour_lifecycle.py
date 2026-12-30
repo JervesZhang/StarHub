@@ -11,7 +11,7 @@ from sqlalchemy import create_engine, select
 from sqlalchemy.orm import Session
 
 from app.exceptions import ConflictError
-from app.models import CdcConnector, CdcDwdTable, CdcSchema, CdcTable, HubS3Source, HubJobDag
+from app.models import CdcConnector, CdcDwdTable, CdcSchema, CdcTable, HubS3Source, HubJob, HubJobDag
 from app.schemas import DwdTableCreate, DwdTableUpdate, SchemaCreate, SchemaEnable
 from app.services import catalog, dwd_tables, init_connector, onboard_tasks
 from app import tz
@@ -27,7 +27,7 @@ LATER = "2026120717"
 class DwdFirstHourLifecycleTest(unittest.TestCase):
     def setUp(self):
         self.engine = create_engine("sqlite:///:memory:")
-        for model in (CdcSchema, CdcTable, CdcDwdTable, CdcConnector, HubS3Source, HubJobDag):
+        for model in (CdcSchema, CdcTable, CdcDwdTable, CdcConnector, HubS3Source, HubJob, HubJobDag):
             model.__table__.create(self.engine)
         # Production sessions also disable autoflush.
         self.db = Session(self.engine, autoflush=False)

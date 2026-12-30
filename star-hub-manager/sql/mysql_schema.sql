@@ -467,7 +467,7 @@ CREATE TABLE IF NOT EXISTS cdc_source_stall_guard (
 -- Source schema metadata.
 CREATE TABLE IF NOT EXISTS cdc_schema_history (
     id                  BIGINT UNSIGNED NOT NULL AUTO_INCREMENT COMMENT '自增物理主键；标识历史记录，不表示源事件顺序',
-    event_id            VARCHAR(64) CHARACTER SET ascii COLLATE ascii_bin NOT NULL COMMENT '事件唯一业务键；保留期内幂等，沿用现有生成算法及迁移值',
+    event_id            VARCHAR(64) CHARACTER SET ascii COLLATE ascii_bin NOT NULL COMMENT '事件唯一业务键；保留期内幂等',
     instance_name       VARCHAR(64) NOT NULL COMMENT '源实例名称',
     database_name       VARCHAR(128) NOT NULL COMMENT '源数据库名称',
     table_name          VARCHAR(128) NOT NULL COMMENT '源表名称',

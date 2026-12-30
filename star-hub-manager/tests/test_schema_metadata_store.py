@@ -791,3 +791,21 @@ def test_comment_verification_failure_does_not_block_schema_publication_or_load(
         meta.publish_warehouse_success(db, mode_work, targets, structure_verified=True, comments_verified=False, now=NOW)
         db.commit()
         assert meta.warehouse_load_ready(mode, table, latest)
+
+
+@pytest.mark.parametrize("ddl,expected", [
+    ("ALTER TABLE t COMMENT 'RENAME TABLE old TO new'", True),
+    ("ALTER TABLE t ADD COLUMN x VARCHAR(30) DEFAULT 'RENAME TO u'", True),
+    ("ALTER TABLE t /* RENAME TABLE t TO u */ ADD COLUMN x INT", True),
+    ("ALTER TABLE t ADD COLUMN x INT -- RENAME TABLE t TO u\n", True),
+    ("ALTER TABLE t ADD COLUMN x INT # RENAME TABLE t TO u\n", True),
+    ("ALTER TABLE t RENAME /* comment */ COLUMN x TO y", True),
+    ("ALTER TABLE t RENAME /* comment */ INDEX x TO y", True),
+    ("ALTER TABLE t RENAME /* comment */ TO u", False),
+    ("RENAME /* comment */ TABLE t TO u", False),
+    ("ALTER TABLE t /*!80000 RENAME TO u */", False),
+    ("CREATE TABLE t (x INT COMMENT 'RENAME TABLE old TO new')", True),
+    ("ALTER TABLE t ADD COLUMN \x60RENAME TABLE\x60 INT", True),
+])
+def test_ddl_classification_ignores_literals_and_non_executable_comments(ddl, expected):
+    assert meta.valid_source_event_type("ALTER", ddl) is expected

@@ -12,8 +12,8 @@ import UnifiedAuditTable from './UnifiedAuditTable.vue'
 
 const app = useAppStore()
 const route = useRoute()
-const activeKind = ref('legacy')
-watch(() => route.query.kind, kind => { activeKind.value = kind === 'api' || kind === 'component-calls' ? kind : 'legacy' }, { immediate: true })
+const activeKind = ref('business')
+watch(() => route.query.kind, kind => { activeKind.value = kind === 'api' || kind === 'component-calls' ? kind : 'business' }, { immediate: true })
 const filter = reactive({
   action: '',
   target: '',
@@ -88,7 +88,7 @@ function nowrapCell() {
     <div class="crumb">数据集成 / 系统 / 审计日志</div>
     <h1 style="margin: 0 0 12px; font-size: 24px; font-weight: 700">审计日志</h1>
     <a-radio-group v-model:value="activeKind" style="margin-bottom: 12px" button-style="solid">
-      <a-radio-button value="legacy">业务审计</a-radio-button>
+      <a-radio-button value="business">业务审计</a-radio-button>
       <a-radio-button value="api">平台 API</a-radio-button>
       <a-radio-button value="component-calls">外部组件调用</a-radio-button>
     </a-radio-group>

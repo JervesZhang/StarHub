@@ -493,7 +493,7 @@ def _scan_connect_offsets_topic(
     consumer = Consumer(
         {
             _BOOTSTRAP_CONF: settings.kafka_bootstrap,
-            "group.id": "__cdc_manager_connect_offsets",
+            "group.id": "__starhub_manager_connect_offsets",
             "enable.auto.commit": False,
         }
     )
