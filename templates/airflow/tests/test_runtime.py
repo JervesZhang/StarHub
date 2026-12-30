@@ -31,6 +31,11 @@ def clients(config):
         marker = {"partition_key": part, "timezone": config["schedule"]["timezone"], "revision": 1,
                   "file_count": 0, "total_bytes": 0, "producer": "test-producer"}
         s3.objects["landing-test", path + part + "/done.json"] = canonical(marker)
+    if config["run_kind"] == "binlog_load":
+        schema = configs()[0]
+        prior = clients(schema)
+        run(schema, prior)
+        s3.objects.update(prior[1].client.objects)
     jobs, kms = FakeJobs(storage, spec), FakeKMS()
     return spec, storage, jobs, kms
 
@@ -252,7 +257,7 @@ def test_remote_runner_dispatch_binds_publication_signature_and_reuses_receipt(c
     with pytest.raises(TimeoutError):
         run(c, values)
     spec, storage, jobs, kms = values
-    key = next(k for _, k in storage.client.objects if k.endswith("/request.json"))
+    key = jobs.parameters["job_parameters"]["starhub_request_uri"].split(storage.bucket + "/", 1)[1]
     request = json.loads(storage.client.objects[storage.bucket, key])
     spark = SimpleNamespace(conf=SimpleNamespace(set=lambda *a: None),
                             sql=lambda text: SimpleNamespace(first=lambda: [spec["metastore_id"]]))
@@ -325,3 +330,30 @@ def test_jdbc_landing_roundtrip_and_repair(empty):
     runner.request["base"] = "another"
     with pytest.raises(RuntimeFailure, match="another execution"):
         runner.jdbc_landing(c)
+
+
+@pytest.mark.parametrize("case", ["missing", "partial", "wrong_hour", "wrong_instance", "bad_signature"])
+def test_binlog_blocked_before_submit_without_matching_schema(case):
+    c = configs()[1]
+    values = clients(c)
+    objects = values[1].client.objects
+    key = next(k for k in objects if "/publications/" in k[1] and not k[1].endswith("latest.json"))
+    proof = json.loads(objects[key])
+    if case == "missing":
+        del objects[key]
+    elif case == "partial":
+        del objects[next(k for k in objects if k[1].endswith("/completed.json"))]
+    elif case == "bad_signature":
+        obj = next(k for k in objects if k[1].endswith(proof["receipt_key"]))
+        objects[obj] = canonical({**json.loads(objects[obj]), "signature": "AAAA"})
+    else:
+        obj = next(k for k in objects if k[1].endswith("/request.json"))
+        request = json.loads(objects[obj])
+        if case == "wrong_hour":
+            request["interval"]["partition_key"] = "2026122808"
+        else:
+            request["config"]["source"]["instance"] = "other"
+        objects[obj] = canonical(request)
+    with pytest.raises((InputPending, RuntimeFailure)):
+        run(c, values)
+    assert not values[2].tokens

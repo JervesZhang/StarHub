@@ -15,7 +15,7 @@ from urllib.parse import urlsplit
 from zoneinfo import ZoneInfo
 
 from .contracts import RuntimeFailure, canonical, digest, validate_runtime_config
-from .execution import MAX_OBJECT, error_code, freeze_inputs, require_daily_binlog, source_hour_receipt, verify_job
+from .execution import MAX_OBJECT, error_code, freeze_inputs, schema_proof, require_daily_binlog, source_hour_receipt, verify_job
 from .sql import jdbc_query, registered_columns, warehouse_query
 from .cdc_core.contracts import decoded, ident, literal, source_lock, table
 from .cdc_core.schema_ingestion import KEY_WHERE, ingest_events, parse_records
@@ -138,7 +138,13 @@ class RemoteRunner:
         return {"committed": True, "commit_id": digest({"events": sorted(evidence), "binding": digest(self.request)}),
                 "kind": "mysql_schema_history", "event_ids": sorted(evidence)}, {"schema_verified": True, "checks_passed": True, "row_count": count}
 
+    def verify_schema_hour(self, config):
+        proof = schema_proof(self.storage, self.kms, self.spec, config, self.request["interval"])
+        if proof != self.request.get("schema_receipt_sha256"):
+            raise RuntimeFailure("Schema publication changed after submission")
+
     def cdc_binlog(self, config):
+        self.verify_schema_hour(config)
         source, fqn = config["source"], self.request["target"]
         with self.metadata(source["instance"]) as (connection, binding):
             key = (source["instance"], source["schema"], source["table"])
@@ -167,6 +173,7 @@ class RemoteRunner:
                 query = "\nUNION ALL\n".join(selects) if selects else empty_select(verified)
                 for sql in event_validation_queries(query, snapshot.source["primary_keys"]):
                     self.assert_no_rows(sql)
+                self.verify_schema_hour(config)
                 version = self.commit(fqn, query, "__landing_hour=" + literal(hour))
                 target.verify(fqn, columns, SYSTEM_COLUMNS, snapshot.source["table_comment"])
                 count = self.spark.sql(f"SELECT * FROM {table(fqn)} VERSION AS OF {version} WHERE __landing_hour={literal(hour)}").count()

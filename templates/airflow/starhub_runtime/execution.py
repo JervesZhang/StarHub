@@ -334,6 +334,32 @@ def source_hour_receipt(storage, kms, spec, target, hour):
     return receipt
 
 
+def schema_proof(storage, kms, spec, config, interval):
+    """Verify the completed instance-hour, never the latest pointer or Schema done alone."""
+    instance = config["source"]["instance"]
+    target = "schema:" + instance
+    hour = interval["partition_key"]
+    proof, _ = storage.get(f"publications/{digest(target)}/{hour}.json")
+    if not proof:
+        raise InputPending(f"SchemaHourNotPublished: {target} hour={hour}")
+    base = proof["base"]
+    completed, _ = storage.get(f"runs/{base}/completed.json")
+    if completed != proof:
+        raise InputPending("Schema hour finalization incomplete")
+    request, _ = storage.get(f"runs/{base}/request.json")
+    schema = (request or {}).get("config", {})
+    if (schema.get("template_name") != "cdc_schema_load"
+            or schema.get("source", {}).get("instance") != instance
+            or base != digest({"config": schema, "interval": interval, "deployment": spec})):
+        raise RuntimeFailure("Schema hour binding mismatch")
+    validate_runtime_config(schema, spec)
+    receipt, _ = storage.get(f"runs/{base}/receipt.json")
+    if not receipt or receipt["publication"].get("kind") != "mysql_schema_history":
+        raise RuntimeFailure("Schema commit missing")
+    _completed_execution(storage, kms, spec, schema, interval, target, base, proof, receipt)
+    return proof["receipt_sha256"]
+
+
 def require_daily_binlog(storage, kms, spec, config, interval):
     if "source_start_hour" not in interval:
         return
@@ -490,12 +516,16 @@ def execute(config, context, spec, *, storage, jobs, kms, clock=time.monotonic, 
     if completed is not None:
         return completed
     require_daily_binlog(storage, kms, spec, config, interval)
+    schema_digest = (schema_proof(storage, kms, spec, config, interval)
+                     if config["template_name"] == "cdc_binlog_load" else None)
     lease_key, _ = acquire(storage, target, base, observed=observed)
     inputs = freeze_inputs(config, interval, spec, storage, base)
     request = {"version": 1, "base": base, "config": config, "interval": interval, "inputs": inputs,
                "job": job, "deployment_sha256": digest(spec), "target": target,
                "lease_key": storage.root + lease_key, "execution_bucket": storage.bucket,
                "execution_prefix": storage.root}
+    if schema_digest:
+        request["schema_receipt_sha256"] = schema_digest
     storage.immutable(f"runs/{base}/request.json", request)
     prior, _ = storage.get(f"runs/{base}/submission.json")
     verify_job(jobs, job)
