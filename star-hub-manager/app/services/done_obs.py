@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import logging
 import hashlib
+import re
 import json
 
 from app.exceptions import ConflictError, S3Error
@@ -53,6 +54,8 @@ def _validate_done(payload: dict[str, Any], partition_key: str) -> tuple[str, st
     if (payload.get("partition_key", payload.get("hour")) != partition_key
             or payload.get("timezone") != partition_tz_name() or not payload.get("producer")):
         return "invalid", "done identity mismatch"
+    if not re.fullmatch("[a-f0-9]{64}", str(payload.get("inventory_sha256", ""))):
+        return "invalid", "missing or invalid inventory_sha256"
     for field in ("revision", "file_count", "total_bytes"):
         if type(payload.get(field)) is not int or not 0 <= payload[field] < 2**63:
             return "invalid", f"invalid {field}"
@@ -69,7 +72,7 @@ def inventory(objects, directory, suffix):
         if obj["Key"] == directory + "done.json":
             continue
         name = obj["Key"].removeprefix(directory)
-        if "/" in name or not name.endswith(suffix) or obj["Size"] <= 0:
+        if "/" in name or not name.endswith(suffix) or not 0 < obj["Size"] <= 128 * 1024 * 1024:
             raise ConflictError("unexpected Landing object")
         files.append([name, obj["Size"], obj["ETag"]])
     if len(files) > 1000:

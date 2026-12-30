@@ -205,6 +205,8 @@ def freeze_inputs(config, interval, spec, storage, base):
         continuation = token
     if len(files) != marker["file_count"] or sum(f["Size"] for f in files) != marker["total_bytes"]:
         raise RuntimeFailure("done marker count/bytes mismatch")
+    if not marker.get("inventory_sha256"):
+        raise RuntimeFailure("missing inventory_sha256")
     if "inventory_sha256" in marker:
         inventory = sorted([f["Key"][len(path):], f["Size"], f["ETag"]] for f in files)
         if hashlib.sha256(json.dumps(inventory, separators=(",", ":")).encode()).hexdigest() != marker["inventory_sha256"]:
