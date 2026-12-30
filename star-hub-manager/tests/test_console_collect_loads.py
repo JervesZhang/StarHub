@@ -422,3 +422,17 @@ def test_close_once_and_detect_same_size_replacement(monkeypatch):
     with pytest.raises(ConflictError):
         done.close_partition(None, "p/", "2026122609")
     assert len(writes) == 1
+
+
+def test_validate_before_immutable_push():
+    import pytest
+    from app.services.collect import _validated_parquet
+    from app.services.done_obs import _validate_done, partition_tz_name
+    columns = [dict(name="id", type="BIGINT", nullable=False)]
+    assert _validated_parquet([], columns, None) is None
+    with pytest.raises(ValueError):
+        _validated_parquet([], columns, "bm90IHBhcnF1ZXQ=")
+    with pytest.raises(ValueError):
+        _validated_parquet([{"id": None}], columns, None)
+    assert _validate_done(dict(partition_key="202701", producer="p", timezone=partition_tz_name(),
+                               revision=1, file_count=0, total_bytes=0), "202701")[0] == "invalid"

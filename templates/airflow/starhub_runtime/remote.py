@@ -7,16 +7,14 @@ from __future__ import annotations
 
 import base64
 from contextlib import contextmanager
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta
 import hashlib
-import uuid
 import json
 from urllib.parse import urlsplit
-from zoneinfo import ZoneInfo
 
 from .contracts import RuntimeFailure, canonical, digest, validate_runtime_config
-from .execution import MAX_OBJECT, error_code, freeze_inputs, require_daily_binlog, source_hour_receipt, verify_job
-from .sql import jdbc_query, registered_columns, warehouse_query
+from .execution import MAX_OBJECT, require_daily_binlog, source_hour_receipt, verify_job
+from .sql import registered_columns, warehouse_query
 from .cdc_core.contracts import decoded, ident, literal, source_lock, table
 from .cdc_core.schema_ingestion import KEY_WHERE, ingest_events, parse_records
 from .cdc_core.schema_evolve import (DWD_SYSTEM_COLUMNS, SYSTEM_COLUMNS, DeltaTarget, capture,
@@ -255,116 +253,11 @@ class RemoteRunner:
         return {"committed": True, "commit_id": str(commit_version), "kind": "delta", "source_version": version,
                 "source_proofs_sha256": proof_digest}, {"schema_verified": True, "checks_passed": True, "row_count": count}
 
-    def materialized_extract(self, config):
-        path = f"s3://{self.storage.bucket}/{self.storage.root}runs/{self.request['base']}/jdbc-snapshot"
-        marker, _ = self.storage.get("runs/" + self.request["base"] + "/jdbc-snapshot.json")
-        if marker:
-            return self.spark.read.format("delta").option("versionAsOf", marker["version"]).load(path)
-        binding = self.spec["jdbc_sources"][config["source"]["source_ref"]]
-        query = jdbc_query(config, self.request["interval"], binding)
-        offset = datetime.fromisoformat(self.request["interval"]["start"]).astimezone(ZoneInfo(binding["timezone"])).strftime("%z")
-        session_init = "SET time_zone = " + literal(offset[:3] + ":" + offset[3:])
-        jdbc = (self.spark.read.format("jdbc").option("url", binding["url"])
-                .option("driver", binding.get("driver", "com.mysql.cj.jdbc.Driver"))
-                .option("user", self.secret(binding["user_secret"]))
-                .option("password", self.secret(binding["password_secret"]))
-                .option("sessionInitStatement", session_init)
-                .option("dbtable", "(" + query + ") AS starhub_extract").load())
-        self.guard()
-        (jdbc.write.format("delta").mode("overwrite").option("txnAppId", self.request["base"] + ":extract")
-         .option("txnVersion", "1").save(path))
-        self.storage.immutable("runs/" + self.request["base"] + "/jdbc-snapshot.json", {"version": 0, "query_sha256": hashlib.sha256(query.encode()).hexdigest()})
-        return self.spark.read.format("delta").option("versionAsOf", 0).load(path)
-
-    def _stage_jdbc(self, config):
-        stage = f"runs/{self.request['base']}/jdbc-stage.json"
-        saved, _ = self.storage.get(stage)
-        if saved is not None:
-            return saved["files"]
-        frame = self.materialized_extract(config)
-        files = []
-        if not frame.isEmpty():
-            root = self.storage.root + f"runs/{self.request['base']}/parquet/{uuid.uuid4().hex}/"
-            self.guard()
-            frame.write.mode("errorifexists").parquet(f"s3://{self.storage.bucket}/{root}")
-            params = {}
-            while True:
-                page = self.storage.call("list_objects_v2", Bucket=self.storage.bucket, Prefix=root, **params)
-                for obj in page.get("Contents", []):
-                    if not obj["Key"].endswith(".parquet"):
-                        continue
-                    if not 0 < obj["Size"] <= MAX_OBJECT or len(files) >= 1000:
-                        raise RuntimeFailure("JDBC stage exceeds Landing limits")
-                    files.append({"key": obj["Key"], "etag": obj["ETag"]})
-                if not page.get("IsTruncated"):
-                    break
-                token = page.get("NextContinuationToken")
-                if not token or token == params.get("ContinuationToken"):
-                    raise RuntimeFailure("invalid JDBC stage pagination")
-                params["ContinuationToken"] = token
-            if not files:
-                raise RuntimeFailure("nonempty JDBC extract has no staged files")
-        self.storage.immutable(stage, {"files": files})
-        return files
-
-    def jdbc_landing(self, config):
-        interval, base = self.request["interval"], self.request["base"]
-        landing = self.spec["landings"][config["extras"]["s3_source"]]
-        bucket = landing["bucket"]
-        producer = "starhub-jdbc"
-        if producer not in landing["producers"]:
-            raise RuntimeFailure("starhub-jdbc must be an approved Landing producer")
-        directory = config["source"]["landing_path"].rstrip("/") + "/" + interval["partition_key"] + "/"
-        marker_key = directory + "done.json"
-        self.guard()
-        try:
-            raw, _ = self.storage.read(bucket, marker_key)
-        except Exception as exc:
-            if error_code(exc) not in {"NoSuchKey", "404", "NotFound"}:
-                raise
-            # Bind partial uploads to one execution, including empty partitions.
-            self.storage.immutable("jdbc-owners/" + digest([bucket, directory]) + ".json", {"base": base})
-            files = self._stage_jdbc(config)
-            expected = []
-            for i, item in enumerate(files):
-                body, _ = self.storage.read(self.storage.bucket, item["key"], etag=item["etag"], limit=MAX_OBJECT)
-                key = directory + f"part-{base}-{i:05}.parquet"
-                self.guard()
-                try:
-                    etag = self.storage.call("put_object", Bucket=bucket, Key=key, Body=body, IfNoneMatch="*")["ETag"]
-                except Exception as error:
-                    if error_code(error) not in {"PreconditionFailed", "412"}:
-                        raise
-                    prior, response = self.storage.read(bucket, key, limit=MAX_OBJECT)
-                    if prior != body:
-                        raise RuntimeFailure("JDBC partial object conflict")
-                    etag = response["ETag"]
-                expected.append([key[len(directory):], len(body), etag])
-            page = self.storage.call("list_objects_v2", Bucket=bucket, Prefix=directory)
-            actual = sorted([o["Key"][len(directory):], o["Size"], o["ETag"]] for o in page.get("Contents", []))
-            if page.get("IsTruncated") or actual != expected:
-                raise RuntimeFailure("JDBC Landing inventory conflict")
-            marker = dict(partition_key=interval["partition_key"], timezone=interval["timezone"],
-                          producer=producer, revision=1, execution=base, file_count=len(expected),
-                          total_bytes=sum(item[1] for item in expected), completed_at=datetime.now(timezone.utc).isoformat(),
-                          inventory_sha256=hashlib.sha256(json.dumps(expected, separators=(",", ":")).encode()).hexdigest())
-            self.guard()
-            self.storage.call("put_object", Bucket=bucket, Key=marker_key, Body=canonical(marker),
-                              ContentType="application/json", IfNoneMatch="*")
-        else:
-            marker = json.loads(raw)
-        if marker.get("execution") != base or marker.get("producer") != producer:
-            raise RuntimeFailure("JDBC partition belongs to another execution")
-        frozen = freeze_inputs(config, interval, self.spec, self.storage, base, jdbc_ready=True)
-        if frozen["marker"] != marker:
-            raise RuntimeFailure("JDBC marker changed during freeze")
-        return frozen
-
     def collect_or_jdbc(self, config):
         from pyspark.sql import functions as F, types as T
         columns = registered_columns(config)
         fields = [T.StructField(c["column_name"], T._parse_datatype_string(c["target_type"]), c["nullable"]) for c in columns]
-        inputs = self.jdbc_landing(config) if config["ingest_type"] == "jdbc" else self.request["inputs"]
+        inputs = self.request["inputs"]
         frames = [self.spark.read.parquet(item["uri"]) for item in inputs["files"] if self.frozen_bytes(item)]
         frame = self.spark.createDataFrame([], T.StructType(fields))
         for data in frames:

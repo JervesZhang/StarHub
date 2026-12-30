@@ -138,19 +138,16 @@ def verify_job(jobs, binding):
         raise RuntimeFailure("pinned remote task missing")
 
 
-def freeze_inputs(config, interval, spec, storage, base, *, jdbc_ready=False):
-    # The request precedes JDBC extraction. Keep its binding immutable and freeze
-    # the actual Landing data under a separate execution key inside the Job.
-    key = f"runs/{base}/" + ("jdbc-inputs.json" if jdbc_ready else "inputs.json")
+def freeze_inputs(config, interval, spec, storage, base):
+    key = f"runs/{base}/inputs.json"
     existing, _ = storage.get(key)
     if existing is not None:
         if existing.get("config_sha256") != digest(config) or existing.get("interval") != interval:
             raise RuntimeFailure("frozen input identity mismatch")
         return existing
     # Warehouse jobs read immutable Delta versions, captured by the remote runner under the target lease.
-    # The remote runner closes JDBC Landing before requesting jdbc_ready.
     result = {"config_sha256": digest(config), "interval": interval, "files": [], "marker": None}
-    if (config["ingest_type"] == "jdbc" and not jdbc_ready) or (config["ingest_type"] == "cdc" and config["run_kind"] == "ods_load"):
+    if config["ingest_type"] == "cdc" and config["run_kind"] == "ods_load":
         storage.immutable(key, result)
         return result
     source = config["source"]
@@ -171,6 +168,10 @@ def freeze_inputs(config, interval, spec, storage, base, *, jdbc_ready=False):
             raise InputPending("responsible partition done marker missing") from None
         raise
     marker = json.loads(marker_raw)
+    if config["ingest_type"] == "jdbc":
+        from .jdbc import publication_id
+        if marker.get("producer") != "starhub-jdbc" or marker.get("publication_id") != publication_id(config, interval, spec):
+            raise RuntimeFailure("incompatible JDBC publication")
     if (marker.get("partition_key", marker.get("hour")) != interval["partition_key"] or
             marker.get("timezone") != interval["timezone"] or
             marker.get("producer") not in landing.get("producers", [])):
@@ -207,10 +208,9 @@ def freeze_inputs(config, interval, spec, storage, base, *, jdbc_ready=False):
         continuation = token
     if len(files) != marker["file_count"] or sum(f["Size"] for f in files) != marker["total_bytes"]:
         raise RuntimeFailure("done marker count/bytes mismatch")
-    if "inventory_sha256" in marker:
-        inventory = sorted([f["Key"][len(path):], f["Size"], f["ETag"]] for f in files)
-        if hashlib.sha256(json.dumps(inventory, separators=(",", ":")).encode()).hexdigest() != marker["inventory_sha256"]:
-            raise RuntimeFailure("closed Landing inventory changed")
+    inventory = sorted([f["Key"][len(path):], f["Size"], f["ETag"]] for f in files)
+    if hashlib.sha256(json.dumps(inventory, separators=(",", ":")).encode()).hexdigest() != marker.get("inventory_sha256"):
+        raise RuntimeFailure("missing or mismatched inventory_sha256")
     for item in sorted(files, key=lambda f: f["Key"]):
         raw, response = storage.read(landing["bucket"], item["Key"], limit=MAX_OBJECT, etag=item["ETag"])
         if len(raw) != item["Size"]:
