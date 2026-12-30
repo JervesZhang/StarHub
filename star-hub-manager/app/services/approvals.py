@@ -24,7 +24,7 @@ _MUTATING_METHODS = {"POST", "PUT", "PATCH", "DELETE"}
 _EXEMPT_PREFIXES = ("/api/v1/auth/",)
 _EXEMPT_PATHS = {"/api/v1/permissions/me"}
 _execution_actor: ContextVar[str | None] = ContextVar("approval_execution_actor", default=None)
-LOG = logging.getLogger("cdc-manager.approvals")
+LOG = logging.getLogger("star-hub-manager.approvals")
 
 
 def utcnow() -> datetime:

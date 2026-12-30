@@ -400,7 +400,7 @@ class DwdFirstHourLifecycleTest(unittest.TestCase):
                 rows = [self.dwd(mode, table=name, hour=LATER if mode == "di" else OLD) for mode in MODES]
                 tables = [name, "incremental"] if operation == "create" else [name]
                 skip = ["incremental"] if operation == "create" else [name]
-                kwargs = dict(tables=tables, skip_init_tables=skip, kafka_hosts="kafka:9092", oss_endpoint="oss.example", oss_bucket="bucket", oss_region="region")
+                kwargs = dict(tables=tables, skip_init_tables=skip, kafka_hosts="kafka:9092")
                 body = SchemaEnable(**kwargs) if operation == "enable" else SchemaCreate(schema_name="db", **kwargs)
                 with ExitStack() as stack:
                     stack.enter_context(patch.object(catalog, "get_instance", return_value=SimpleNamespace(name="i1", db_host="mysql", db_port=3306, db_user="cdc", db_password="secret")))

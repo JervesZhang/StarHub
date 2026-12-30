@@ -18,4 +18,3 @@ coverage
 .npmrc
 src/auto-imports.d.ts
 src/components.d.ts
-deploy/k8s/generated

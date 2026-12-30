@@ -39,7 +39,7 @@ from app.templating import init_source_name
 from app.services.source_connectors import get_effective_source_name, source_name_for_schema
 from app.tz import now_utc_naive
 
-LOG = logging.getLogger("cdc-manager.binlog-progress")
+LOG = logging.getLogger("star-hub-manager.binlog-progress")
 
 ROLE_SOURCE = "source"
 ROLE_SOURCE_INIT = "source_init"

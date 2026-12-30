@@ -24,7 +24,7 @@ from app.db import session_factory
 from app.models import CdcAlert
 from app.tz import now_utc_naive
 
-LOG = logging.getLogger("cdc-manager.alert")
+LOG = logging.getLogger("star-hub-manager.alert")
 
 LEVEL_INFO = "info"
 LEVEL_WARNING = "warning"
@@ -35,7 +35,7 @@ STATUS_SENT = "sent"
 STATUS_SKIPPED = "skipped"
 STATUS_FAILED = "failed"
 
-_SOURCE = "cdc-manager"
+_SOURCE = "star-hub-manager"
 _DEFAULT_TIMEOUT_SEC = 5.0
 _MAX_TITLE_LENGTH = 512
 _MAX_LEVEL_LENGTH = 16

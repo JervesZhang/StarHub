@@ -21,65 +21,8 @@ MAX_INGEST_VOLUME_HOURS = MAX_INGEST_VOLUME_DAYS * 24
 INGEST_VOLUME_HOUR_GRAIN_MAX = 168
 
 _VALID_STATUS = frozenset({"ok", "failed", "skipped"})
-_VALID_LAYER = frozenset(
-    {"stg", "ods", "binlog", "dwd_cur", "dwd_chain", "dwd_hi", "dwd_di", "dwd_hf", "dwd_df"}
-)
 _STARHUB_LAYER = frozenset({"binlog", "ods"})
 _INGEST_TYPES = frozenset({"cdc", "jdbc", "api"})
-
-
-def _require_layer(layer: str) -> str:
-    value = (layer or "").strip().lower()
-    if value not in _VALID_LAYER:
-        raise ValueError(f"illegal layer: {layer!r}")
-    return value
-
-
-def query_load_records(
-    db: Session,
-    *,
-    instance: str | None = None,
-    schema: str | None = None,
-    table: str | None = None,
-    layer: str | None = None,
-    biz_hour_key: str | None = None,
-    hour_keys: list[str] | None = None,
-    status: str | None = None,
-    limit: int = 200,
-    offset: int = 0,
-) -> tuple[list[CdcLoadRecord], int]:
-    q = select(CdcLoadRecord)
-    filters = []
-    if instance:
-        require_ident(instance, "instance")
-        filters.append(CdcLoadRecord.src_instance == instance)
-    if schema:
-        require_ident(schema, "schema")
-        filters.append(CdcLoadRecord.src_schema == schema)
-    if table:
-        require_ident(table, "table")
-        filters.append(CdcLoadRecord.src_table == table)
-    if layer:
-        filters.append(CdcLoadRecord.layer == _require_layer(layer))
-    keys = [require_hour_key(k) for k in (hour_keys or [])]
-    if not keys and biz_hour_key:
-        keys = [require_hour_key(biz_hour_key)]
-    if len(keys) == 1:
-        filters.append(CdcLoadRecord.biz_hour_key == keys[0])
-    elif keys:
-        filters.append(CdcLoadRecord.biz_hour_key.in_(keys))
-    if status:
-        status = status.strip().lower()
-        if status not in _VALID_STATUS:
-            raise ValueError(f"illegal status: {status!r}")
-        filters.append(CdcLoadRecord.status == status)
-    for f in filters:
-        q = q.where(f)
-    total = db.scalar(select(func.count()).select_from(q.subquery())) or 0
-    rows = db.scalars(
-        q.order_by(CdcLoadRecord.loaded_at.desc()).limit(limit).offset(offset)
-    ).all()
-    return list(rows), total
 
 
 def _map_cdc_layer(layer: str) -> str | None:

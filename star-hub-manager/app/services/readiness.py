@@ -31,7 +31,7 @@ from app.tz import (
     previous_partition_hour_key,
 )
 
-LOG = logging.getLogger("cdc-manager.readiness")
+LOG = logging.getLogger("star-hub-manager.readiness")
 
 _UPSERT_CHUNK = 50
 _LOAD_OK = frozenset({"ok", "skipped"})
@@ -193,7 +193,7 @@ def _signal3_ods_consumed(
     landing_ready_at: datetime | None,
     load_ods: CdcLoadRecord | None,
 ) -> int:
-    """Signal③：landing 闭合后本小时 ODS 已成功从 OSS 加载。
+    """Signal③：landing 闭合后本小时 ODS 已成功从 S3 加载。
 
     只认本小时 cdc_load_record layer=ods 的 loaded_at，不用缓存 last_ods_ingest_ts。
     landing_ready=1 但 landing_ready_at 为空时，只要求本小时已有 ok/skipped 记录。

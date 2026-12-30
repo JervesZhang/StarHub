@@ -19,10 +19,10 @@ COPY . .
 # An empty API base uses the same-origin /api and /health proxies.
 ARG VITE_API_BASE=
 ARG VITE_AUTH_ENV=PROD
-ARG VITE_SQL_QUERY_DOMAIN=
+ARG VITE_REGIONS=
 ENV VITE_API_BASE=${VITE_API_BASE} \
     VITE_AUTH_ENV=${VITE_AUTH_ENV} \
-    VITE_SQL_QUERY_DOMAIN=${VITE_SQL_QUERY_DOMAIN}
+    VITE_REGIONS=${VITE_REGIONS}
 # Vite generates auto-import/component declarations required by vue-tsc.
 RUN pnpm run build-only && pnpm run type-check
 
@@ -30,7 +30,7 @@ FROM ${NGINX_BASE} AS runtime
 
 # The official entrypoint renders this template at startup. Limit substitution
 # so Nginx variables such as $host and $uri stay intact.
-ENV CDC_API_UPSTREAM=http://cdc-manager:8080 \
+ENV CDC_API_UPSTREAM=http://star-hub-manager:8080 \
     NGINX_ENVSUBST_FILTER=^CDC_API_UPSTREAM$
 COPY deploy/docker-nginx.conf.template /etc/nginx/templates/default.conf.template
 COPY --from=builder /app/dist /usr/share/nginx/html

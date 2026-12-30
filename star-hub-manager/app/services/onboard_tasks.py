@@ -33,7 +33,7 @@ from app.soft_delete import is_alive, not_deleted
 from app.tz import now_utc_naive
 from app.validate import require_ident, unique_idents
 
-LOG = logging.getLogger("cdc-manager.onboard-task")
+LOG = logging.getLogger("star-hub-manager.onboard-task")
 
 KIND_CREATE_SCHEMA = "create_schema"
 KIND_ADD_TABLES = "add_tables"

@@ -879,9 +879,6 @@ class SharedSourceCompensationTest(unittest.TestCase):
             tables=["orders"],
             source_connector_mode="instance",
             kafka_hosts="kafka:9092",
-            oss_endpoint="oss-cn-test.aliyuncs.com",
-            oss_bucket="bucket",
-            oss_region="cn-test",
         )
         with (
             patch.object(catalog, "get_instance", return_value=_instance()),

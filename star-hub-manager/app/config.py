@@ -138,22 +138,6 @@ class Settings(BaseSettings):
     erp_login_rate_window_sec: float = 60.0
 
     @property
-    def oss_workspace_name(self) -> str:
-        return self.workspace_name
-
-    @property
-    def oss_bucket(self) -> str:
-        return ""
-
-    @property
-    def oss_endpoint(self) -> str:
-        return ""
-
-    @property
-    def oss_region(self) -> str:
-        return self.aws_region
-
-    @property
     def starrocks_host(self) -> str:
         return ""
 

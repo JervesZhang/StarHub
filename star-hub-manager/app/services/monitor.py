@@ -16,7 +16,7 @@ from app.services.catalog import utcnow
 from app.templating import schema_sink_name, sink_name
 from app.services.source_connectors import source_name_for_schema
 
-LOG = logging.getLogger("cdc-manager.monitor")
+LOG = logging.getLogger("star-hub-manager.monitor")
 
 _UPSERT_CHUNK = 50
 

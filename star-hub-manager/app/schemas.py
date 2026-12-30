@@ -143,9 +143,6 @@ class SchemaCreate(CdcTableSelection):
     kafka_hosts: str | None = None
     topic_partitions: int = Field(default=1, ge=1, le=1024)
     topic_replication: int | None = Field(default=None, ge=1, le=16)
-    oss_endpoint: str | None = None
-    oss_bucket: str | None = None
-    oss_region: str | None = None
     workspace_name: str | None = None
     s3_source: str | None = None
     create_lake: bool = True
@@ -186,9 +183,6 @@ class SchemaEnable(CdcTableSelection):
     kafka_hosts: str | None = None
     topic_partitions: int = Field(default=1, ge=1, le=1024)
     topic_replication: int | None = Field(default=None, ge=1, le=16)
-    oss_endpoint: str | None = None
-    oss_bucket: str | None = None
-    oss_region: str | None = None
     workspace_name: str | None = None
     s3_source: str | None = None
     create_lake: bool = True

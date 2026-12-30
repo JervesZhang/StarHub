@@ -63,7 +63,7 @@ Airflow 对接 AWS MWAA Airflow 3.3.1：Manager 用 IAM 调用 `create_web_login
 
 ## 部署提示
 
-- **EKS 部署**：当前部署清单 [`D:\program\personal\StarHub\docs\eks\cdc-manager.yaml`](D:\program\personal\StarHub\docs\eks\cdc-manager.yaml) 使用 `serviceAccountName: cdc-manager`。建议将 Manager 运行身份绑定到该 ServiceAccount，方式可选 IRSA 或 EKS Pod Identity。
+- **EKS 部署**：将 Manager 运行身份绑定到 StarHub 工作负载实际使用的 ServiceAccount，可选 IRSA 或 EKS Pod Identity。
 - **EC2 / 虚机部署**：建议将 Manager 运行身份绑定到 Instance Profile，由进程直接使用实例默认 AWS 凭证。
 - **S3 权限边界**：不要把业务 Landing 的读写权限直接堆到 Manager 运行身份上。当前实现已经支持在 S3 源中登记独立的 `role_arn`，由运行身份先 `AssumeRole` 到 Manager S3 Role，再访问 Landing。
 - **排障口径**：若 MWAA 登录失败，先查运行身份是否正确下发；若 S3 探测失败，先查运行身份是否具备 `sts:AssumeRole`，再查 Manager S3 Role 的 Bucket / Object 权限。

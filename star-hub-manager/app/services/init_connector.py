@@ -72,7 +72,7 @@ from app.templating import (
 from app.tz import now_utc_naive, partition_hour_key
 from app.validate import require_ident, unique_idents
 
-LOG = logging.getLogger("cdc-manager.init-connector")
+LOG = logging.getLogger("star-hub-manager.init-connector")
 
 ROLE_SOURCE_INIT = "source_init"
 

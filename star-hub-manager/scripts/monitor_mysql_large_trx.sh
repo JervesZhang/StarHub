@@ -12,13 +12,13 @@
 #   MYSQL_LOGIN_PATH=cdcdiag \
 #   INTERVAL_SEC=5 \
 #   QUERY_TIMEOUT_SEC=5 \
-#   LOG_DIR=/opt/cdc-manager/logs \
+#   LOG_DIR=/opt/star-hub-manager/logs \
 #   ./monitor_mysql_large_trx.sh \
-#   >/opt/cdc-manager/logs/large-trx-monitor.out 2>&1 &
-# echo $! > /opt/cdc-manager/logs/large-trx-monitor.pid
+#   >/opt/star-hub-manager/logs/large-trx-monitor.out 2>&1 &
+# echo $! > /opt/star-hub-manager/logs/large-trx-monitor.pid
 #===============================================
-# kill "$(cat /opt/cdc-manager/logs/mysql-large-trx-monitor.pid)"
-# rm -f /opt/cdc-manager/logs/mysql-large-trx-monitor.pid
+# kill "$(cat /opt/star-hub-manager/logs/mysql-large-trx-monitor.pid)"
+# rm -f /opt/star-hub-manager/logs/mysql-large-trx-monitor.pid
 #===============================================
 
 set -u

@@ -1,6 +1,6 @@
 """发送一条真实的飞书机器人测试消息。
 
-默认从 cdc-manager/.env 读取 FEISHU_WEBHOOK_URL、FEISHU_WEBHOOK_SECRET
+默认从 star-hub-manager/.env 读取 FEISHU_WEBHOOK_URL、FEISHU_WEBHOOK_SECRET
 和 FEISHU_WEBHOOK_TIMEOUT_SEC。默认只测试消息构造与 webhook 投递，不访问
 MySQL；传入 --persist 可调用 alert.notify() 测试完整的持久化和投递流程。
 """
@@ -53,7 +53,7 @@ def _parse_args() -> argparse.Namespace:
     parser.add_argument("--title", default="飞书通知功能测试")
     parser.add_argument(
         "--message",
-        default="这是一条由 cdc-manager 发送的测试告警。收到此消息表示飞书 webhook 工作正常。",
+        default="这是一条由 star-hub-manager 发送的测试告警。收到此消息表示飞书 webhook 工作正常。",
     )
     parser.add_argument(
         "--level",
@@ -161,7 +161,7 @@ def main() -> int:
 
     if not sent:
         print(
-            "完整告警流程返回失败，请查看 cdc-manager 日志及 cdc_alert.delivery_error。",
+            "完整告警流程返回失败，请查看 star-hub-manager 日志及 cdc_alert.delivery_error。",
             file=sys.stderr,
         )
         return 1

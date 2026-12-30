@@ -819,9 +819,8 @@ export interface LoadSummary {
   partition_timezone: string
   enabled_tables: number
   layers: {
-    stg: LoadLayerBucket
-    ods: LoadLayerBucket
-    dwd: LoadLayerBucket
+    binlog: LoadLayerBucket
+    warehouse: LoadLayerBucket
   }
   by_schema: LoadSummarySchema[]
 }

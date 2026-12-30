@@ -2,23 +2,23 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")" && pwd)"
-PID_FILE="$ROOT/logs/cdc-manager.pid"
+PID_FILE="$ROOT/logs/star-hub-manager.pid"
 
 if [[ ! -f "$PID_FILE" ]]; then
-  echo "cdc-manager not running (no pid file)"
+  echo "star-hub-manager not running (no pid file)"
   exit 1
 fi
 
 pid="$(cat "$PID_FILE")"
 if [[ -z "$pid" ]]; then
   rm -f "$PID_FILE"
-  echo "cdc-manager not running (empty pid file)"
+  echo "star-hub-manager not running (empty pid file)"
   exit 1
 fi
 
 if ! kill -0 "$pid" 2>/dev/null; then
   rm -f "$PID_FILE"
-  echo "cdc-manager not running (stale pid=$pid)"
+  echo "star-hub-manager not running (stale pid=$pid)"
   exit 1
 fi
 
@@ -31,4 +31,4 @@ if kill -0 "$pid" 2>/dev/null; then
   kill -9 "$pid" 2>/dev/null || true
 fi
 rm -f "$PID_FILE"
-echo "cdc-manager stopped pid=$pid"
+echo "star-hub-manager stopped pid=$pid"

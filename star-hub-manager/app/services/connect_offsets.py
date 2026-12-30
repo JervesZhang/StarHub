@@ -15,7 +15,7 @@ from typing import Any
 
 from app.config import get_settings
 
-LOG = logging.getLogger("cdc-manager.connect-offsets")
+LOG = logging.getLogger("star-hub-manager.connect-offsets")
 
 # confluent_kafka 各客户端共用的 bootstrap 配置键。
 _BOOTSTRAP_CONF = "bootstrap.servers"

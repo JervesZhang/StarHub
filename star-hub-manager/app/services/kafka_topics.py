@@ -9,10 +9,10 @@ from app.exceptions import KafkaTopicError
 from app.templating import topic_name
 from app.validate import require_ident, unique_idents
 
-LOG = logging.getLogger("cdc-manager.kafka-topics")
+LOG = logging.getLogger("star-hub-manager.kafka-topics")
 
 # 数据 Topic 统一单分区：Debezium 读 binlog 单线程，单分区吞吐足够；
-# 表级严格有序简化 ODS 合并与就绪判定；OSS Sink 按分区滚动文件，单分区减少小文件。
+# 表级严格有序简化 ODS 合并与就绪判定；S3 Sink 按分区滚动文件，单分区减少小文件。
 # Sink 并行度靠 topic 数量（整库多表）保障。个别超热点表可在 Source topic.creation 按组覆写。
 DEFAULT_TOPIC_PARTITIONS = 1
 DEFAULT_REPLICATION_FACTOR = 3

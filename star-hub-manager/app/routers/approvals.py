@@ -41,7 +41,7 @@ from app.services.resources import effective_permissions, match_action
 from app.services.user_display import attach_user_display_names
 
 router = APIRouter(prefix="/api/v1/approvals", tags=["approvals"])
-LOG = logging.getLogger("cdc-manager.approvals")
+LOG = logging.getLogger("star-hub-manager.approvals")
 
 
 class ReviewBody(BaseModel):

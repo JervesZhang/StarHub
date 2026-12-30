@@ -87,11 +87,6 @@ def build_log_config() -> dict:
                 "level": "INFO",
                 "propagate": False,
             },
-            "cdc-manager": {
-                "handlers": ["console", "file"],
-                "level": "INFO",
-                "propagate": False,
-            },
             "star-hub-manager": {
                 "handlers": ["console", "file"],
                 "level": "INFO",

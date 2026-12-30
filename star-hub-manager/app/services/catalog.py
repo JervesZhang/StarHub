@@ -93,7 +93,7 @@ from app.soft_delete import (
 )
 from app.tz import now_utc_naive, partition_hour_key, partition_tz_name
 
-LOG = logging.getLogger("cdc-manager.catalog")
+LOG = logging.getLogger("star-hub-manager.catalog")
 
 # Debezium Source 表清单配置键
 DATABASE_INCLUDE_LIST_KEY = "database.include.list"

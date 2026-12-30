@@ -20,7 +20,7 @@ from app.services.schema_metadata import _complete_success
 from app.soft_delete import not_deleted
 from app.validate import require_ident, require_mysql_name
 
-LOG = logging.getLogger("cdc-manager.schema")
+LOG = logging.getLogger("star-hub-manager.schema")
 # layer=stg：仅查存量仓内表；新链路不再建 / 演进 stg_*
 Layer = Literal["stg", "ods"]
 WarehouseLayer = Literal["stg", "ods", "dwd"]

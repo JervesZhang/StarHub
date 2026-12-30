@@ -4,7 +4,7 @@ import { useRoute, useRouter } from 'vue-router'
 import { getMysqlLatest, getWarehouseLatest, ApiError } from '@/api/index'
 import type { MysqlColumn, WarehouseColumn, WarehouseLatestResp } from '@/api/types'
 import { useAppStore } from '@/stores/app'
-import { colType, colName, colComment, ODS_BINLOG_TECH_COLUMNS, dwdTechColumns } from '@/utils/columns'
+import { colType, colName, colComment, ODS_BINLOG_TECH_COLUMNS, ODS_WAREHOUSE_TECH_COLUMNS } from '@/utils/columns'
 import { handleApiError } from '@/utils/error'
 import { tablePagination } from '@/utils/pagination'
 
@@ -159,7 +159,7 @@ const techRows = computed(() => {
     }
   }
   if (showDwdCol.value && dwdExists.value) {
-    for (const n of dwdTechColumns(filter.mode)) {
+    for (const n of ODS_WAREHOUSE_TECH_COLUMNS) {
       if (!sourceNames.value.has(n)) names.add(n)
     }
   }

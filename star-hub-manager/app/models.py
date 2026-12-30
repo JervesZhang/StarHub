@@ -550,7 +550,7 @@ class CdcAlert(Base):
     )
 
     id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
-    source: Mapped[str] = mapped_column(String(64), default="cdc-manager")
+    source: Mapped[str] = mapped_column(String(64), default="star-hub-manager")
     level: Mapped[str] = mapped_column(String(16))
     title: Mapped[str] = mapped_column(String(512))
     message: Mapped[str] = mapped_column(Text().with_variant(MEDIUMTEXT(), "mysql"))

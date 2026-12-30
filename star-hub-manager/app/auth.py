@@ -23,7 +23,7 @@ from app.db import get_db
 from app.models import CdcUser
 from app.validate import require_ident
 
-LOG = logging.getLogger("cdc-manager.auth")
+LOG = logging.getLogger("star-hub-manager.auth")
 
 _bearer = HTTPBearer(auto_error=False)
 _operator: ContextVar[str] = ContextVar("cdc_operator", default="system")

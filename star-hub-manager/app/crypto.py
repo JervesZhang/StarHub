@@ -21,7 +21,7 @@ from sqlalchemy.orm import Session
 from app.config import get_settings
 from app.redact import REDACTED_PLACEHOLDER, is_secret_key
 
-LOG = logging.getLogger("cdc-manager.crypto")
+LOG = logging.getLogger("star-hub-manager.crypto")
 
 ENC_PREFIX = "enc:v1:"
 _PASSWORD_COL_LEN = 1024

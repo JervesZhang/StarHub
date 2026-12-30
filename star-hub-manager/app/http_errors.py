@@ -26,7 +26,7 @@ from app.exceptions import (
 )
 from app.services.starrocks import StarRocksNotConfigured, StarRocksQueryError
 
-LOG = logging.getLogger("cdc-manager.http")
+LOG = logging.getLogger("star-hub-manager.http")
 
 # Connect 4xx / 503 按上游语义透传；其余 5xx 收成 502，避免把 Connect 自身 500 当成本服务故障。
 _CONNECT_PASSTHROUGH = frozenset({400, 401, 403, 404, 409, 422, 503})
