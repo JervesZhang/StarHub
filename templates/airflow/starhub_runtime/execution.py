@@ -502,6 +502,46 @@ def finalize_publication(storage, target, base, interval, receipt, envelope):
     storage.immutable(f"runs/{base}/completed.json", index)
 
 
+class RemoteFailed(RuntimeFailure):
+    """Confirmed terminal failure. Submission timeouts remain ambiguous."""
+
+
+def report_load(config, context, base, status):
+    import requests
+    from airflow.sdk import BaseHook
+
+    conn = BaseHook.get_connection("starhub_load_report")
+    host = workspace_host(conn.host)
+    if not conn.password or len(conn.password) < 32:
+        raise RuntimeFailure("missing load reporting credential")
+    payload = {"dag_id": config["dag_id"], "airflow_run_id": context["run_id"],
+               "execution_id": base, "status": status}
+    response = requests.post(host + "/api/v1/internal/load-records", json=payload,
+                             headers={"Authorization": "Bearer " + conn.password},
+                             allow_redirects=False, timeout=(5, 30))
+    if response.status_code != 200:
+        raise RuntimeFailure(f"load result unconfirmed: HTTP {response.status_code}")
+    ack = response.json()
+    if (ack.get("persisted") is not True or ack.get("execution_id") != base or ack.get("status") != status):
+        raise RuntimeFailure("load result acknowledgement mismatch")
+
+
+def execute_and_report(config, context, spec, **clients):
+    """Called by the final Operator, including retries of already completed runs."""
+    if config["run_kind"] == "schema_load":
+        return execute(config, context, spec, **clients)
+    base = digest({"config": config, "interval": interval_for(config, context), "deployment": spec})
+    try:
+        result = execute(config, context, spec, **clients)
+    except RemoteFailed:
+        report_load(config, context, base, "failed")
+        raise
+    # Keep HTTP failures outside the data path. A retry verifies the original
+    # completion and never submits the remote Job a second time.
+    report_load(config, context, base, "ok")
+    return result
+
+
 def execute(config, context, spec, *, storage, jobs, kms, clock=time.monotonic, sleep=time.sleep):
     validate_runtime_config(config, spec)
     if not config["enabled"]:
@@ -557,7 +597,9 @@ def execute(config, context, spec, *, storage, jobs, kms, clock=time.monotonic, 
             raise RuntimeFailure("remote execution timeout; ownership retained for recovery")
         sleep(10)
     if state.get("state", {}).get("result_state") != "SUCCESS":
-        raise RuntimeFailure("remote execution failed; ownership retained for recovery")
+        if config["run_kind"] != "schema_load":
+            storage.immutable(f"runs/{base}/failed.json", {"run_id": run_id, "binding_sha256": digest(request)})
+        raise RemoteFailed("remote execution failed; ownership retained for recovery")
     if state.get("git_source", {}).get("git_snapshot", {}).get("used_commit") != job["git_commit"]:
         raise RuntimeFailure("remote run used an unpinned Git commit")
     tasks = [t for t in state.get("tasks", []) if t.get("task_key") == job["task_key"]]

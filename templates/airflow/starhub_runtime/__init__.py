@@ -21,11 +21,11 @@ class JobAdapter:
         return validate_runtime_config(config, deployment())
 
     def execute(self, *, config, context):
-        from .execution import execute, services
+        from .execution import execute_and_report, services
         spec = deployment()
         validate_runtime_config(config, spec)
         with services(spec) as clients:
-            return execute(config, context, spec, **clients)
+            return execute_and_report(config, context, spec, **clients)
 
 
 ADAPTERS = {name: JobAdapter(name) for name in (

@@ -613,7 +613,8 @@ class ResourcePermissionTest(unittest.TestCase):
                 else:
                     yield route
 
-        exempt_paths = {"/api/v1/permissions/me"}
+        # Service-only endpoint uses a dedicated credential outside user RBAC.
+        exempt_paths = {"/api/v1/permissions/me", "/api/v1/internal/load-records"}
         unregistered: list[tuple[str, str]] = []
         for route in included_routes(main_app):
             path = getattr(route, "path", "")

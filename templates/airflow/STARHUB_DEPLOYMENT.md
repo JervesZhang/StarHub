@@ -134,3 +134,10 @@ Manager 和运行包单测覆盖模拟外部组件；真实 Airflow DagBag 验�
 ### JDBC Landing prerequisites
 
 Allowlist `starhub-jdbc` in the bound Landing producers. Grant the Databricks runtime conditional creation and read/list on its JDBC prefix only, plus isolated execution staging. Keep stage and ownership evidence through the recovery window. Verify Spark Parquet staging, IAM and empty partitions on real compute before enabling. Files must fit the runtime size/count limits.
+
+
+### Required result reporting before rollout
+
+Apply the additive hub_load_evidence CREATE TABLE in star-hub-manager/sql/mysql_schema.sql first. Configure Manager LOAD_EXECUTION_BUCKET, LOAD_EXECUTION_PREFIX and LOAD_RECEIPT_KEY_ARN to match deployment.json. Grant its runtime identity read-only access to execution requests, submissions, failure/completion records, receipts and partition publication indexes, plus Verify on the receipt key. Use a dedicated per-environment LOAD_REPORT_TOKEN (at least 32 random characters) from a secret store. Restrict the internal endpoint to the regional Airflow network.
+
+Configure Airflow Connection starhub_load_report with Host set to the full HTTPS origin of this Manager and Password set to that token. Do not embed it in DAG JSON. Deploy the Manager before Operators. POST /api/v1/internal/load-records accepts execution_id, dag_id, airflow_run_id and status (ok or failed). The service resolves facts from trusted storage. A successful load requires persisted=true for the same execution and status. Retry the original Airflow task after restoring connectivity, without changing deployment/config. Completed executions replay without a new Databricks submission. Never remove done or reset the lease to resolve a reporting error.

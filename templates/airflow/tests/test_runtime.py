@@ -357,3 +357,67 @@ def test_binlog_blocked_before_submit_without_matching_schema(case):
     with pytest.raises((InputPending, RuntimeFailure)):
         run(c, values)
     assert not values[2].tokens
+
+
+@pytest.mark.parametrize("c", configs())
+def test_final_operator_retries_only_missing_ack(c, monkeypatch):
+    from starhub_runtime import execution
+    spec, storage, jobs, kms = clients(c)
+    attempts = []
+
+    def post(config, ctx, base, status):
+        attempts.append((base, status))
+        if len(attempts) == 1:
+            raise TimeoutError("response lost")
+
+    monkeypatch.setattr(execution, "report_load", post)
+
+    def task():
+        return execution.execute_and_report(c, context(), spec, storage=storage, jobs=jobs, kms=kms)
+
+    if c["run_kind"] == "schema_load":
+        assert task()["published"] and not attempts
+        return
+    with pytest.raises(TimeoutError):
+        task()
+    assert task()["historical"]
+    assert len(attempts) == 2 and attempts[0] == attempts[1]
+    assert len([call for call in jobs.calls if call[1] == "run-now"]) == 1
+
+
+def test_failed_receipt_cannot_turn_task_green(monkeypatch):
+    from starhub_runtime import execution
+    c = configs()[-1]
+    spec, storage, jobs, kms = clients(c)
+    jobs.failure = "FAILED"
+    statuses = []
+    monkeypatch.setattr(execution, "report_load", lambda c, ctx, base, status: statuses.append(status))
+    with pytest.raises(execution.RemoteFailed):
+        execution.execute_and_report(c, context(), spec, storage=storage, jobs=jobs, kms=kms)
+    assert statuses == ["failed"]
+
+
+@pytest.mark.parametrize("code,persisted,identity", [(200, True, "a"), (200, False, "a"), (200, True, "b"), (302, True, "a")])
+def test_report_requires_matching_ack(monkeypatch, code, persisted, identity):
+    import sys
+    from types import SimpleNamespace
+    from starhub_runtime.execution import report_load, RuntimeFailure
+
+    conn = SimpleNamespace(host="https://manager.example", password="x" * 32)
+    hook = SimpleNamespace(get_connection=lambda name: conn)
+    monkeypatch.setitem(sys.modules, "airflow.sdk", SimpleNamespace(BaseHook=hook))
+
+    def post(url, **kwargs):
+        assert url == conn.host + "/api/v1/internal/load-records"
+        assert kwargs["allow_redirects"] is False and kwargs["json"]["airflow_run_id"] == "run"
+        assert kwargs["headers"]["Authorization"] == "Bearer " + conn.password
+        return SimpleNamespace(status_code=code, json=lambda: dict(
+            persisted=persisted, execution_id=identity * 64, status="ok"))
+
+    monkeypatch.setitem(sys.modules, "requests", SimpleNamespace(post=post))
+    args = ({"dag_id": "dag"}, {"run_id": "run"}, "a" * 64, "ok")
+    if code == 200 and persisted and identity == "a":
+        report_load(*args)
+    else:
+        with pytest.raises(RuntimeFailure):
+            report_load(*args)
