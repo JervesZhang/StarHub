@@ -6,6 +6,7 @@ from contextlib import contextmanager
 import hashlib
 import json
 import logging
+import re
 import time
 import uuid
 from datetime import datetime, timedelta
@@ -106,14 +107,18 @@ class Jobs:
         return result
 
 
+def evidence_clients(spec):
+    from airflow.providers.amazon.aws.hooks.base_aws import AwsBaseHook
+    def client(kind):
+        return AwsBaseHook(aws_conn_id=spec["aws_connection_id"], client_type=kind,
+                           region_name=spec["aws_region"]).get_conn()
+    return Storage(client("s3"), spec["execution_bucket"], spec["execution_prefix"]), client("kms")
+
+
 @contextmanager
 def services(spec):
-    from airflow.providers.amazon.aws.hooks.base_aws import AwsBaseHook
     from airflow.providers.databricks.hooks.databricks import DatabricksHook
-    s3 = AwsBaseHook(aws_conn_id=spec["aws_connection_id"], client_type="s3",
-                     region_name=spec["aws_region"]).get_conn()
-    kms = AwsBaseHook(aws_conn_id=spec["aws_connection_id"], client_type="kms",
-                      region_name=spec["aws_region"]).get_conn()
+    storage, kms = evidence_clients(spec)
     hook = DatabricksHook(databricks_conn_id=spec["databricks_connection_id"])
     conn = hook.databricks_conn
     if (conn.schema not in (None, "", "https") or conn.port not in (None, 443) or
@@ -123,7 +128,7 @@ def services(spec):
     if assignment.get("metastore_id") != spec["metastore_id"]:
         raise RuntimeFailure("Airflow Unity Catalog metastore drift")
     jobs = Jobs(hook)
-    yield {"storage": Storage(s3, spec["execution_bucket"], spec["execution_prefix"]),
+    yield {"storage": storage,
            "jobs": jobs, "kms": kms}
 
 
@@ -138,19 +143,16 @@ def verify_job(jobs, binding):
         raise RuntimeFailure("pinned remote task missing")
 
 
-def freeze_inputs(config, interval, spec, storage, base, *, jdbc_ready=False):
-    # The request precedes JDBC extraction. Keep its binding immutable and freeze
-    # the actual Landing data under a separate execution key inside the Job.
-    key = f"runs/{base}/" + ("jdbc-inputs.json" if jdbc_ready else "inputs.json")
+def freeze_inputs(config, interval, spec, storage, base):
+    key = f"runs/{base}/inputs.json"
     existing, _ = storage.get(key)
     if existing is not None:
         if existing.get("config_sha256") != digest(config) or existing.get("interval") != interval:
             raise RuntimeFailure("frozen input identity mismatch")
         return existing
     # Warehouse jobs read immutable Delta versions, captured by the remote runner under the target lease.
-    # The remote runner closes JDBC Landing before requesting jdbc_ready.
     result = {"config_sha256": digest(config), "interval": interval, "files": [], "marker": None}
-    if (config["ingest_type"] == "jdbc" and not jdbc_ready) or (config["ingest_type"] == "cdc" and config["run_kind"] == "ods_load"):
+    if config["ingest_type"] == "cdc" and config["run_kind"] == "ods_load":
         storage.immutable(key, result)
         return result
     source = config["source"]
@@ -171,6 +173,10 @@ def freeze_inputs(config, interval, spec, storage, base, *, jdbc_ready=False):
             raise InputPending("responsible partition done marker missing") from None
         raise
     marker = json.loads(marker_raw)
+    if config["ingest_type"] == "jdbc":
+        from .jdbc import publication_id
+        if marker.get("producer") != "starhub-jdbc" or marker.get("publication_id") != publication_id(config, interval, spec):
+            raise RuntimeFailure("incompatible JDBC publication")
     if (marker.get("partition_key", marker.get("hour")) != interval["partition_key"] or
             marker.get("timezone") != interval["timezone"] or
             marker.get("producer") not in landing.get("producers", [])):
@@ -207,10 +213,9 @@ def freeze_inputs(config, interval, spec, storage, base, *, jdbc_ready=False):
         continuation = token
     if len(files) != marker["file_count"] or sum(f["Size"] for f in files) != marker["total_bytes"]:
         raise RuntimeFailure("done marker count/bytes mismatch")
-    if "inventory_sha256" in marker:
-        inventory = sorted([f["Key"][len(path):], f["Size"], f["ETag"]] for f in files)
-        if hashlib.sha256(json.dumps(inventory, separators=(",", ":")).encode()).hexdigest() != marker["inventory_sha256"]:
-            raise RuntimeFailure("closed Landing inventory changed")
+    inventory = sorted([f["Key"][len(path):], f["Size"], f["ETag"]] for f in files)
+    if hashlib.sha256(json.dumps(inventory, separators=(",", ":")).encode()).hexdigest() != marker.get("inventory_sha256"):
+        raise RuntimeFailure("missing or mismatched inventory_sha256")
     for item in sorted(files, key=lambda f: f["Key"]):
         raw, response = storage.read(landing["bucket"], item["Key"], limit=MAX_OBJECT, etag=item["ETag"])
         if len(raw) != item["Size"]:
@@ -285,6 +290,8 @@ def verify_receipt(output, request, spec, storage, kms, run_id, task_run_id):
             type(quality.get("row_count")) is not int or quality["row_count"] < 0 or
             publication.get("committed") is not True or not publication.get("commit_id")):
         raise RuntimeFailure("business publication/quality evidence incomplete")
+    if request["config"]["ingest_type"] == "jdbc" and publication.get("inputs_sha256") != digest(request["inputs"]):
+        raise RuntimeFailure("JDBC receipt not bound to Landing")
     artifacts = receipt.get("artifacts")
     if not isinstance(artifacts, list) or not artifacts:
         raise RuntimeFailure("publication artifact evidence missing")
@@ -315,6 +322,7 @@ def source_hour_receipt(storage, kms, spec, target, hour):
         raise RuntimeFailure(f"BinlogHourProofInvalid: {target} hour={hour}")
     request, _ = storage.get("runs/" + str(proof.get("base", "")) + "/request.json")
     if (not request or request.get("config", {}).get("template_name") != "cdc_binlog_load" or
+            not re.fullmatch("[a-f0-9]{64}", str(request.get("schema_receipt_sha256", ""))) or
             request.get("target") != target or request.get("interval", {}).get("partition_key") != hour):
         raise RuntimeFailure(f"BinlogHourProofInvalid: {target} hour={hour}; expected a completed cdc_binlog_load binding")
     envelope, _ = storage.get(proof["receipt_key"])
@@ -334,6 +342,21 @@ def source_hour_receipt(storage, kms, spec, target, hour):
     return receipt
 
 
+def schema_failure_key(spec, config, interval):
+    return "schema-failures/" + digest([config["source"]["instance"], interval, spec]) + ".json"
+
+
+def schema_ready(storage, kms, spec, config, interval):
+    try:
+        schema_proof(storage, kms, spec, config, interval)
+    except InputPending:
+        failed, _ = storage.get(schema_failure_key(spec, config, interval))
+        if failed:
+            raise RuntimeFailure("same-hour Schema task failed")
+        return False
+    return True
+
+
 def schema_proof(storage, kms, spec, config, interval):
     """Verify the completed instance-hour, never the latest pointer or Schema done alone."""
     instance = config["source"]["instance"]
@@ -344,7 +367,13 @@ def schema_proof(storage, kms, spec, config, interval):
         raise InputPending(f"SchemaHourNotPublished: {target} hour={hour}")
     base = proof["base"]
     completed, _ = storage.get(f"runs/{base}/completed.json")
-    if completed != proof:
+    if completed is None:
+        # A schema retry may have lost just the final acknowledgement after the lease CAS.
+        lease, _ = storage.get("leases/" + digest(target) + ".json")
+        if (not lease or lease.get("owner") != base or lease.get("status") != "completed"
+                or lease.get("receipt_sha256") != proof.get("receipt_sha256")):
+            raise InputPending("Schema hour finalization incomplete")
+    elif completed != proof:
         raise InputPending("Schema hour finalization incomplete")
     request, _ = storage.get(f"runs/{base}/request.json")
     schema = (request or {}).get("config", {})
@@ -357,6 +386,8 @@ def schema_proof(storage, kms, spec, config, interval):
     if not receipt or receipt["publication"].get("kind") != "mysql_schema_history":
         raise RuntimeFailure("Schema commit missing")
     _completed_execution(storage, kms, spec, schema, interval, target, base, proof, receipt)
+    if completed is None:
+        storage.immutable(f"runs/{base}/completed.json", proof)
     return proof["receipt_sha256"]
 
 
@@ -402,6 +433,9 @@ def _completed_execution(storage, kms, spec, config, interval, target, base, evi
             request.get("job") != spec["jobs"][config["template_name"]] or not submission or
             submission.get("binding_sha256") != digest(request) or not envelope):
         raise RuntimeFailure("durable binding/receipt missing")
+    if config["run_kind"] == "binlog_load" and not re.fullmatch(
+            "[a-f0-9]{64}", str(request.get("schema_receipt_sha256", ""))):
+        raise RuntimeFailure("missing signed Schema binding")
     verified = verify_receipt({"notebook_output": {"result": json.dumps(envelope)}}, request, spec, storage, kms,
                               submission["run_id"], envelope["receipt"]["task_run_id"])
     if digest(verified) != evidence.get("receipt_sha256"):
@@ -536,6 +570,22 @@ def execute_and_report(config, context, spec, **clients):
     except RemoteFailed:
         report_load(config, context, base, "failed")
         raise
+    if result["historical"]:
+        storage = clients["storage"]
+        ack_key = f"runs/{base}/completed.json"
+        ack, _ = storage.get(ack_key)
+        if ack is None:
+            # execute already verified the signed historical index. Recheck its
+            # identity before repairing this run's ack, never update latest.
+            request, _ = storage.get(f"runs/{base}/request.json")
+            target = request["target"]
+            part = request["interval"]["partition_key"]
+            index, _ = storage.get(f"publications/{digest(target)}/{part}.json")
+            lease, _ = storage.get(f"leases/{digest(target)}.json")
+            if (not index or index.get("base") != base or not lease or
+                    (lease["owner"] == base and lease["status"] != "completed")):
+                raise RuntimeFailure("cannot restore unconfirmed completion")
+            storage.immutable(ack_key, index)
     # Keep HTTP failures outside the data path. A retry verifies the original
     # completion and never submits the remote Job a second time.
     report_load(config, context, base, "ok")
@@ -597,7 +647,9 @@ def execute(config, context, spec, *, storage, jobs, kms, clock=time.monotonic, 
             raise RuntimeFailure("remote execution timeout; ownership retained for recovery")
         sleep(10)
     if state.get("state", {}).get("result_state") != "SUCCESS":
-        if config["run_kind"] != "schema_load":
+        if config["run_kind"] == "schema_load":
+            storage.immutable(schema_failure_key(spec, config, interval), {"failed": True})
+        else:
             storage.immutable(f"runs/{base}/failed.json", {"run_id": run_id, "binding_sha256": digest(request)})
         raise RemoteFailed("remote execution failed; ownership retained for recovery")
     if state.get("git_source", {}).get("git_snapshot", {}).get("used_commit") != job["git_commit"]:

@@ -174,7 +174,8 @@ def console_summary(db: Session) -> dict[str, Any]:
     landing = {"ready": 0, "empty": 0, "missing": 0, "invalid": 0, "waiting": 0}
     failures: list[dict[str, Any]] = []
     done_rows = db.scalars(
-        select(HubDoneObservation).where(HubDoneObservation.kind == "data")
+        select(HubDoneObservation).where(HubDoneObservation.kind == "data",
+            HubDoneObservation.partition_key.in_({_job_previous_partition(job, previous_hour) for job in jobs}))
     ).all()
     done_by_job = {}
     for row in done_rows:
@@ -216,6 +217,11 @@ def console_summary(db: Session) -> dict[str, Any]:
         else:
             landing["waiting"] += 1
 
+    def daily_cdc(dag):
+        return (dag.get("ingest_type") == "cdc" and dag.get("run_kind") == "ods_load"
+                and (dag.get("schedule") or {}).get("frequency") == "daily")
+
+    daily_runs = _empty_run_bucket()
     ods_load = _empty_run_bucket()
     dag_summary = _empty_run_bucket()
     dags = list_dags(db)
@@ -235,9 +241,12 @@ def console_summary(db: Session) -> dict[str, Any]:
             latest = runs[0] if runs else None
             previous_run = _run_for_partition(runs, partition_key, job, dag.get("run_kind"))
             mapped = _map_run_state((previous_run or {}).get("state") if previous_run else None)
-            dag_summary[mapped] += 1
-            if dag.get("run_kind") in _ODS_RUN_KINDS:
-                ods_load[mapped] += 1
+            if daily_cdc(dag):
+                daily_runs[mapped] += 1
+            else:
+                dag_summary[mapped] += 1
+                if dag.get("run_kind") in _ODS_RUN_KINDS:
+                    ods_load[mapped] += 1
             latest_state = _map_run_state((latest or {}).get("state") if latest else None)
             if latest_state == "failed":
                 failures.append(
@@ -249,6 +258,8 @@ def console_summary(db: Session) -> dict[str, Any]:
                     }
                 )
     else:
+        daily_runs["not_run"] = sum(daily_cdc(d) for d in dags)
+        dags = [d for d in dags if not daily_cdc(d)]
         dag_summary["not_run"] = len(dags)
         ods_load["not_run"] = sum(1 for d in dags if d.get("run_kind") in _ODS_RUN_KINDS)
 
@@ -271,6 +282,7 @@ def console_summary(db: Session) -> dict[str, Any]:
         "previous_window": _previous_window(previous_hour),
         "landing": landing,
         "ods_load": ods_load,
+        "cdc_daily_runs": daily_runs,
         "dag_summary": dag_summary,
         "done_valid": landing["ready"] + landing["empty"],
         "done_expected": sum(landing.values()),

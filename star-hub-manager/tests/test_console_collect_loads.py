@@ -446,7 +446,7 @@ def test_internal_report_projections_and_replay(monkeypatch):
             cfg = {"job_id": job_id, "ingest_type": ingest, "run_kind": kind,
                    "source": {"instance": "mysql_a", "source_ref": "mysql_a", "schema": "sales", "table": "orders"},
                    "target": {"ods_table": target, "warehouse_mode": "di"}}
-            monkeypatch.setattr(load_report, "verified_execution", lambda *_: (cfg, part, 1, "a"*64, "9", 25))
+            monkeypatch.setattr(load_report, "verified_execution", lambda *_: (cfg, part, 1, "a"*64, "9", 25, lambda: True))
             report = LoadReport(execution_id=str(i)*64, status="ok", dag_id=target, airflow_run_id="example")
             assert write_result(report, db)["persisted"]
             assert write_result(report, db)["persisted"]
@@ -509,7 +509,11 @@ def test_report_verifies_scoped_signed_publication(monkeypatch):
     monkeypatch.setattr(service.s3_client, "get_json", lambda src, key: (objects[key.removeprefix("dev/")], ""))
     kms = SimpleNamespace(verify=lambda **kw: {"SignatureValid": kw["Message"] == bytes.fromhex(digest(receipt))})
     monkeypatch.setitem(sys.modules, "boto3", SimpleNamespace(client=lambda *a, **kw: kms))
-    assert service.verified_execution(report, settings)[-2:] == ("2", 13)
+    objects[run + "completed.json"] = {}
+    with pytest.raises(ConflictError, match="missing"):
+        service.verified_execution(report, settings)
+    objects[run + "completed.json"] = objects[f"publications/{digest(target)}/202612.json"]
+    assert service.verified_execution(report, settings)[-3:-1] == ("2", 13)
     kms.verify = lambda **kw: {"SignatureValid": False}
     with pytest.raises(ConflictError, match="signature"):
         service.verified_execution(report, settings)
@@ -580,7 +584,7 @@ def test_runtime_evidence_is_accepted_by_manager(monkeypatch):
         base = next(json.loads(value)["base"] for (_, key), value in storage.client.objects.items()
                     if key.endswith("/request.json") and json.loads(value)["config"] == config)
         report = LoadReport(execution_id=base, dag_id=config["dag_id"], status="ok", airflow_run_id="test")
-        assert service.verified_execution(report, settings)[-2] == str(result["commit_id"])
+        assert service.verified_execution(report, settings)[-3] == str(result["commit_id"])
 
 
 def test_push_uses_week_start_even_if_scheduled_on_tuesday():
@@ -590,3 +594,54 @@ def test_push_uses_week_start_even_if_scheduled_on_tuesday():
     assert _require_partition_key(schedule, "20261228") == "20261228"
     with pytest.raises(ValueError, match="Monday"):
         _require_partition_key(schedule, "20261229")
+
+
+def test_validate_before_immutable_push():
+    import pytest
+    from app.services.collect import _validated_parquet
+    from app.services.done_obs import _validate_done, partition_tz_name
+    columns = [dict(name="id", type="BIGINT", nullable=False)]
+    assert _validated_parquet([], columns, None) is None
+    with pytest.raises(ValueError):
+        _validated_parquet([], columns, "bm90IHBhcnF1ZXQ=")
+    with pytest.raises(ValueError):
+        _validated_parquet([{"id": None}], columns, None)
+    assert _validate_done(dict(partition_key="202701", producer="p", timezone=partition_tz_name(),
+                               revision=1, file_count=0, total_bytes=0), "202701")[0] == "invalid"
+
+
+def test_periodic_monitor_preserves_baseline_and_alerts_on_transition(monkeypatch):
+    from sqlalchemy.orm import sessionmaker
+    from app.services import done_obs as obs, alert
+    factory = sessionmaker(bind=_engine())
+    alerts = []
+    monkeypatch.setattr(alert, "notify", lambda *args, **kw: alerts.append(args))
+    monkeypatch.setattr(obs, "_job_source", lambda *_: SimpleNamespace(bucket="landing"))
+    monkeypatch.setattr(obs, "previous_partition_hour_key", lambda: "2026122609")
+    monkeypatch.setattr(obs, "now_utc_naive", lambda: datetime(2026, 12, 27))
+    monkeypatch.setattr(obs, "list_keys", lambda *_: [])
+    state = {"etag": "first"}
+    def read_marker(source, key):
+        if "2026122608" in key and not state["etag"]:
+            return None, None
+        part = key.split("/")[-2]
+        return dict(partition_key=part, producer="starhub-jdbc", timezone=obs.partition_tz_name(),
+                    revision=1, **obs.inventory([], "", ".parquet")), state["etag"] if part.endswith("08") else "new"
+    monkeypatch.setattr(obs, "get_json", read_marker)
+    with factory() as db:
+        job = _job(ingest_type="jdbc", landing_json={"path": "jdbc/"})
+        db.add(job)
+        obs.observe_key(db, job=job, job_id=job.job_id, kind="data", ingest_type="jdbc", instance=None,
+                        schema="sales", table="", prefix="jdbc/", partition_key="2026122608")
+        db.commit()
+    for etag in (None, "replacement"):
+        with factory() as db:
+            db.query(HubDoneObservation).update({"observed_at": _now()})
+            db.commit()
+        state["etag"] = etag
+        obs.monitor_landing(factory)
+    with factory() as db:
+        rows = {r.partition_key: r for r in db.query(HubDoneObservation)}
+        assert rows["2026122609"].status == "empty_valid"
+        assert rows["2026122608"].status == "invalid" and rows["2026122608"].etag == "first"
+        assert len(alerts) == 1

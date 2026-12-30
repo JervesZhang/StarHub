@@ -17,7 +17,7 @@ from app.serialize import (
 from app.services.load_records import (
     query_ingest_volume,
     query_starhub_load_records,
-    summarize_load_records,
+    summarize_load_records, daily_load_summary,
 )
 from app.services.cache import cache, copy_connector
 from app.services import dwd_tables
@@ -764,6 +764,7 @@ def get_ingest_volume(
 
 @router.get("/load-summary")
 def get_load_summary(
+    biz_date: str | None = Query(None, pattern=r"^\d{8}$"),
     biz_hour_key: str | None = Query(None, pattern=r"^\d{10}$"),
     instance: str | None = Query(None),
     schema: str | None = Query(None),
@@ -775,9 +776,12 @@ def get_load_summary(
     """
     try:
         hour = require_hour_key(biz_hour_key) if biz_hour_key else previous_partition_hour_key()
-        return summarize_load_records(
-            db, biz_hour_key=hour, instance=instance, schema=schema
-        )
+        from datetime import timedelta
+        from app.tz import now_partition
+        day = biz_date or (now_partition() - timedelta(days=1)).strftime("%Y%m%d")
+        summary = summarize_load_records(db, biz_hour_key=hour, instance=instance, schema=schema)
+        summary["daily"] = daily_load_summary(db, day, instance=instance, schema=schema)
+        return summary
     except Exception as exc:
         raise http_from_exc(exc) from exc
 

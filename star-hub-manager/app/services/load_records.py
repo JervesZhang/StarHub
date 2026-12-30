@@ -212,6 +212,7 @@ def summarize_load_records(
     db: Session,
     *,
     biz_hour_key: str,
+    daily: bool = False,
     instance: str | None = None,
     schema: str | None = None,
 ) -> dict:
@@ -235,15 +236,12 @@ def summarize_load_records(
     enabled_keys = {
         (t.instance_name, t.schema_name, t.table_name) for t in enabled_tables
     }
-    enabled_n = len(enabled_tables)
+    enabled_n = 0 if daily else len(enabled_tables)
 
-    # Count daily obligations only at the close of their last responsible hour.
-    hour_match = CdcLoadRecord.biz_hour_key == biz_hour_key
-    daily = CdcLoadRecord.layer.in_(("dwd_di", "dwd_df"))
-    match = hour_match & ~daily
-    if biz_hour_key.endswith("23"):
-        match |= daily & (CdcLoadRecord.biz_hour_key == biz_hour_key[:8])
-    rec_q = select(CdcLoadRecord).where(match)
+    daily_layer = CdcLoadRecord.layer.in_(("dwd_di", "dwd_df"))
+    partition = biz_hour_key[:8] if daily else biz_hour_key
+    rec_q = select(CdcLoadRecord).where(CdcLoadRecord.biz_hour_key == partition,
+                                       daily_layer if daily else ~daily_layer)
     if instance:
         rec_q = rec_q.where(CdcLoadRecord.src_instance == instance)
     if schema:
@@ -272,7 +270,7 @@ def summarize_load_records(
         (r.src_instance, r.src_schema, r.src_table, r.table_mode)
         for r in db.scalars(dwd_q).all()
         if (r.src_instance, r.src_schema, r.src_table) in enabled_keys
-        and (r.table_mode not in ("di", "df") or biz_hour_key.endswith("23"))
+        and ((r.table_mode in ("di", "df")) == daily)
         and partition_hour_key(r.created_at) <= biz_hour_key
         and (not r.first_hour_key or r.first_hour_key <= biz_hour_key)
     }
@@ -339,6 +337,10 @@ def summarize_load_records(
         item["warehouse_total"] = item["dwd_total"]
         item["warehouse_enabled"] = item["dwd_enabled"]
 
+    if daily:
+        return {"biz_date": partition, "warehouse": dwd,
+                "by_schema": [by_schema[k] for k in sorted(by_schema) if by_schema[k]["warehouse_enabled"]]}
+
     return {
         "biz_hour_key": biz_hour_key,
         "partition_timezone": partition_tz_name(),
@@ -346,6 +348,14 @@ def summarize_load_records(
         "layers": {"ods": ods, "dwd": dwd, "binlog": ods, "warehouse": dwd},
         "by_schema": [by_schema[k] for k in sorted(by_schema)],
     }
+
+
+def daily_load_summary(db, biz_date, *, instance=None, schema=None):
+    # The end of the natural day bounds eligibility only. Records use the actual day key.
+    if len(biz_date) != 8 or datetime.strptime(biz_date, "%Y%m%d").strftime("%Y%m%d") != biz_date:
+        raise ValueError("invalid CDC business date")
+    return summarize_load_records(db, biz_hour_key=biz_date + "23", daily=True,
+                                  instance=instance, schema=schema)
 
 
 def ingest_volume_grain(hour_count: int) -> str:

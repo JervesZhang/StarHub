@@ -810,6 +810,7 @@ export interface LoadSummarySchema {
 }
 
 export interface LoadSummary {
+  daily?: { biz_date: string; warehouse: LoadLayerBucket; by_schema: LoadSummarySchema[] }
   biz_hour_key: string
   partition_timezone: string
   enabled_tables: number

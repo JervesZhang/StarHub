@@ -91,6 +91,7 @@ def test_unverifiable_history_has_clear_exception_and_zero_writes(damage):
 def test_fresh_execution_probe_failure_preserves_infrastructure_error(probe):
     config = configs()[-2]
     spec, storage, jobs, kms = clients(config)
+    before = dict(storage.client.objects)
     original = storage.client.get_object
 
     def unavailable(**kwargs):
@@ -101,7 +102,7 @@ def test_fresh_execution_probe_failure_preserves_infrastructure_error(probe):
     storage.client.get_object = unavailable
     with pytest.raises(StorageError, match="ServiceUnavailable"):
         execute(config, context(), spec, storage=storage, jobs=jobs, kms=kms)
-    assert not storage.client.objects and not jobs.calls
+    assert storage.client.objects == before and not jobs.calls
 
 
 def test_plugin_is_verified_and_versioned_in_publish_plan(tmp_path):

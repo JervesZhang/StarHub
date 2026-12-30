@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import logging
 import hashlib
+import re
 import json
 
 from app.exceptions import ConflictError, S3Error
@@ -60,6 +61,8 @@ def _validate_done(payload: dict[str, Any], partition_key: str) -> tuple[str, st
     if (not isinstance(payload, dict) or payload.get("partition_key", payload.get("hour")) != partition_key
             or payload.get("timezone") != partition_tz_name() or not payload.get("producer")):
         return "invalid", "done identity mismatch"
+    if not re.fullmatch("[a-f0-9]{64}", str(payload.get("inventory_sha256", ""))):
+        return "invalid", "missing or invalid inventory_sha256"
     for field in ("revision", "file_count", "total_bytes"):
         if type(payload.get(field)) is not int or not 0 <= payload[field] < 2**63:
             return "invalid", f"invalid {field}"
@@ -76,7 +79,7 @@ def inventory(objects, directory, suffix):
         if obj["Key"] == directory + "done.json":
             continue
         name = obj["Key"].removeprefix(directory)
-        if "/" in name or not name.endswith(suffix) or obj["Size"] <= 0:
+        if "/" in name or not name.endswith(suffix) or not 0 < obj["Size"] <= 128 * 1024 * 1024:
             raise ConflictError("unexpected Landing object")
         files.append([name, obj["Size"], obj["ETag"]])
     if len(files) > 1000:
@@ -120,7 +123,7 @@ def observe_key(
     prefix: str,
     hourly: bool = True,
 ) -> dict[str, Any]:
-    source = _job_source(db, job)
+    source = None
     key = done_key(prefix, partition_key, hourly=ingest_type == "cdc")
     now = now_utc_naive()
     payload = None
@@ -128,6 +131,7 @@ def observe_key(
     status = "waiting"
     message = ""
     try:
+        source = _job_source(db, job)
         payload, etag = get_json(source, key)
     except Exception as exc:
         status = "invalid"
@@ -138,7 +142,11 @@ def observe_key(
         message = "done.json not found"
     elif payload is not None:
         status, message = _validate_done(payload, partition_key)
-        if status != "invalid" and "inventory_sha256" in payload:
+        if status != "invalid" and ingest_type in {"jdbc", "cdc"}:
+            expected = "starhub-jdbc" if ingest_type == "jdbc" else "star-hub-manager"
+            if payload["producer"] != expected:
+                status, message = "invalid", "unexpected Landing producer"
+        if status != "invalid":
             directory = key.removesuffix("done.json")
             try:
                 actual = inventory(list_keys(source, directory), directory, ".json" if kind == "schema" else ".parquet")
@@ -156,12 +164,13 @@ def observe_key(
             HubDoneObservation.table_name == (table or ""),
         )
     )
+    before = row.status if row else None
     values = dict(
         ingest_type=ingest_type,
         instance_name=instance,
         schema_name=schema,
         status=status,
-        bucket=source.bucket,
+        bucket=source.bucket if source else (row.bucket if row else None),
         object_key=key,
         revision=int(payload.get("revision") or 1) if payload else None,
         file_count=int(payload["file_count"]) if payload and payload.get("file_count") is not None else None,
@@ -181,13 +190,20 @@ def observe_key(
         )
         db.add(row)
     else:
+        if row.etag and not etag:
+            values["etag"] = row.etag
+            if status != "invalid":
+                values.update(status="invalid", message="published done disappeared")
         if row.etag and etag and row.etag != etag:
             values["etag"] = row.etag
             values["status"] = "invalid"
             values["message"] = "etag changed after observation"
         for k, v in values.items():
             setattr(row, k, v)
+    row.message = (row.message or "")[:1024]
     db.flush()
+    if row.status in ("missing", "invalid") and before != row.status:
+        db.info.setdefault("landing_alerts", []).append((job_id, partition_key, key, row.status))
     return observation_out(row)
 
 
@@ -362,6 +378,64 @@ def refresh_done(db: Session, job_id: str | None = None) -> int:
         )
         n += 1
     return n
+
+
+def recheck_history(db: Session, limit: int) -> int:
+    """Rotate oldest observed partitions first. Never republish or change the baseline."""
+    jobs = {j.job_id: j for j in db.scalars(select(HubJob).where(not_deleted(HubJob))).all()}
+    rows = db.scalars(select(HubDoneObservation).where(
+        HubDoneObservation.observed_at < now_utc_naive() - timedelta(seconds=get_settings().done_scan_interval_sec),
+        HubDoneObservation.object_key.is_not(None),
+    ).order_by(HubDoneObservation.observed_at, HubDoneObservation.id).limit(limit)).all()
+    for row in rows:
+        job = jobs.get(row.job_id) if row.kind != "schema" else None
+        if row.kind != "schema" and not job:
+            row.observed_at = now_utc_naive()
+            continue
+        try:
+            source = _job_source(db, job)
+            if row.bucket and source.bucket != row.bucket:
+                raise ValueError("original Landing bucket differs from configured bucket")
+            directory = row.object_key.rsplit("/", 2)[0] + "/"
+            if done_key(directory, row.partition_key, hourly=row.ingest_type == "cdc") != row.object_key:
+                raise ValueError("unexpected historical Landing path")
+            observe_key(db, job=job, job_id=row.job_id, kind=row.kind, ingest_type=row.ingest_type,
+                        instance=row.instance_name, schema=row.schema_name, table=row.table_name,
+                        prefix=directory, partition_key=row.partition_key, hourly=len(row.partition_key) == 10)
+        except (ValueError, KeyError) as exc:
+            if row.status != "invalid":
+                db.info.setdefault("landing_alerts", []).append((row.job_id, row.partition_key, row.object_key, "invalid"))
+            row.status, row.message, row.observed_at = "invalid", str(exc)[:1024], now_utc_naive()
+    return len(rows)
+
+
+def monitor_landing(factory):
+    from sqlalchemy import text
+    from app.services.alert import notify
+    from app.services.cache import cache
+
+    settings = get_settings()
+    alerts = []
+    engine = factory.kw["bind"]
+    with engine.connect() as conn:
+        mysql = engine.dialect.name == "mysql"
+        lock = "starhub-done:" + hashlib.sha256(str(engine.url.database).encode()).hexdigest()[:40]
+        if mysql and conn.scalar(text("SELECT GET_LOCK(:key, 0)"), {"key": lock}) != 1:
+            return
+        try:
+            with factory(bind=conn) as db:
+                if mysql:
+                    conn.commit()
+                refresh_done(db)
+                recheck_history(db, settings.done_history_batch)
+                db.commit()
+                alerts = db.info.get("landing_alerts", [])
+        finally:
+            if mysql:
+                conn.execute(text("SELECT RELEASE_LOCK(:key)"), {"key": lock})
+    cache.invalidate_status()
+    for job_id, part, key, status in alerts:
+        notify("Landing 分区异常", f"{job_id} {part} {status}", extra={"key": key})
 
 
 def overlay_cdc_readiness(db: Session, items: list[dict[str, Any]]) -> list[dict[str, Any]]:

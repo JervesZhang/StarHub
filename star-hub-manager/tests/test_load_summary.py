@@ -109,7 +109,7 @@ class LoadSummaryResponsibilityTest(unittest.TestCase):
 if __name__ == "__main__":
     unittest.main()
 
-def test_daily_mode_counted_once_at_close():
+def test_daily_mode_excluded_even_at_last_hour():
     from sqlalchemy import create_engine
     from sqlalchemy.orm import Session
     from app.models import CdcDwdTable, CdcLoadRecord
@@ -126,4 +126,9 @@ def test_daily_mode_counted_once_at_close():
         before = summarize_load_records(db, biz_hour_key="2026092022")["layers"]["warehouse"]
         close = summarize_load_records(db, biz_hour_key="2026092023")["layers"]["warehouse"]
         assert before["enabled"] == before["ok"] == 0
-        assert close["enabled"] == close["ok"] == 1
+        assert close["enabled"] == close["ok"] == 0
+        from app.services.load_records import daily_load_summary
+        daily = daily_load_summary(db, "20260920")
+        assert daily["warehouse"]["enabled"] == daily["warehouse"]["ok"] == 1
+        assert daily["by_schema"][0]["warehouse_ok"] == 1
+        assert daily_load_summary(db, "20260921")["warehouse"]["ok"] == 0

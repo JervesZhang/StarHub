@@ -1399,7 +1399,10 @@ const tableCols = computed(() => {
           </div>
           <div class="stat-card">
             <div class="stat-v">{{ odsOverview }}</div>
-            <div class="stat-l">ODS 加载</div>
+            <div v-if="loadSummary?.daily" class="st-muted">
+              日表 {{ loadSummary.daily.biz_date }} · 成功 {{ loadSummary.daily.warehouse.ok }} / {{ loadSummary.daily.warehouse.enabled }}
+            </div>
+            <div class="stat-l">ODS 小时表加载</div>
           </div>
         </div>
         <p>存储 Bucket {{ jobMeta?.landing?.bucket || '—' }}</p>
