@@ -24,8 +24,6 @@ def _settings(*, enabled: bool = True, url: str = "https://open.feishu.cn/webhoo
         feishu_webhook_url=url,
         feishu_webhook_secret="",
         feishu_webhook_timeout_sec=5.0,
-        alert_webhook_url="",
-        alert_webhook_timeout_sec=5.0,
     )
 
 
@@ -116,12 +114,6 @@ class AlertTest(unittest.TestCase):
         row = self._rows()[0]
         self.assertEqual(alert.STATUS_FAILED, row.delivery_status)
         self.assertIn("non-JSON", row.delivery_error)
-
-    def test_legacy_webhook_config_remains_compatible(self):
-        settings = _settings(url="")
-        settings.alert_webhook_url = "https://open.feishu.cn/webhook/legacy"
-        settings.alert_webhook_timeout_sec = 7.0
-        self.assertEqual((settings.alert_webhook_url, 7.0), alert._webhook_config(settings))
 
     def test_invalid_timeout_falls_back_to_default(self):
         settings = _settings()

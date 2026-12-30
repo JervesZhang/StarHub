@@ -109,15 +109,13 @@ def _render_init_config(
         "db_user": inst.db_user,
         "db_password": inst.db_password,
         "db_server_id": str(init_server_id),
-        "table_name_1": tables[0],
-        "table_name_2": tables[1] if len(tables) > 1 else tables[0],
         "table_include_list": table_include_list(schema, tables),
         "kafka_hosts": kafka_hosts,
         "topic_partitions_num": str(parts),
         "topic_replication_factor": str(rf),
     }
     cfg = dict(render_role(db, ROLE_SOURCE_INIT, mapping))
-    # 存量模板若仍硬编码副本数，以增量 Source / 环境默认覆盖，保证 init history 可预建。
+    # 初始化与增量 Source 使用相同的 Topic 副本数。
     apply_topic_replication(cfg, rf)
     cfg["table.include.list"] = table_include_list(schema, tables)
     cfg["topic.prefix"] = topic_prefix(instance)

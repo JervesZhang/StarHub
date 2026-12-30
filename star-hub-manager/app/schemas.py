@@ -120,7 +120,7 @@ def _validate_skip_init_tables(value: list[str], selected: list[str]) -> list[st
 
 
 class CdcTableSelection(BaseModel):
-    """本次接入的增量表及免全量初始化的子集，旧请求默认全部初始化。"""
+    """本次接入的增量表及免全量初始化的子集，默认全部初始化。"""
 
     tables: list[str] = Field(min_length=1)
     skip_init_tables: list[str] = Field(default_factory=list)
@@ -145,7 +145,6 @@ class SchemaCreate(CdcTableSelection):
     topic_replication: int | None = Field(default=None, ge=1, le=16)
     workspace_name: str | None = None
     s3_source: str | None = None
-    create_lake: bool = True
 
     @field_validator("ods_tables")
     @classmethod
@@ -185,7 +184,6 @@ class SchemaEnable(CdcTableSelection):
     topic_replication: int | None = Field(default=None, ge=1, le=16)
     workspace_name: str | None = None
     s3_source: str | None = None
-    create_lake: bool = True
 
     @field_validator("ods_tables")
     @classmethod

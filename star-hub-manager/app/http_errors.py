@@ -24,7 +24,6 @@ from app.exceptions import (
     TokenExpiredError,
     TokenInvalidError,
 )
-from app.services.starrocks import StarRocksNotConfigured, StarRocksQueryError
 
 LOG = logging.getLogger("star-hub-manager.http")
 
@@ -70,7 +69,7 @@ def _connect_http_status(exc: ConnectError) -> int:
 
 
 def _upstream_status(exc: Exception) -> int:
-    """Kafka / 源 MySQL / StarRocks：超时 504，依赖未就绪 503，否则 502。"""
+    """Kafka / 源 MySQL：超时 504，依赖未就绪 503，否则 502。"""
     if _is_timeout(exc):
         return 504
     detail = exc_detail(exc).lower()
@@ -100,7 +99,7 @@ def http_from_exc(exc: Exception) -> HTTPException:
         code = 504 if _is_timeout(exc) else 502
         LOG.warning("erp upstream %s: %s", code, exc)
         return HTTPException(status_code=code, detail=exc_detail(exc))
-    if isinstance(exc, (StarRocksNotConfigured, DependencyNotConfigured)):
+    if isinstance(exc, DependencyNotConfigured):
         return HTTPException(status_code=503, detail=exc_detail(exc))
     if isinstance(exc, (AirflowError, S3Error, DatabricksError)):
         code = _upstream_status(exc)
@@ -108,7 +107,7 @@ def http_from_exc(exc: Exception) -> HTTPException:
         return HTTPException(status_code=code, detail=exc_detail(exc))
     if isinstance(exc, ConnectError):
         return HTTPException(status_code=_connect_http_status(exc), detail=exc_detail(exc))
-    if isinstance(exc, (StarRocksQueryError, SourceMysqlError, KafkaTopicError)):
+    if isinstance(exc, (SourceMysqlError, KafkaTopicError)):
         code = _upstream_status(exc)
         LOG.warning("upstream %s: %s", code, exc)
         return HTTPException(status_code=code, detail=exc_detail(exc))

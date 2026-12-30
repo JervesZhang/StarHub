@@ -29,4 +29,4 @@
 
 ## 后续环境验收
 
-真实 MySQL 迁移与并发验收、审核部署 manifest/固定 Job/权限和网络、MWAA 匹配插件安装、S3/MWAA 发布、真实 Databricks/UC/Delta/JDBC 数据链路与恢复/回滚演练仍待执行。本次源码提交和 PR 不触发手工代码发布工作流，不代表生产上线或真实业务数据写入已完成。
+真实 MySQL 初始化与并发验收、审核部署 manifest/固定 Job/权限和网络、MWAA 匹配插件安装、S3/MWAA 发布、真实 Databricks/UC/Delta/JDBC 数据链路与恢复/回滚演练仍待执行。本次源码提交和 PR 不触发手工代码发布工作流，不代表生产上线或真实业务数据写入已完成。

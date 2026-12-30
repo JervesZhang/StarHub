@@ -108,8 +108,6 @@ class Settings(BaseSettings):
     feishu_webhook_url: str = ""
     feishu_webhook_secret: str = ""
     feishu_webhook_timeout_sec: float = 5.0
-    alert_webhook_url: str = ""
-    alert_webhook_timeout_sec: float = 5.0
     # IANA：海外默认 Asia/Singapore。须与 Sink timezone、S3 hr= 一致。
     partition_timezone: str = "Asia/Singapore"
     catalog_cache_ttl_sec: int = 30
@@ -136,30 +134,6 @@ class Settings(BaseSettings):
     erp_session_revalidate_sec: float = 300.0
     erp_login_rate_limit: int = 30
     erp_login_rate_window_sec: float = 60.0
-
-    @property
-    def starrocks_host(self) -> str:
-        return ""
-
-    @property
-    def starrocks_port(self) -> int:
-        return 9030
-
-    @property
-    def starrocks_user(self) -> str:
-        return ""
-
-    @property
-    def starrocks_password(self) -> str:
-        return ""
-
-    @property
-    def starrocks_db(self) -> str:
-        return self.databricks_ods_schema
-
-    @property
-    def dwd_business_dbs(self) -> str:
-        return self.warehouse_schemas
 
     @model_validator(mode="after")
     def validate_starhub_defaults(self) -> "Settings":

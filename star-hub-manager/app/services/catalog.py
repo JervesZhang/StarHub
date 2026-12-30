@@ -76,7 +76,7 @@ from app.templating import (
     SOURCE_MODE_INSTANCE,
     effective_source_name,
     instance_source_name,
-    source_name,
+    schema_source_name,
     table_include_list,
     topic_prefix,
 )
@@ -226,7 +226,7 @@ def _normalize_source_config(
             f"{instance_name}.{schema_name}"
         )
     expected_name = (
-        source_name(instance_name, schema_name)
+        schema_source_name(instance_name, schema_name)
         if role == ROLE_SOURCE_SCHEMA
         else init_source_name(instance_name, schema_name)
     )
@@ -615,8 +615,6 @@ def _upsert_schema(
             "db_user": inst.db_user,
             "db_password": inst.db_password,
             "db_server_id": str(server_id),
-            "table_name_1": tables[0],
-            "table_name_2": tables[1] if len(tables) > 1 else tables[0],
             "table_include_list": table_include_list(target, tables),
             "kafka_hosts": kafka_hosts,
             "topic_partitions_num": str(body.topic_partitions),

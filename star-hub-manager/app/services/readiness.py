@@ -329,7 +329,7 @@ def _load_records_map(
     keys = [biz_hour_key] if isinstance(biz_hour_key, str) else list(biz_hour_key)
     if not keys:
         return {}
-    q = select(CdcLoadRecord).where(CdcLoadRecord.biz_hour_key.in_(keys))
+    q = select(CdcLoadRecord).where(CdcLoadRecord.layer == "ods", CdcLoadRecord.biz_hour_key.in_(keys))
     if instance:
         q = q.where(CdcLoadRecord.src_instance == instance)
     if schema:
@@ -353,7 +353,6 @@ def _compute_row(
     health_notes: str,
     offset_rows: list[CdcConsumerOffset],
     existing: CdcPartitionReadiness | None,
-    load_stg: CdcLoadRecord | None,
     load_ods: CdcLoadRecord | None,
     first_hour_key: str | None = None,
     gate: dict[str, Any] | None = None,
@@ -419,15 +418,9 @@ def _compute_row(
     ods_consumed = int(existing.ods_consumed) if existing else 0
     is_ready = int(existing.is_ready) if existing else 0
     ready_at = existing.ready_at if existing else None
-    last_stg = _ingest_ts(load_stg)
-    if last_stg is None and existing:
-        last_stg = existing.last_stg_ingest_ts
     last_ods = _ingest_ts(load_ods)
     if last_ods is None and existing:
         last_ods = existing.last_ods_ingest_ts
-    stg_rows = _row_count(load_stg)
-    if stg_rows is None and existing:
-        stg_rows = existing.stg_row_count
     ods_rows = _row_count(load_ods)
     if ods_rows is None and existing:
         ods_rows = existing.ods_row_count
@@ -495,9 +488,7 @@ def _compute_row(
         "quiet_window_sec": grace,
         "landing_ready": landing_ready,
         "landing_ready_at": landing_ready_at,
-        "last_stg_ingest_ts": last_stg,
         "last_ods_ingest_ts": last_ods,
-        "stg_row_count": stg_rows,
         "ods_row_count": ods_rows,
         "ods_consumed": ods_consumed,
         "is_ready": is_ready,
@@ -522,9 +513,7 @@ def _upsert_readiness(db: Session, values: list[dict[str, Any]]) -> None:
         "quiet_window_sec",
         "landing_ready",
         "landing_ready_at",
-        "last_stg_ingest_ts",
         "last_ods_ingest_ts",
-        "stg_row_count",
         "ods_row_count",
         "ods_consumed",
         "is_ready",
@@ -630,7 +619,6 @@ def evaluate_table(
         health_notes=health_notes,
         offset_rows=list(offset_rows),
         existing=existing,
-        load_stg=recs.get((instance, schema, table, "stg", biz_hour_key)),
         load_ods=recs.get((instance, schema, table, "ods", biz_hour_key)),
         first_hour_key=target.first_hour_key,
         gate=gate,
@@ -755,7 +743,6 @@ def evaluate_hour(
                     health_notes=notes,
                     offset_rows=by_table.get(tk, []),
                     existing=existing_map.get((*tk, key)),
-                    load_stg=recs.get((*tk, "stg", key)),
                     load_ods=recs.get((*tk, "ods", key)),
                     first_hour_key=t.first_hour_key,
                     gate=gate_by_table_hour[gk],

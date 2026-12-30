@@ -1,6 +1,6 @@
 """源仓密码 / Connector secret 落库加密（Fernet）。
 
-密文前缀 enc:v1:，无前缀视为历史明文（读时透传，写时加密）。
+密文前缀 enc:v1:，写入时加密，读取时解密。
 密钥 CREDENTIAL_SECRET，未配则回退 AUTH_SECRET。
 """
 
@@ -9,19 +9,15 @@ from __future__ import annotations
 import base64
 import hashlib
 import json
-import logging
 from functools import lru_cache
 from typing import Any
 
 from cryptography.fernet import Fernet, InvalidToken
-from sqlalchemy import String, TypeDecorator, text
+from sqlalchemy import String, TypeDecorator
 from sqlalchemy.dialects.mysql import JSON as MySQLJSON
-from sqlalchemy.orm import Session
 
 from app.config import get_settings
 from app.redact import REDACTED_PLACEHOLDER, is_secret_key
-
-LOG = logging.getLogger("star-hub-manager.crypto")
 
 ENC_PREFIX = "enc:v1:"
 _PASSWORD_COL_LEN = 1024
@@ -128,39 +124,3 @@ class EncryptedConfigJSON(TypeDecorator):
         if not isinstance(value, dict):
             return value
         return decrypt_config(value)
-
-
-def migrate_plaintext_secrets(db: Session) -> int:
-    """把历史明文源仓密码 / connector secret 写成 enc:v1:。走 raw SQL，避开 TypeDecorator。
-
-    仅在加密结果与存量不同才 UPDATE，空串 / *** / 已加密值天然幂等。
-    """
-    n = 0
-    inst_rows = db.execute(text("SELECT name, db_password FROM cdc_instance")).all()
-    for name, pw in inst_rows:
-        enc = encrypt_secret(pw)
-        if enc == pw:
-            continue
-        db.execute(
-            text("UPDATE cdc_instance SET db_password = :p WHERE name = :n"),
-            {"p": enc, "n": name},
-        )
-        n += 1
-    conn_rows = db.execute(text("SELECT name, config_json FROM cdc_connector")).all()
-    for name, raw in conn_rows:
-        cfg = raw
-        if isinstance(cfg, str):
-            cfg = json.loads(cfg)
-        if not isinstance(cfg, dict):
-            continue
-        enc_cfg = encrypt_config(cfg)
-        if enc_cfg == cfg:
-            continue
-        db.execute(
-            text("UPDATE cdc_connector SET config_json = CAST(:c AS JSON) WHERE name = :n"),
-            {"c": json.dumps(enc_cfg, ensure_ascii=False), "n": name},
-        )
-        n += 1
-    if n:
-        LOG.info("migrated plaintext secrets rows=%s", n)
-    return n

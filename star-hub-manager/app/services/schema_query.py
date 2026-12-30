@@ -21,10 +21,9 @@ from app.soft_delete import not_deleted
 from app.validate import require_ident, require_mysql_name
 
 LOG = logging.getLogger("star-hub-manager.schema")
-# layer=stg：仅查存量仓内表；新链路不再建 / 演进 stg_*
-Layer = Literal["stg", "ods"]
-WarehouseLayer = Literal["stg", "ods", "dwd"]
-# 业务侧 DWD 物理表前缀。不用 ods_：会与落地 ODS、lute_edw 历史采集表撞名。
+Layer = Literal["ods"]
+WarehouseLayer = Literal["ods", "dwd"]
+# CDC 数仓表前缀，与 Binlog 表区分。
 DWD_TABLE_PREFIX = "ods_cdc"
 _IN_CHUNK = 100
 
@@ -713,15 +712,15 @@ def mysql_history_page(
 
 
 def warehouse_database_options() -> dict[str, Any]:
-    """DWD 目标库（business_db）下拉候选：以 DWD_BUSINESS_DBS 为准，顺序即下拉顺序（第一项为默认）；未配置则回退默认库。"""
+    """DWD 目标库（business_db）下拉候选：以 WAREHOUSE_SCHEMAS 为准，顺序即下拉顺序（第一项为默认）；未配置则回退默认库。"""
     settings = get_settings()
-    fallback_db = require_ident(settings.starrocks_db, "starrocks_db")
+    fallback_db = require_ident(settings.databricks_ods_schema, "databricks_ods_schema")
     names: list[str] = []
-    for raw in (settings.dwd_business_dbs or "").split(","):
+    for raw in (settings.warehouse_schemas or "").split(","):
         name = raw.strip()
         if not name:
             continue
-        name = require_ident(name, "dwd_business_dbs")
+        name = require_ident(name, "warehouse_schemas")
         if name not in names:
             names.append(name)
     if not names:
@@ -740,7 +739,7 @@ def _normalize_warehouse_layer(layer: str | None) -> WarehouseLayer | None:
     if layer is None or not str(layer).strip():
         return None
     value = str(layer).strip().lower()
-    if value not in ("stg", "ods", "dwd"):
+    if value not in ("ods", "dwd"):
         raise ValueError(f"illegal layer: {layer}")
     return value  # type: ignore[return-value]
 
@@ -984,28 +983,11 @@ def warehouse_latest(
             db, items, layer, instance, schema, include_columns=want_cols
         )
         return _overlay_unity_catalog(items, want_cols=want_cols)
-    if layer not in ("stg", "ods"):
+    if layer != "ods":
         raise ValueError(f"illegal layer: {layer}")
     require_ident(instance, "instance")
     require_ident(schema, "schema")
-    sr_db = require_ident(get_settings().starrocks_db, "starrocks_db")
-    if layer == "stg":
-        if not table:
-            return []
-        require_ident(table, "table")
-        return [
-            {
-                "layer": "stg",
-                "src_instance": instance,
-                "src_schema": schema,
-                "src_table": table,
-                "warehouse_db": sr_db,
-                "warehouse_table": warehouse_table_name("stg", instance, schema, table),
-                "exists": False,
-                "columns": [],
-                "struct_fields": [],
-            }
-        ]
+    binlog_db = require_ident(get_settings().databricks_binlog_schema, "databricks_binlog_schema")
     rows = _list_ods_tables(db, instance, schema, table=table)
     items: list[dict[str, Any]] = []
     for row in rows:
@@ -1016,7 +998,7 @@ def warehouse_latest(
                 "src_instance": instance,
                 "src_schema": schema,
                 "src_table": row.table_name,
-                "warehouse_db": sr_db,
+                "warehouse_db": binlog_db,
                 "warehouse_table": name,
                 "exists": False,
                 "enabled": bool(row.enabled),

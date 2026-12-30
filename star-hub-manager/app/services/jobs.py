@@ -579,7 +579,6 @@ def _persist_job(
     row.last_synced_at = None
     row.source_ref = source_ref
     row.s3_source = s3_name
-    row.create_lake = 1
     row.schema_name = schema_name
     row.table_name = table_name
     row.landing_json = landing
@@ -588,7 +587,6 @@ def _persist_job(
     row.extract_json = extract
     row.producer_json = producer
     row.payload_json = payload
-    row.classify_deferred = 0
     row.updated_by = operator
     row.updated_at = now
     row.deleted_at = None
@@ -818,7 +816,6 @@ def publish_job(db: Session, job_id: str) -> dict[str, Any]:
             source_connector_mode=payload.get("source_connector_mode") or "schema",
             ods_tables=payload.get("ods_tables") or payload.get("dwd_tables") or [],
             s3_source=job.s3_source,
-            create_lake=True,
         )
         catalog.create_schema(db, job.source_ref, body)
         tables = body.tables
@@ -936,7 +933,6 @@ def enable_job(db: Session, job_id: str, body: dict[str, Any]) -> dict[str, Any]
             source_connector_mode=body.get("source_connector_mode") or "schema",
             ods_tables=body.get("ods_targets") or body.get("ods_tables") or [],
             s3_source=job.s3_source,
-            create_lake=True,
         )
         payload = dict(job.payload_json or {})
         payload.update(enable_body.model_dump())

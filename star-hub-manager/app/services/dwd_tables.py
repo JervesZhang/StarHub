@@ -261,7 +261,6 @@ def create_dwd_table(db: Session, instance: str, schema: str, body) -> CdcDwdTab
         existing.enabled = 1 if body.enabled else 0
         revive(existing, now)
         if existing.enabled:
-            # 重新启用即重新提交；旧生产态不能阻止应用当前调度/重试配置。
             ods = cdc_warehouse_ods(schema, src_table, instance, mode)
             register_dags(
                 db,
@@ -330,14 +329,12 @@ def update_dwd_table(
     if body.enabled is not None:
         was_enabled = bool(row.enabled)
         if was_enabled and not body.enabled:
-            from app.services.dag_registry import pause_dag
             _detach_dag(db, instance, schema, table, mode)
         row.enabled = 1 if body.enabled else 0
         if body.enabled and not was_enabled:
             row.first_hour_key = _later_first_hour_key(
                 row.first_hour_key, _src_table_first_hour_key(db, instance, schema, table)
             )
-            # 即使停用时配置不齐、未能下线，也不能因旧已发布状态跳过。
             ods = cdc_warehouse_ods(schema, table, instance, mode)
             register_dags(
                 db,

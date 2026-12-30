@@ -42,8 +42,7 @@ export interface RolePermissions {
 export type ConnectorRole = 'source' | 'source_instance' | 'sink' | 'schema_sink' | 'source_init'
 export type SourceConnectorMode = 'schema' | 'instance'
 export type DwdTableMode = 'cur' | 'chain' | 'hi' | 'di' | 'hf' | 'df'
-/** stg 仅存量仓内表；新链路默认 ods */
-export type WarehouseLayer = 'stg' | 'ods' | 'dwd'
+export type WarehouseLayer = 'ods' | 'dwd'
 
 export interface LoginResult {
   token: string
@@ -113,7 +112,6 @@ export interface HealthResult {
   timezone: string
   region?: string
   env?: string
-  starrocks_db?: string
   airflow?: unknown
   s3?: unknown
   databricks?: unknown
@@ -594,8 +592,6 @@ export interface ReadinessItem {
   consumer_progressed: boolean
   group_stable: boolean
   watermark_passed: boolean
-  last_oss_modified_ts: string | null
-  oss_object_count: number | null
   quiet_window_passed: boolean
   quiet_window_sec: number | null
   landing_ready: boolean
@@ -609,9 +605,7 @@ export interface ReadinessItem {
   done_key?: string | null
   done_etag?: string | null
   done_message?: string | null
-  last_stg_ingest_ts: string | null
   last_ods_ingest_ts: string | null
-  stg_row_count: number | null
   ods_row_count: number | null
   ods_consumed: boolean
   is_ready: boolean
@@ -790,10 +784,6 @@ export interface LoadSummarySchema {
   instance: string
   schema: string
   enabled_tables: number
-  stg_ok: number
-  stg_failed?: number
-  stg_skipped?: number
-  stg_total?: number
   ods_ok: number
   ods_failed?: number
   ods_skipped?: number
@@ -1114,7 +1104,6 @@ export interface WarehouseHistoryItem {
   table_comment: string | null
   columns: MysqlColumn[]
   evolve_note: unknown
-  applied_to_stg: boolean
   applied_to_ods: boolean
   table_mode?: string
   applied_to_dwd?: boolean

@@ -161,14 +161,9 @@ def _safe_timeout(value: Any) -> float:
 
 
 def _webhook_config(settings) -> tuple[str, float]:
-    """优先使用飞书配置；兼容旧 ALERT_WEBHOOK_*，便于无停机迁移。"""
-    feishu_url = str(getattr(settings, "feishu_webhook_url", "") or "").strip()
-    if feishu_url:
-        timeout = _safe_timeout(getattr(settings, "feishu_webhook_timeout_sec", _DEFAULT_TIMEOUT_SEC))
-        return feishu_url, timeout
-    legacy_url = str(getattr(settings, "alert_webhook_url", "") or "").strip()
-    timeout = _safe_timeout(getattr(settings, "alert_webhook_timeout_sec", _DEFAULT_TIMEOUT_SEC))
-    return legacy_url, timeout
+    url = str(getattr(settings, "feishu_webhook_url", "") or "").strip()
+    timeout = _safe_timeout(getattr(settings, "feishu_webhook_timeout_sec", _DEFAULT_TIMEOUT_SEC))
+    return url, timeout
 
 
 def _feishu_signature(secret: str, timestamp: int) -> str:

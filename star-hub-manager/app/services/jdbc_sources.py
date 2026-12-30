@@ -38,7 +38,7 @@ def _execute(cursor, sql, parameters=()):
 
 def source_out(row: HubJdbcSource, job_count: int = 0) -> dict[str, Any]:
     return {
-        "region": row.region or row.name,
+        "region": row.region,
         "engine": row.engine or ENGINE,
         "host": row.host or "",
         "port": int(row.port or 9030),
@@ -61,12 +61,6 @@ def get_source(db: Session, region: str) -> HubJdbcSource:
         )
     )
     if not is_alive(row):
-        row = db.scalar(
-            select(HubJdbcSource).where(
-                HubJdbcSource.name == region, not_deleted(HubJdbcSource)
-            )
-        )
-    if not is_alive(row):
         raise KeyError(f"jdbc source not found: {region}")
     return row
 
@@ -82,11 +76,11 @@ def list_sources(db: Session) -> list[dict[str, Any]]:
     rows = db.scalars(
         select(HubJdbcSource).where(not_deleted(HubJdbcSource)).order_by(HubJdbcSource.region)
     ).all()
-    return [source_out(r, int(counts.get(r.region or r.name, 0))) for r in rows]
+    return [source_out(r, int(counts.get(r.region, 0))) for r in rows]
 
 
 def create_source_row(db: Session, body: dict[str, Any]) -> dict[str, Any]:
-    region = require_ident(body.get("region") or body.get("name"), "region")
+    region = require_ident(body.get("region"), "region")
     existing = db.scalar(select(HubJdbcSource).where(HubJdbcSource.region == region))
     if is_alive(existing):
         raise ConflictError(f"jdbc source already exists: {region}")
@@ -98,13 +92,11 @@ def create_source_row(db: Session, body: dict[str, Any]) -> dict[str, Any]:
         raise ValueError("host, database, user and password required")
     port = int(body.get("port") or 9030)
     now = now_utc_naive()
-    row = existing or HubJdbcSource(name=region, region=region, created_at=now)
-    row.name = region
+    row = existing or HubJdbcSource(region=region, created_at=now)
     row.region = region
     row.engine = ENGINE
     row.host = host
     row.port = port
-    row.instance_name = region
     row.database_name = database
     row.db_user = user
     row.db_password = password
@@ -143,7 +135,7 @@ def delete_source_row(db: Session, region: str) -> None:
     refs = db.scalars(
         select(HubJob).where(
             HubJob.ingest_type == "jdbc",
-            HubJob.source_ref == (row.region or row.name),
+            HubJob.source_ref == row.region,
             HubJob.enabled == 1,
             not_deleted(HubJob),
         )

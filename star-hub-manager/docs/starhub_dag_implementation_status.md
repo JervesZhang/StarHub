@@ -2,11 +2,11 @@
 
 原会话及后续中断会话的研发代码已统一维护在 `D:/program/personal/StarHub`。第三轮 review 的两项问题（1 个 P1、1 个 P2）已修复并通过本地验证，见 [最新整改交付](starhub_dag_round3_fixes.md)。第二轮 5 项实现及其通过记录见 [整改交付](starhub_dag_round2_fixes.md)。范围和会话来源见 [交付清单](starhub_dag_delivery_checklist.md)。代码尚未提交或部署，真实环境验收尚未执行。
 
-前轮六项整改及其测试记录见 [整改结果](starhub_dag_review_fixes.md)。第二轮已补齐完成阶段 CAS 与旧重试保护、月调度 1–27/倒数第 N 天及旧配置迁移、发布前 cron 校验与暂停门禁、明确历史异常和统一 cron 观测规则；原 [review](starhub_dag_delivery_review_round2.md) 保留为历史发现记录。
+前轮六项整改及其测试记录见 [整改结果](starhub_dag_review_fixes.md)。第二轮已补齐完成阶段 CAS 与旧重试保护、月调度 1–27/倒数第 N 天校验、发布前 cron 校验与暂停门禁、明确历史异常和统一 cron 观测规则；原 [review](starhub_dag_delivery_review_round2.md) 保留为历史发现记录。
 
 ## 已有实现
 
-- 模型一次拆分：hub_job_dag 为关系权威；共享 DAG 只有无启用引用时暂停。完整新库 DDL、存量升级与关联回填脚本已交付。
+- 模型一次拆分：hub_job_dag 为关系权威；共享 DAG 只有无启用引用时暂停。表结构和种子数据由 [mysql_schema.sql](../sql/mysql_schema.sql) 统一初始化。
 - Manager 异步发布：HTTP 202 受理、持久化任务、行锁领取、退避重试、独立心跳、租约和所有权核验、MySQL advisory lock 串行共享发布。版本先持久化预留，S3 不可变历史与 current ETag 条件写，精确 Airflow publish-version/active/cron/pause 确认。CDC 表变更、湖仓目标、调度与失败重跑进入同一发布链；定期观测漂移。
 - 统一审计：API、审批与后台身份/trace/request 继承和独立事务；Airflow、Databricks、S3/STS、Kafka Connect、JDBC 实际请求元数据、身份、外部编号、SDK 重试、SQL 摘要和脱敏错误。发布任务持久化 audit context，重启后可关联原入口。审计写失败记录日志，不替换业务响应。
 - 前端：正确消费 ReleaseAccepted，区分期望、发布与实际状态；发布提示不再表示已经生效。任务详情查询与活动任务轮询、发布历史、实际配置版本、失败原因和关联审计；统一审计提供 API/组件查询，保留业务审计及审批受理处理。
@@ -36,7 +36,7 @@
 
 这些是上线和真实依赖验收，不是尚未编写的研发模块：
 
-1. 备份、审查并执行存量 MySQL DDL 和关联回填，或用新库 DDL；在真实 MySQL 验证并发、独立心跳与审计连接容量。
+1. 使用初始化脚本创建空库；在真实 MySQL 验证并发、独立心跳与审计连接容量。
 2. 提供审核后的部署 manifest、固定 Databricks Jobs/Git/Secrets/Compute/JDBC driver、AWS/UC/MySQL 权限及网络；实际 MWAA/Databricks BOM 按供应商确认。
 3. 在测试环境执行代码发布，启用倒数月调度前安装匹配的 `starhub/dags/_code/<namespace>/plugins.zip`；再执行 Manager 业务配置发布，验证真实同步、解析版本与暂停确认，以及五类真实数据提交/签名/重试/共享停用/恢复/代码回滚。回滚时核对插件匹配。
 4. 实际运行 GitHub 门禁和保留证据后，再按环境流程上线。

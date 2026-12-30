@@ -124,7 +124,7 @@ class CdcTable(AutoIncrementIdMixin, SoftDeleteMixin, SchemaEvolvedStateMixin, B
     schema_name: Mapped[str] = mapped_column(String(128))
     table_name: Mapped[str] = mapped_column(String(128))
     enabled: Mapped[int] = mapped_column(TINYINT, default=1)
-    # 接入起始 biz_hour_key（yyyyMMddHH，分区时区）；NULL=无边界（历史存量表按全程负责）。
+    # 接入起始 biz_hour_key（yyyyMMddHH，分区时区）；NULL 表示无时间边界。
     first_hour_key: Mapped[str | None] = mapped_column(String(10), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime)
     updated_at: Mapped[datetime] = mapped_column(DateTime)
@@ -379,15 +379,11 @@ class CdcPartitionReadiness(AutoIncrementIdMixin, Base):
     consumer_progressed: Mapped[int] = mapped_column(TINYINT, default=0)
     group_stable: Mapped[int] = mapped_column(TINYINT, default=0)
     watermark_passed: Mapped[int] = mapped_column(TINYINT, default=0)
-    last_oss_modified_ts: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
-    oss_object_count: Mapped[int | None] = mapped_column(Integer, nullable=True)
     quiet_window_passed: Mapped[int] = mapped_column(TINYINT, default=0)
     quiet_window_sec: Mapped[int] = mapped_column(Integer, default=300)
     landing_ready: Mapped[int] = mapped_column(TINYINT, default=0)
     landing_ready_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
-    last_stg_ingest_ts: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     last_ods_ingest_ts: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
-    stg_row_count: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
     ods_row_count: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
     ods_consumed: Mapped[int] = mapped_column(TINYINT, default=0)
     is_ready: Mapped[int] = mapped_column(TINYINT, default=0)
@@ -529,7 +525,7 @@ class CdcSchemaOnboardTask(Base):
     )
     kind: Mapped[str] = mapped_column(String(32), comment="create_schema|add_tables|trigger_snapshot")
     status: Mapped[str] = mapped_column(String(16), comment="pending|running|succeeded|failed|cancelled")
-    tables_json: Mapped[Any] = mapped_column(JSON, comment="本次表：{tables:[]}")
+    tables_json: Mapped[Any] = mapped_column(JSON, comment="接入表 tables 及可选的初始化子集 init_tables")
     virtual_task: Mapped[int] = mapped_column(TINYINT, default=0, comment="1=新建库虚拟任务，不改 include.list")
     operator: Mapped[str] = mapped_column(String(64), default="")
     error_message: Mapped[str | None] = mapped_column(String(1024), nullable=True)
@@ -633,16 +629,13 @@ class HubJdbcSource(AutoIncrementIdMixin, SoftDeleteMixin, Base):
 
     __tablename__ = "hub_jdbc_source"
     __table_args__ = (
-        UniqueConstraint("name", name="uk_hub_jdbc_source_name"),
         UniqueConstraint("region", name="uk_hub_jdbc_source_region"),
     )
 
-    name: Mapped[str] = mapped_column(String(64))
     region: Mapped[str] = mapped_column(String(64), default="")
     engine: Mapped[str] = mapped_column(String(16), default="starrocks")
     host: Mapped[str] = mapped_column(String(256), default="")
     port: Mapped[int] = mapped_column(Integer, default=9030)
-    instance_name: Mapped[str] = mapped_column(String(64), default="")
     database_name: Mapped[str] = mapped_column(String(128))
     db_user: Mapped[str] = mapped_column(String(128))
     db_password: Mapped[str] = mapped_column(EncryptedString(1024))
@@ -692,7 +685,6 @@ class HubJob(AutoIncrementIdMixin, SoftDeleteMixin, Base):
     last_synced_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     source_ref: Mapped[str] = mapped_column(String(128), default="")
     s3_source: Mapped[str] = mapped_column(String(64), default="")
-    create_lake: Mapped[int] = mapped_column(TINYINT, default=1)
     schema_name: Mapped[str | None] = mapped_column(String(128), nullable=True)
     table_name: Mapped[str | None] = mapped_column(String(128), nullable=True)
     landing_json: Mapped[dict | None] = mapped_column(JSON, nullable=True)
@@ -701,7 +693,6 @@ class HubJob(AutoIncrementIdMixin, SoftDeleteMixin, Base):
     extract_json: Mapped[dict | None] = mapped_column(JSON, nullable=True)
     producer_json: Mapped[dict | None] = mapped_column(JSON, nullable=True)
     payload_json: Mapped[dict | None] = mapped_column(JSON, nullable=True)
-    classify_deferred: Mapped[int] = mapped_column(TINYINT, default=0)
     created_by: Mapped[str] = mapped_column(String(64), default="")
     updated_by: Mapped[str] = mapped_column(String(64), default="")
     created_at: Mapped[datetime] = mapped_column(DateTime)
@@ -733,7 +724,7 @@ class HubJobSchemaHistory(AutoIncrementIdMixin, Base):
 
 
 class HubDag(AutoIncrementIdMixin, Base):
-    """Airflow DAG 实体。保留旧字段兼容现有登记逻辑。"""
+    """Airflow DAG 实体。任务关联由 HubJobDag 维护。"""
 
     __tablename__ = "hub_dag"
     __table_args__ = (

@@ -17,8 +17,8 @@ from app.logging_setup import build_log_config
 
 
 def main() -> None:
-    host = os.environ.get("STARHUB_MANAGER_HOST") or os.environ.get("CDC_MANAGER_HOST", "0.0.0.0")
-    raw_port = os.environ.get("STARHUB_MANAGER_PORT") or os.environ.get("CDC_MANAGER_PORT", "8080")
+    host = os.environ.get("STARHUB_MANAGER_HOST", "0.0.0.0")
+    raw_port = os.environ.get("STARHUB_MANAGER_PORT", "8080")
     try:
         port = int(raw_port)
     except ValueError:

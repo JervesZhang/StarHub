@@ -75,7 +75,7 @@ def warehouse_history(db, layer, instance, schema, table=None, *, evolved_only=T
     from app.services.schema_query import warehouse_table_name, dwd_warehouse_table_name
     from app.config import get_settings
     from app.serialize import dt_iso
-    if layer not in {"stg", "ods", "dwd"}:
+    if layer not in {"ods", "dwd"}:
         raise ValueError("illegal warehouse layer")
     configs = list(db.scalars(select(CdcDwdTable).where(CdcDwdTable.src_instance == instance,
         CdcDwdTable.src_schema == schema, not_deleted(CdcDwdTable)))) if layer == "dwd" else []
@@ -86,8 +86,8 @@ def warehouse_history(db, layer, instance, schema, table=None, *, evolved_only=T
     for row in rows:
         version = applied_version(row["schema_evolve_note"])
         base = dict(row, layer=layer, src_instance=instance, src_schema=schema, src_table=row["table_name"],
-                    applied_version=version, applied_to_stg=False, applied_to_ods=version is not None,
-                    evolve_note=row["schema_evolve_note"], warehouse_db=get_settings().starrocks_db)
+                    applied_version=version, applied_to_ods=version is not None,
+                    evolve_note=row["schema_evolve_note"], warehouse_db=get_settings().databricks_binlog_schema)
         if layer != "dwd":
             base["warehouse_table"] = warehouse_table_name(layer, instance, schema, row["table_name"])
             items.append(base)
@@ -105,7 +105,7 @@ def warehouse_history(db, layer, instance, schema, table=None, *, evolved_only=T
 
 def attach_success(db, items, layer, instance, schema, *, include_columns=False):
     if layer not in ("ods", "dwd"):
-        return items  # Raw STG is not a successfully evolved binlog target.
+        raise ValueError("illegal warehouse layer")
     model = CdcDwdTable if layer == "dwd" else CdcTable
     table_key = model.src_table if layer == "dwd" else model.table_name
     fields = [table_key, model.evolved_version, model.evolved_table_comment, model.evolved_primary_keys]

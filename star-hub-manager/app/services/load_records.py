@@ -26,7 +26,7 @@ _INGEST_TYPES = frozenset({"cdc", "jdbc", "api"})
 
 
 def _map_cdc_layer(layer: str) -> str | None:
-    """CDC 加载层映射：ods→binlog，dwd_*→ods；stg 不进入只读账本。"""
+    """CDC 加载层映射：ods→binlog，dwd_*→ods。"""
     value = (layer or "").strip().lower()
     if value == "ods":
         return "binlog"
@@ -193,7 +193,6 @@ def summarize_load_records(
 
     源表责任口径与 ODS 任务、落地闸门一致：first_hour_key 为空或 <= biz_hour_key。
     DWD 配置还必须在目标小时结束前已创建；当前小时新增配置不计入上一小时分母。
-    layers.stg / stg_ok 仍返回，仅给存量加载记录。
     接入更晚的表（含当前小时新接入）不计入分母。
     """
     require_hour_key(biz_hour_key)
@@ -229,9 +228,7 @@ def summarize_load_records(
         skipped = sum(1 for r in rows if r.status == "skipped")
         return {"ok": ok, "failed": failed, "skipped": skipped, "total": len(rows)}
 
-    stg = _bucket([r for r in records if r.layer == "stg"])
     ods = _bucket([r for r in records if r.layer == "ods"])
-    stg["enabled"] = enabled_n
     ods["enabled"] = enabled_n
 
     dwd_q = select(CdcDwdTable).where(not_deleted(CdcDwdTable), CdcDwdTable.enabled == 1)
@@ -266,10 +263,6 @@ def summarize_load_records(
                 "instance": t.instance_name,
                 "schema": t.schema_name,
                 "enabled_tables": 0,
-                "stg_ok": 0,
-                "stg_failed": 0,
-                "stg_skipped": 0,
-                "stg_total": 0,
                 "ods_ok": 0,
                 "ods_failed": 0,
                 "ods_skipped": 0,
@@ -296,7 +289,7 @@ def summarize_load_records(
         if item is None:
             continue
         layer = str(r.layer or "")
-        if layer in ("stg", "ods"):
+        if layer == "ods":
             item[f"{layer}_{r.status}"] += 1
             item[f"{layer}_total"] += 1
         elif layer.startswith("dwd_") and _dwd_key(r) in dwd_enabled_keys:
@@ -317,7 +310,7 @@ def summarize_load_records(
         "biz_hour_key": biz_hour_key,
         "partition_timezone": partition_tz_name(),
         "enabled_tables": enabled_n,
-        "layers": {"stg": stg, "ods": ods, "dwd": dwd, "binlog": ods, "warehouse": dwd},
+        "layers": {"ods": ods, "dwd": dwd, "binlog": ods, "warehouse": dwd},
         "by_schema": [by_schema[k] for k in sorted(by_schema)],
     }
 

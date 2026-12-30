@@ -82,7 +82,7 @@ def task_tables(row: CdcSchemaOnboardTask) -> list[str]:
 
 
 def task_init_tables(row: CdcSchemaOnboardTask) -> list[str]:
-    """旧队列没有 init_tables 时全部初始化；显式空数组表示只接入增量。"""
+    """新建库和手动快照初始化全部入队表；加表任务按 init_tables 选择，空数组表示仅接入增量。"""
     payload = _coerce_json(row.tables_json)
     if isinstance(payload, dict) and "init_tables" in payload:
         return as_str_list(payload["init_tables"])

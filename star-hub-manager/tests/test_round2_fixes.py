@@ -105,27 +105,17 @@ def test_publish_then_sync_accepts_identical_cron_whitespace(factory, monkeypatc
         assert job.release_status == "active" and not dag.last_error_code
 
 
-@pytest.mark.parametrize("legacy_day", [28, 29, 30, 31])
-def test_legacy_monthly_config_can_be_read_to_publish_corrected_schedule(factory, monkeypatch, legacy_day):
+@pytest.mark.parametrize("invalid_day", [28, 29, 30, 31])
+def test_retained_config_rejects_out_of_range_month_day(factory, monkeypatch, invalid_day):
     with factory() as db:
         job, dag = seed(db, version=1)
         previous = render_dag_config(job, dag, publish_version=1, enabled=True)
-        previous["schedule"].update(frequency="monthly", run_at=f"{legacy_day} 01:00",
-                                    month_day_mode="day", cron=f"0 1 {legacy_day} * *")
+        previous["schedule"].update(frequency="monthly", run_at=f"{invalid_day} 01:00",
+                                    month_day_mode="day", cron=f"0 1 {invalid_day} * *")
         with pytest.raises(ValueError, match="1..27"):
             validate_config(previous)
         dag.config_current_key = "current/dag1.json"
-        job.schedule_json = dag.desired_schedule_json = {"frequency": "monthly", "run_at": "27 01:00"}
-        writes, pauses = mock_airflow(monkeypatch, db)
         monkeypatch.setattr(dag_publish_s3, "_source_row", lambda: object())
         monkeypatch.setattr(dag_publish_s3.s3_client, "get_json", lambda *args: (previous, "etag"))
-        assert dag_publish_s3.retained_config(dag) == previous
-        monkeypatch.setattr(dag_release.airflow_client, "get_dag", lambda *args, **kwargs:
-                            {"is_active": True, "is_paused": bool(writes),
-                             "timetable_summary": "0 1 27 * *" if writes else f"0 1 {legacy_day} * *",
-                             "tags": [f"starhub_publish_version:{dag.config_version}"]})
-        task, _ = queue.enqueue_task(db, task_type="update_schedule", job_id=job.job_id)
-        assert dag_release.process_task(db, task.id)["status"] == "succeeded"
-        assert writes[0]["schedule"]["cron"] == "0 1 27 * *"
-        assert validate_config(writes[0]) is writes[0]
-        assert pauses == [(dag.dag_id, True), (dag.dag_id, False)]
+        with pytest.raises(ValueError, match="1..27"):
+            dag_publish_s3.retained_config(dag)

@@ -183,21 +183,8 @@ class HybridSourceSchemaTest(unittest.TestCase):
 
         for role in ("source", "source_init"):
             self.assertIn("table_include_list", ROLE_PLACEHOLDERS[role])
-            # Existing database templates may still use the legacy placeholders.
-            self.assertIn("table_name_1", ROLE_PLACEHOLDERS[role])
-            self.assertIn("table_name_2", ROLE_PLACEHOLDERS[role])
-
-    def test_manual_migration_preserves_deployed_ids_and_fails_on_conflicts(self):
-        path = Path(__file__).parents[1] / "sql" / "mysql_alter_instance_source.sql"
-        raw = path.read_text(encoding="utf-8")
-        self.assertIn("JSON_EXTRACT(config_json", raw)
-        self.assertIn("deleted_at IS NULL", raw)
-        self.assertIn("SIGNAL SQLSTATE '45000'", raw)
-        self.assertIn("NOT EXISTS", raw)
-        self.assertLess(
-            raw.index("Deployed Connector config is the authoritative legacy identity"),
-            raw.index("Register schema incremental IDs"),
-        )
+            self.assertNotIn("table_name_1", ROLE_PLACEHOLDERS[role])
+            self.assertNotIn("table_name_2", ROLE_PLACEHOLDERS[role])
 
 
 class SharedSourceAggregationTest(unittest.TestCase):

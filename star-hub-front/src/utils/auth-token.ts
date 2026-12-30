@@ -1,7 +1,6 @@
 const COOKIE_MAX_AGE_SEC = 20 * 24 * 3600
-const LEGACY_TOKEN_KEY = 'cdc_token'
 
-export const USER_KEY = 'cdc_user'
+export const USER_KEY = 'starhub.user'
 
 export type AuthEnv = 'DEV' | 'PROD'
 
@@ -94,17 +93,7 @@ function expireCookie(name: string): void {
 }
 
 export function readAuthToken(): string | null {
-  const fromCookie = readCookie(authCookieName())
-  if (fromCookie) {
-    return fromCookie
-  }
-  const legacy = localStorage.getItem(LEGACY_TOKEN_KEY)
-  if (legacy) {
-    writeAuthToken(legacy)
-    localStorage.removeItem(LEGACY_TOKEN_KEY)
-    return legacy
-  }
-  return null
+  return readCookie(authCookieName())
 }
 
 export function writeAuthToken(token: string): void {
@@ -113,6 +102,5 @@ export function writeAuthToken(token: string): void {
 
 export function clearAuthToken(): void {
   expireCookie(authCookieName())
-  localStorage.removeItem(LEGACY_TOKEN_KEY)
   localStorage.removeItem(USER_KEY)
 }

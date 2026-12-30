@@ -100,6 +100,4 @@ def retained_config(dag: HubDag) -> dict[str, Any]:
     payload, _ = s3_client.get_json(_source_row(), current_config_key(dag.dag_id))
     if payload is None or payload.get("dag_id") != dag.dag_id:
         raise S3Error("retained current config is missing or has another DAG identity")
-    # Read a previously supported day 28..31 so a corrected schedule can pass
-    # preflight. All rendering and uploading still use the strict new contract.
-    return validate_config(payload, allow_legacy_month_days=True)
+    return validate_config(payload)

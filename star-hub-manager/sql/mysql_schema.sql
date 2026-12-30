@@ -208,15 +208,11 @@ CREATE TABLE IF NOT EXISTS cdc_partition_readiness (
     consumer_progressed     TINYINT      NOT NULL DEFAULT 0 COMMENT '消费位点是否推进：1=是，0=否',
     group_stable            TINYINT      NOT NULL DEFAULT 0 COMMENT '消费组是否稳定：1=稳定，0=不稳定',
     watermark_passed        TINYINT      NOT NULL DEFAULT 0 COMMENT '源端 binlog 是否追平：1=是，0=否',
-    last_oss_modified_ts    DATETIME     NULL COMMENT '停用：不再 List OSS',
-    oss_object_count        INT          NULL COMMENT '停用：不再 List OSS',
     quiet_window_passed     TINYINT      NOT NULL DEFAULT 0 COMMENT '小时结束后落地宽限是否已通过：1=是，0=否',
     quiet_window_sec        INT          NOT NULL DEFAULT 300 COMMENT '小时结束后落地宽限（秒）',
     landing_ready           TINYINT      NOT NULL DEFAULT 0 COMMENT '小时分区是否已落地就绪（锁存）：1=是，0=否',
     landing_ready_at        DATETIME     NULL COMMENT '首次落地就绪时间 UTC',
-    last_stg_ingest_ts      DATETIME     NULL COMMENT '存量字段；闸门不再依赖 STG 加载',
     last_ods_ingest_ts      DATETIME     NULL COMMENT '最近一次 ODS 加载时间 UTC',
-    stg_row_count           BIGINT       NULL COMMENT '来自 cdc_load_record.rows_hint',
     ods_row_count           BIGINT       NULL COMMENT '来自 cdc_load_record.rows_hint',
     ods_consumed            TINYINT      NOT NULL DEFAULT 0 COMMENT 'ODS 是否已消费落地分区（锁存）：1=是，0=否',
     is_ready                TINYINT      NOT NULL DEFAULT 0 COMMENT '小时分区是否最终就绪（锁存）：1=是，0=否',
@@ -384,7 +380,7 @@ CREATE TABLE IF NOT EXISTS cdc_load_record (
     src_instance    VARCHAR(64)  NOT NULL COMMENT '源实例名称',
     src_schema      VARCHAR(128) NOT NULL COMMENT '源数据库名称',
     src_table       VARCHAR(128) NOT NULL COMMENT '源表名称',
-    layer           VARCHAR(16)  NOT NULL COMMENT 'stg|ods|dwd_cur|dwd_chain|dwd_hi|dwd_di|dwd_hf|dwd_df',
+    layer           VARCHAR(16)  NOT NULL COMMENT 'ods|dwd_cur|dwd_chain|dwd_hi|dwd_di|dwd_hf|dwd_df',
     biz_hour_key    VARCHAR(10)  NOT NULL COMMENT 'PARTITION_TIMEZONE yyyyMMddHH',
     status          VARCHAR(16)  NOT NULL COMMENT 'ok|failed|skipped',
     clear_mode      VARCHAR(32)  NOT NULL DEFAULT '' COMMENT 'overwrite|insert|skip|exists|upsert',
@@ -394,7 +390,7 @@ CREATE TABLE IF NOT EXISTS cdc_load_record (
     PRIMARY KEY (id),
     UNIQUE KEY uk_cdc_load_record_source_layer_hour (src_instance, src_schema, src_table, layer, biz_hour_key),
     KEY idx_layer_hour (layer, biz_hour_key),
-    -- 每轮就绪评估回读 STG/ODS 加载行：WHERE biz_hour_key IN (...)（layer 前导键无法命中）
+    -- 每轮就绪评估回读 ODS 加载行：WHERE biz_hour_key IN (...)（layer 前导键无法命中）
     KEY idx_load_hour (biz_hour_key),
     KEY idx_loaded (loaded_at)
 ) ENGINE=InnoDB COMMENT='CDC 各层表小时分区加载记录';
@@ -405,7 +401,7 @@ CREATE TABLE IF NOT EXISTS cdc_schema_onboard_task (
     schema_name     VARCHAR(128) NULL COMMENT '源库；实例共享 source 为空',
     kind            VARCHAR(32)  NOT NULL COMMENT 'create_schema|add_tables|trigger_snapshot',
     status          VARCHAR(16)  NOT NULL COMMENT 'pending|running|succeeded|failed|cancelled',
-    tables_json     JSON         NOT NULL COMMENT '本次表：{tables:[]}',
+    tables_json     JSON         NOT NULL COMMENT '接入表 tables 及可选的初始化子集 init_tables',
     virtual_task    TINYINT      NOT NULL DEFAULT 0 COMMENT '1=新建库虚拟任务，不改 include.list',
     operator        VARCHAR(64)  NOT NULL DEFAULT '' COMMENT '操作人登录用户名',
     error_message   VARCHAR(1024) NULL COMMENT '执行失败原因',
@@ -468,7 +464,7 @@ CREATE TABLE IF NOT EXISTS cdc_source_stall_guard (
 ) ENGINE=InnoDB COMMENT='源连接器 binlog 停滞自愈：重启次数与重启后观察窗';
 
 
--- Source schema metadata (runtime cutover is coordinated separately).
+-- Source schema metadata.
 CREATE TABLE IF NOT EXISTS cdc_schema_history (
     id                  BIGINT UNSIGNED NOT NULL AUTO_INCREMENT COMMENT '自增物理主键；标识历史记录，不表示源事件顺序',
     event_id            VARCHAR(64) CHARACTER SET ascii COLLATE ascii_bin NOT NULL COMMENT '事件唯一业务键；保留期内幂等，沿用现有生成算法及迁移值',
@@ -538,12 +534,10 @@ CREATE TABLE IF NOT EXISTS hub_s3_source (
 
 CREATE TABLE IF NOT EXISTS hub_jdbc_source (
     id              BIGINT       NOT NULL AUTO_INCREMENT COMMENT '自增主键',
-    name            VARCHAR(64)  NOT NULL COMMENT '兼容旧名称，等于 region',
     region          VARCHAR(64)  NOT NULL DEFAULT '' COMMENT '源数据中心 region，同一 Manager 唯一',
     engine          VARCHAR(16)  NOT NULL DEFAULT 'starrocks' COMMENT '引擎，一期固定 starrocks',
     host            VARCHAR(256) NOT NULL DEFAULT '' COMMENT 'StarRocks 主机',
     port            INT          NOT NULL DEFAULT 9030 COMMENT 'StarRocks 端口',
-    instance_name   VARCHAR(64)  NOT NULL DEFAULT '' COMMENT '兼容旧 JDBC 实例名',
     database_name   VARCHAR(128) NOT NULL COMMENT '公共数仓库名',
     db_user         VARCHAR(128) NOT NULL COMMENT '连接用户名',
     db_password     VARCHAR(1024) NOT NULL COMMENT 'Fernet 密文，API 不回传',
@@ -553,7 +547,6 @@ CREATE TABLE IF NOT EXISTS hub_jdbc_source (
     updated_at      DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT '更新时间 UTC',
     deleted_at      DATETIME     NULL COMMENT '软删除 UTC；NULL=有效',
     PRIMARY KEY (id),
-    UNIQUE KEY uk_hub_jdbc_source_name (name),
     UNIQUE KEY uk_hub_jdbc_source_region (region)
 ) ENGINE=InnoDB COMMENT='各数据中心 StarRocks 公共数仓';
 
@@ -587,7 +580,6 @@ CREATE TABLE IF NOT EXISTS hub_job (
     last_synced_at  DATETIME     NULL COMMENT '最近一次状态同步时间 UTC',
     source_ref      VARCHAR(128) NOT NULL DEFAULT '' COMMENT '数据源引用：实例名或源名',
     s3_source       VARCHAR(64)  NOT NULL DEFAULT '' COMMENT '已登记 S3 源名称',
-    create_lake     TINYINT      NOT NULL DEFAULT 1 COMMENT '是否入湖：1=入湖，0=仅落地',
     schema_name     VARCHAR(128) NULL COMMENT '源库或解析得到的 schema',
     table_name      VARCHAR(128) NULL COMMENT '源表或解析得到的表',
     landing_json    JSON         NULL COMMENT '落地路径与格式',
@@ -596,7 +588,6 @@ CREATE TABLE IF NOT EXISTS hub_job (
     extract_json    JSON         NULL COMMENT 'JDBC 抽取配置',
     producer_json   JSON         NULL COMMENT 'API/Crawler 路径维度',
     payload_json    JSON         NULL COMMENT '提交时原始请求体',
-    classify_deferred TINYINT    NOT NULL DEFAULT 0 COMMENT '是否延后标注：1=是，0=否',
     created_by      VARCHAR(64)  NOT NULL DEFAULT '' COMMENT '创建人登录用户名',
     updated_by      VARCHAR(64)  NOT NULL DEFAULT '' COMMENT '更新人登录用户名',
     created_at      DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间 UTC',
@@ -631,7 +622,7 @@ CREATE TABLE IF NOT EXISTS hub_job_schema_history (
 CREATE TABLE IF NOT EXISTS hub_dag (
     id                  BIGINT       NOT NULL AUTO_INCREMENT COMMENT '自增主键',
     dag_id              VARCHAR(256) NOT NULL COMMENT 'Airflow DAG id',
-    job_id              VARCHAR(256) NOT NULL DEFAULT '' COMMENT '兼容旧登记逻辑的任务业务键',
+    job_id              VARCHAR(256) NOT NULL DEFAULT '' COMMENT '登记 DAG 的任务业务键，关联关系见 hub_job_dag',
     ingest_type         VARCHAR(16)  NOT NULL DEFAULT '' COMMENT 'cdc|jdbc|api',
     run_kind            VARCHAR(32)  NOT NULL COMMENT 'schema_load|binlog_load|ods_load',
     template_name       VARCHAR(64)  NOT NULL DEFAULT '' COMMENT 'DAG 模板名',
@@ -639,8 +630,8 @@ CREATE TABLE IF NOT EXISTS hub_dag (
     dag_scope           VARCHAR(16)  NOT NULL DEFAULT 'job' COMMENT 'job|shared',
     ods_table           VARCHAR(256) NULL COMMENT '对应 ODS 表名',
     subtitle            VARCHAR(256) NULL COMMENT '运行列表副文',
-    paused              TINYINT      NOT NULL DEFAULT 0 COMMENT '兼容旧逻辑：1=暂停，0=运行',
-    schedule_json       JSON         NULL COMMENT '兼容旧逻辑的调度配置',
+    paused              TINYINT      NOT NULL DEFAULT 0 COMMENT '1=暂停，0=运行',
+    schedule_json       JSON         NULL COMMENT '登记时的调度配置',
     config_bucket       VARCHAR(128) NOT NULL DEFAULT '' COMMENT 'MWAA DAG 配置 Bucket',
     config_current_key  VARCHAR(1024) NOT NULL DEFAULT '' COMMENT '当前配置对象 key',
     config_version      BIGINT       NOT NULL DEFAULT 0 COMMENT '配置版本号',

@@ -16,7 +16,7 @@ import {
 } from '@/utils/regions'
 import { useOptionsCacheStore } from '@/stores/optionsCache'
 
-export const WH_DB_DEFAULT = 'ingestion_cdc'
+export const WH_DB_DEFAULT = 'ods'
 
 export const useAppStore = defineStore('app', () => {
   const timezone = ref('')
@@ -164,7 +164,6 @@ export const useAppStore = defineStore('app', () => {
     region.value = h.region || currentRegion.value || region.value
     env.value = h.env || env.value
     health.value = h as unknown as Record<string, unknown>
-    warehouseDb.value = h.starrocks_db || warehouseDb.value || WH_DB_DEFAULT
     return h
   }
 
@@ -173,6 +172,7 @@ export const useAppStore = defineStore('app', () => {
     warehouseCatalog.value = cat.catalog || ''
     warehouseBinlogSchema.value = cat.cdc_binlog_schema || cat.binlog_schema || cat.schema || ''
     warehouseOdsSchema.value = cat.ods_schema || cat.schema || ''
+    warehouseDb.value = warehouseOdsSchema.value || WH_DB_DEFAULT
     return cat
   }
 

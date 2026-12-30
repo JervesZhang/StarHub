@@ -7,8 +7,8 @@
 适用范围：`star-hub-manager` 后端服务、异步发布 worker、审计 middleware、外部组件调用封装。<br>
 关联文档：
 
-- [`D:\program\personal\StarHub\star-hub-manager\docs\starhub_dag_publish_and_audit_plan.md`](D:\program\personal\StarHub\star-hub-manager\docs\starhub_dag_publish_and_audit_plan.md)
-- [`D:\program\personal\StarHub\star-hub-manager\docs\starhub_dag_db_migration_plan.md`](D:\program\personal\StarHub\star-hub-manager\docs\starhub_dag_db_migration_plan.md)
+- [starhub_dag_publish_and_audit_plan.md](starhub_dag_publish_and_audit_plan.md)
+- [数据库表结构设计](starhub_dag_db_design.md)
 
 ---
 
@@ -462,7 +462,7 @@ class DagConfigArtifact:
 - `GET /api/v1/audit/api`
 - `GET /api/v1/audit/component-calls`
 
-可以保留现有 `/api/v1/audit` 作为旧 CDC 审计查询，或将其重命名为 legacy 入口。
+`/api/v1/audit` 查询 CDC 业务审计。
 
 ---
 
@@ -733,7 +733,6 @@ class DagConfigArtifact:
 1. **模型与 DDL**
    - `models.py`
    - `mysql_schema.sql`
-   - `mysql_alter_starhub_dag_release.sql`
 2. **审计上下文与独立 writer**
    - `audit_context.py`
    - `api_audit.py`
